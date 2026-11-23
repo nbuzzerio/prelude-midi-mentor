@@ -11,11 +11,12 @@
 - Flag architectural, music-theory, UX, accessibility, or testing risks before proceeding.
 - Do not silently expand the requested scope.
 - Every product-code commit must update the authoritative `package.json` version. Use a semantic patch bump by default unless the owner explicitly approves a minor or major release, and mention the proposed version in the implementation plan. Do not silently skip the bump. A documentation-only commit is exempt only with explicit owner approval. The UI must continue deriving its visible version from `package.json`, tests must derive from or be updated for that version, and Git tagging/releasing remains owner-controlled.
+- When a multi-ticket Sotré Studio pathway is intended to produce one final product-code commit, coordinate one version bump for that commit across the pathway. Carry the agreed version through later tickets, repairs, and revisions. Report the version change in the implementation handoff.
 
 ## Planning and approval
 
 - For nontrivial features, inspect the repository and present an implementation plan before modifying files.
-- Wait for explicit approval before implementing a planned feature.
+- In ordinary interactive development, wait for explicit approval before implementing a planned feature if the owner has not already authorized implementation.
 - A plan is required when a task is expected to:
   - modify more than approximately five source files;
   - introduce or change public/shared types;
@@ -30,11 +31,20 @@
   - UI or UX effects;
   - music-theory decisions;
   - architectural risks.
-- If implementation later requires files outside the approved plan, stop and explain why before changing them.
+- In the ordinary interactive plan-and-approval workflow, stop and explain if implementation later requires files outside the approved plan before changing them.
+
+### Owner-authorized Sotré Studio implementation
+
+Sotré Studio (previously Orthanc Studio) runs owner-authorized development in isolated Git worktrees, requires automated verification and independent Astra review, and presents the candidate for owner Human QA and Git integration.
+
+- An owner-authorized Sotré Studio implementation ticket, repair, Astra-directed correction, or owner-requested revision provides implementation approval within its defined scope.
+- Inspect the repository, formulate the implementation plan, and proceed with authorized implementation in the same turn. For nontrivial work, present the plan before editing. Do not end an authorized implementation turn with only a proposed plan.
+- Update the plan if additional files are reasonably necessary to deliver the authorized scope. A change in the file estimate alone requires no additional approval.
+- Stop and raise genuinely out-of-scope requirements, unresolved substantive architectural or musical decisions, or destructive actions that lack authorization before proceeding with the affected work.
 
 ## Routine command approval
 
-The repository owner explicitly pre-approves routine local development commands needed to inspect, install dependencies, test, lint, type-check, build, or verify this repository. Codex may run these without asking for additional permission each time, including outside the sandbox when the execution environment requires it.
+The repository owner explicitly pre-approves routine local development commands needed to inspect, install dependencies, test, lint, type-check, build, or verify this repository. Coding agents may run these without a separate conversational approval each time. Use Sotré Studio's native permission mechanisms on managed turns and follow the execution environment's security boundaries, including any required sandbox approval.
 
 Pre-approved examples include:
 
@@ -119,8 +129,10 @@ Only surface an approval request when:
 - Do not push.
 - Do not open pull requests.
 - Do not run destructive Git commands.
+- Do not deploy or mutate infrastructure.
 - Git status and read-only diff commands may be used only when needed for inspection.
 - The user retains responsibility for reviewing, staging, committing, tagging, and pushing.
+- Sotré Studio may perform integration operations through its separate workflow only with owner authorization. Coding-agent permissions remain governed by the restrictions above, including during owner-authorized implementation in a Sotré worktree.
 - If files are already staged, report that fact accurately.
 
 ## Safety
@@ -145,7 +157,9 @@ Only surface an approval request when:
   pnpm verify
   ```
 
-## CxR handoff
+## Handoff
+
+### Traditional interactive Codex (CxR)
 
 - After completing implementation or review work and all requested validation, finish the handoff in this order:
   1. run the requested focused and final validation;
@@ -161,3 +175,8 @@ Only surface an approval request when:
 
 - `.dev/cxdu.sh` delegates artifact generation to `.dev/export-git-diff.cmd --no-open`. These scripts use only read-only Git inspection commands, write `.dev/_git-diff.txt`, and must not open a GUI or mutate Git/index/history during this handoff.
 - If the exporter is unavailable or fails, report the command attempted and the failure accurately. Do not invent an artifact and do not treat failure as permission to stage, commit, reset, restore, checkout, clean, push, or otherwise mutate Git/index/history.
+
+### Sotré-managed turns
+
+- Use Sotré Studio's native operation reports, Git evidence, verification receipts, and pathway handoff for implementation and review reporting. The repository's verification requirements apply to Sotré-managed implementation.
+- Run the CxR exporter on a Sotré-managed turn only when specifically requested.
