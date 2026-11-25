@@ -2,10 +2,11 @@ import { resolveStaffBuilderMeasureContext } from "@/features/staff-builder/staf
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexeddb-fake";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
-import { createPiecePracticeSession, getCurrentPiecePracticeTarget, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
-import { createPiecePracticeRun, parsePiecePracticeRun, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
+import { createPiecePracticeSession, getCurrentPiecePracticeTarget, restartCurrentPiecePracticeMeasure, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
+import { createPiecePracticeRun, IndexedDbPiecePracticeRunStore, parsePiecePracticeRun, PIECE_PRACTICE_DB_NAME, PIECE_PRACTICE_STORE_NAME, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
 import type { PiecePracticeInputFeedback } from "../hooks/use-piece-practice-input";
 import type { PiecePracticePiece, PiecePracticeTarget } from "../piece-practice-types";
 import { PiecePracticeSession } from "./piece-practice-session";
@@ -1339,16 +1340,65 @@ describe("PiecePracticeSession", () => {
     expect(store.records.at(-1)?.status).toBe("ended-incomplete");
   });
 
-  it("creates a new run for Restart Piece and leaves the previous evidence terminal", () => {
-    const store = runStore();
-    render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={piece()} runStore={store} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
-    const originalId = store.records[0].runId;
+  async function restartFromSavedCheckpoint() {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const store = new IndexedDbPiecePracticeRunStore();
+    const score = realisticPolyphonicScore();
+    const projected = projectStaffBuilderPieceForPractice(score);
+    if (!projected.ok) throw new Error("Invalid fixture score.");
+    const created = createPiecePracticeSession(projected.piece, { startMeasureIndex: 0, startedAtMs: 0 });
+    if (!created.ok) throw new Error("Invalid fixture range.");
+    const state = restartCurrentPiecePracticeMeasure(projected.piece, created.state, 20);
+    const original = createPiecePracticeRun(score, state, 30);
+    await store.save(original);
+    const { unmount } = render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()}
+      piece={projected.piece} recoveredRun={original} runStore={store} sourceScore={score} />);
+    const save = vi.spyOn(store, "save");
+    const hold = fake.holdNextCommit();
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
-    expect(store.records.at(-2)?.runId).toBe(originalId);
-    expect(store.records.at(-2)?.status).toBe("ended-incomplete");
-    expect(store.records.at(-1)?.runId).not.toBe(originalId);
-    expect(store.records.at(-1)?.status).toBe("active");
+    await waitFor(() => expect(hold.ready()).toBe(true));
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "active", revision: 1 }));
+    return { fake, original, hold, store, unmount };
+  }
+
+  it("ends the previous run only after Restart Piece commits a new resumable checkpoint", async () => {
+    const { fake, original, hold, store } = await restartFromSavedCheckpoint();
+    expect(fake.get(PIECE_PRACTICE_STORE_NAME, original.runId, PIECE_PRACTICE_DB_NAME)).toEqual(original);
+    await act(async () => hold.release());
+    await waitFor(async () => {
+      const records = await store.list();
+      expect(records).toHaveLength(2);
+      const [replacement] = selectPiecePracticeRecovery(records).active;
+      expect(replacement?.record.runId).not.toBe(original.runId);
+      expect(replacement?.record.checkpoint.restartEvidence).toEqual([]);
+      expect(records).toContainEqual(expect.objectContaining({
+        runId: original.runId, status: "ended-incomplete",
+        checkpoint: expect.objectContaining({ restartEvidence: original.checkpoint.restartEvidence }),
+      }));
+    });
+  });
+
+  it.each([
+    { scenario: "fails", error: "QuotaExceededError", interrupted: false },
+    { scenario: "is interrupted before commit", error: "AbortError", interrupted: true },
+  ])("recovers the previous checkpoint when Restart Piece $scenario", async ({ error, interrupted }) => {
+    const { fake, original, hold, unmount } = await restartFromSavedCheckpoint();
+    if (interrupted) unmount();
+    fake.commitError = error;
+    await act(async () => hold.release());
+    if (!interrupted) {
+      expect(screen.getByRole("alert").textContent).toMatch(/recovery is currently unavailable/);
+      unmount();
+    }
+    const freshStore = new IndexedDbPiecePracticeRunStore();
+    const records = await freshStore.list();
+    expect(records).toEqual([original]);
+    const [recovered] = selectPiecePracticeRecovery(records).active;
+    expect(recovered.record).toEqual(original);
+    render(<PiecePracticeSession onExit={vi.fn()} piece={recovered.piece} recoveredRun={recovered.record} runStore={freshStore} />);
+    expect(screen.getByRole("button", { name: "Resume Practice" })).toBeTruthy();
+    expect(mocks.inputOptions?.sessionState.restartEvidence).toEqual(original.checkpoint.restartEvidence);
   });
 
   it("leaves an unfinished run recoverable on unmount and warns on browser unload", () => {

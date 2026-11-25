@@ -199,21 +199,28 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       persist(runRef.current);
     }
   });
-  const startRun = (state: PiecePracticeSessionState, score = sourceScore ?? displayScore) => {
+  const startRun = (state: PiecePracticeSessionState, score = sourceScore ?? displayScore, priorRunToEnd?: PiecePracticeRunRecordV2) => {
     clearAcceptance();
     const record = createPiecePracticeRun(score, state, now());
     runRef.current = record;
     sessionRef.current = state;
     setSessionState(state);
     setRecoveredNotice(false);
+    const isCurrentRun = () => runRef.current?.runId === record.runId && runRef.current.status !== "ended-incomplete";
     void persist(record).then(async () => {
-      if (runRef.current?.runId !== record.runId) return;
-      const records = await runStore.list();
-      if (runRef.current?.runId !== record.runId) return;
-      for (const value of records) {
-        const parsed = parsePiecePracticeRun(value);
+      if (!isCurrentRun()) return;
+      const records = (await runStore.list()).map(parsePiecePracticeRun);
+      if (!records.some((parsed) => parsed.ok && parsed.record.runId === record.runId && parsed.record.status !== "ended-incomplete")) return;
+      for (const parsed of records) {
+        if (!isCurrentRun()) return;
         if (!parsed.ok || parsed.record.status !== "active" || parsed.record.runId === record.runId) continue;
+        if (parsed.record.runId === priorRunToEnd?.runId) {
+          if (parsed.record.revision < priorRunToEnd.revision) await runStore.save(priorRunToEnd);
+          continue;
+        }
         const paused = hydratePiecePracticeRun(parsed.record, now());
+        // Let the recovery view finish any legacy checkpoint repaired by hydration.
+        if (paused.status === "piece-complete") continue;
         await runStore.save(revisePiecePracticeRun(parsed.record, paused, now(), "ended-incomplete"));
       }
     }, () => undefined).catch(() => setSecondaryStorageWarning(true));
@@ -221,14 +228,14 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const restartNow = () => {
     const current = sessionRef.current;
     if (!current) return;
-    if (runRef.current?.status === "active") {
-      runRef.current = revisePiecePracticeRun(runRef.current, current, now(), "ended-incomplete");
-      void persist(runRef.current).catch(() => setSecondaryStorageWarning(true));
-    }
+    const priorRunToEnd = runRef.current?.status === "active"
+      ? revisePiecePracticeRun(runRef.current, current, now(), "ended-incomplete")
+      : undefined;
     if (targetedPracticeReview?.activeMeasureIndex === null) { setTargetedPracticeReview(null); setTargetedPracticeResults([]); }
     setTargetedPracticeError(null);
     setTargetedPracticeNotice(null);
-    startRun(restartPiecePractice(assessedPiece, current, now()), targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null ? targetedPracticeReview.originalRun.sourceScore : undefined);
+    const score = targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null ? targetedPracticeReview.originalRun.sourceScore : undefined;
+    startRun(restartPiecePractice(assessedPiece, current, now()), score, priorRunToEnd);
   };
   const afterCompletedSave = async (action: () => void, actionLabel: string) => {
     if (exitAwaitingRef.current) return;

@@ -1,5 +1,24 @@
 # Prelude: MIDI Mentor — Testing
 
+## Current verification and Sotré worktree preparation
+
+The [24 November persistence recovery record](audits/2026-11-24-persistence-recovery.md) describes the **2.9.26** candidate, retained-worktree findings, regression coverage, remaining A3/A4 work, and validation results. Historical results below belong to their named checkpoints.
+
+Prepare each worktree explicitly with `pnpm install --frozen-lockfile`; use `--offline` when its approved cache is complete and process-local `HUSKY=0` to skip Git hook installation in automation. Do not copy another checkout's `node_modules` or pnpm workspace-state metadata. No exact Node/pnpm pin currently exists: the engine minimum is Node >=22.12.0, CI uses Node 22/pnpm 10, and the recovery is verified with Node 24.18.0/pnpm 11.9.0 (that pnpm requires Node >=22.13.0).
+
+`pnpm-workspace.yaml` explicitly uses a local virtual store and disables implicit pre-script installation. Install changed dependency declarations before verification. Root application-version changes do not require a dependency lockfile rewrite. Then run the unchanged mandatory suite:
+
+```powershell
+$env:CI='true'
+$env:TZ='UTC'
+$env:pnpm_config_update_notifier='false'
+$env:npm_config_offline='true'
+pnpm.cmd verify
+$verificationExit=$LASTEXITCODE
+```
+
+Offline mode assumes a prepared installation; registry access for missing dependencies requires the normal authorization. Capture the native exit code, not PowerShell's formatting of native stderr. The suite runs lint, `check-types`, all Vitest tests, and production/PWA build. Manual browser/MIDI/audio/accessibility acceptance remains separate. Scoped Sotré implementation approval and Git boundaries are defined in `AGENTS.md`; do not add another conversational approval gate for authorized tickets.
+
 ## Piece Library title search — 2.9.25
 
 Owner-approved scope: local Piece Library title search, matching count, clear action, preserved sorting, and focus recovery after a confirmed Rename/Delete removes its result. The owner separately approved the two app-update catalog/test files required for the approved **2.9.25** patch version. No staging, commits, tags, pushes, or deployment are part of this implementation.
@@ -1308,7 +1327,7 @@ Manual Chromebook QA after deployment:
 3. Reload during a block chord and during a roll. Retry those incomplete inputs; completed checks and evidence should remain, but the old input window should be gone. Verify no synthetic release is reported.
 4. Complete a run, leave without printing, return, and open Last completed practice. Edit or delete the source library piece and repeat. Check note spelling, Copy Report, Show MIDI details, attack-strength values, and Print / Save PDF from the recovered report.
 5. Try Exit and Cancel, then Exit and confirm. Check that a completed run exits without a PDF prompt, browser reload shows the native active-run warning, and a fresh start or Restart Piece uses a new run ID.
-6. If practical, disable browser storage or exhaust its quota and verify practice continues with a clear unsaved warning. Create more than eight terminal runs and confirm the oldest terminal record is removed while an active run remains recoverable.
+6. If practical, force storage to reject a save with completed history already present. Verify practice shows an unsaved warning and reopening the app recovers the previous history and checkpoint. Repeat for Restart Piece and verify the previous run remains resumable after a failed replacement save. With storage working, create a ninth terminal run and confirm retention removes the oldest terminal record after the new record commits.
 
 ### MIDI Diagnostic musical projection and report
 

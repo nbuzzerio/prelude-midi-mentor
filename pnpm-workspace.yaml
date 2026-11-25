@@ -1,3 +1,6 @@
+enableGlobalVirtualStore: false
+# Prepare dependencies explicitly; verification must not trigger an implicit install.
+verifyDepsBeforeRun: false
 allowBuilds:
   sharp: false
   unrs-resolver: false

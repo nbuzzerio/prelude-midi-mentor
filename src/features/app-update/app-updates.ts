@@ -229,6 +229,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Find saved music faster with Piece Library title search, matching counts, and a clear action that keeps your selected sorting.",
   ],
+}, {
+  id: "2026-11-24-piece-practice-save-recovery",
+  sequence: 21,
+  title: "What's New in Prelude v2.9.26",
+  date: "2026-11-24",
+  version: "2.9.26",
+  changes: [
+    "Pitch-first Piece Practice keeps your saved history when a save fails. If Restart Piece cannot save the new run, you can still resume from the previous saved checkpoint.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

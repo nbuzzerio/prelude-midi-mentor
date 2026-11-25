@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexeddb-fake";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
 import { armPiecePracticeFirstTarget, createPiecePracticeSession, getCurrentPiecePracticeTarget, pausePiecePracticeClock, recordPiecePracticeMidiAttack, recordPiecePracticeMidiRelease, restartCurrentPiecePracticeMeasure, resumePiecePracticeClock, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
 import { formatPiecePracticeReport } from "../piece-practice-report";
 import { submitPiecePracticeAcousticAttack, restartPiecePractice } from "../piece-practice-session";
 import { equalTemperedFrequency } from "@/lib/audio/monophonic/pitch-math";
-import { createPiecePracticeRun, hydratePiecePracticeRun, parsePiecePracticeRun, PiecePracticeRunWriteCoordinator, revisePiecePracticeRun, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2 } from "./piece-practice-runs";
+import { createPiecePracticeRun, hydratePiecePracticeRun, IndexedDbPiecePracticeRunStore, parsePiecePracticeRun, PIECE_PRACTICE_DB_NAME, PIECE_PRACTICE_STORE_NAME, PiecePracticeRunWriteCoordinator, revisePiecePracticeRun, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2 } from "./piece-practice-runs";
 
 const DATE = "2026-09-30T12:00:00.000Z";
 const score: StaffBuilderScore = {
@@ -344,20 +345,13 @@ describe("Piece Practice durable run V1", () => {
 
 function memoryBackend(initial: readonly PiecePracticeRunRecordV2[] = []) {
   const records = new Map<string, PiecePracticeRunRecordV2>(initial.map((record) => [record.runId, record]));
-  const discarded: string[] = [];
-  let failures = 0;
-  let writes = 0;
   return {
-    records, discarded,
-    failNext(count: number) { failures = count; },
-    get writes() { return writes; },
+    records,
     async list(): Promise<unknown[]> { return [...records.values()]; },
     async put(record: PiecePracticeRunRecordV2) {
-      writes += 1;
-      if (failures > 0) { failures -= 1; throw new Error("quota"); }
       if ((records.get(record.runId)?.revision ?? 0) < record.revision) records.set(record.runId, record);
     },
-    async discard(runId: string) { records.delete(runId); discarded.push(runId); },
+    async discard(runId: string) { records.delete(runId); },
   };
 }
 
@@ -413,7 +407,7 @@ describe("Piece Practice write coordination", () => {
     expect(backend.records.get(record.runId)?.status).toBe("completed");
   });
 
-  it("commits old-run terminalization before a new run's active record", async () => {
+  it.each(["before", "after"])("keeps terminalization %s a replacement in submission order", async (order) => {
     const { state } = setup();
     const backend = memoryBackend();
     const puts: string[] = [];
@@ -428,11 +422,14 @@ describe("Piece Practice write coordination", () => {
     const newerActive = revisePiecePracticeRun(oldRun, state, 120);
     const ended = revisePiecePracticeRun(newerActive, state, 130, "ended-incomplete");
     const newRun = createPiecePracticeRun(score, state, 140);
-    const pending = [writer.save(oldRun), writer.save(newerActive), writer.save(ended), writer.save(newRun)];
+    const pending = [writer.save(oldRun), writer.save(newerActive)];
+    pending.push(...(order === "before" ? [writer.save(ended), writer.save(newRun)] : [writer.save(newRun), writer.save(ended)]));
     release();
     await Promise.all(pending);
-    expect(puts).toEqual([
+    expect(puts).toEqual(order === "before" ? [
       `${oldRun.runId}:active:1`, `${oldRun.runId}:ended-incomplete:3`, `${newRun.runId}:active:1`,
+    ] : [
+      `${oldRun.runId}:active:1`, `${oldRun.runId}:active:2`, `${newRun.runId}:active:1`, `${oldRun.runId}:ended-incomplete:3`,
     ]);
     expect(backend.records.get(oldRun.runId)?.status).toBe("ended-incomplete");
     expect(backend.records.get(newRun.runId)?.status).toBe("active");
@@ -481,47 +478,25 @@ describe("Piece Practice write coordination", () => {
     expect(backend.records.get(first.runId)?.revision).toBe(2);
   });
 
-  it("retains only eight terminal runs and never evicts an active run", async () => {
-    const { piece, state } = setup("upper");
-    const target = piece.measures[0].targets[0];
-    const completed = skipCurrentPiecePracticeTarget(piece, state, 200);
-    if (!completed.skipped) throw new Error("Expected skip.");
-    const active = createPiecePracticeRun(score, state, 100);
-    const backend = memoryBackend([active]);
-    const writer = new PiecePracticeRunWriteCoordinator(backend);
-    for (let index = 0; index < 10; index += 1) {
-      await writer.save(createPiecePracticeRun(score, completed.state, 200, new Date(Date.parse(DATE) + index * 1_000)));
-    }
-    expect([...backend.records.values()].filter((record) => record.status === "completed")).toHaveLength(8);
-    expect(backend.records.has(active.runId)).toBe(true);
-    expect(backend.discarded).toHaveLength(2);
-    expect(backend.records.get(active.runId)?.status).toBe("active");
-    expect(target).toBeTruthy();
-  });
-
-  it("cleans oldest terminal evidence then retries one failed write", async () => {
+  it("rejects a failed write without cleanup or implicit retry and continues with the next save", async () => {
     const { piece, state } = setup("upper");
     const finished = skipCurrentPiecePracticeTarget(piece, state, 200);
     if (!finished.skipped) throw new Error("Expected completion.");
-    const old = createPiecePracticeRun(score, finished.state, 200, new Date(DATE));
+    const history = createPiecePracticeRun(score, finished.state, 200);
     const active = createPiecePracticeRun(score, state, 100);
-    const backend = memoryBackend([old, active]);
-    backend.failNext(1);
-    await new PiecePracticeRunWriteCoordinator(backend).save(revisePiecePracticeRun(active, state, 150));
-    expect(backend.writes).toBe(2);
-    expect(backend.discarded).toEqual([old.runId]);
-    expect(backend.records.get(active.runId)?.revision).toBe(2);
-  });
+    const next = revisePiecePracticeRun(active, state, 150);
+    const backend = memoryBackend([history, active]);
+    const put = vi.fn(backend.put).mockRejectedValueOnce(new DOMException("Rejected", "UnknownError"));
+    const discard = vi.fn(backend.discard);
+    const writer = new PiecePracticeRunWriteCoordinator({ ...backend, put, discard });
 
-  it("stops after one retry and leaves the in-memory checkpoint intact", async () => {
-    const { state } = setup();
-    const record = createPiecePracticeRun(score, state, 100);
-    const backend = memoryBackend();
-    backend.failNext(2);
-    await expect(new PiecePracticeRunWriteCoordinator(backend).save(record)).rejects.toThrow("quota");
-    expect(backend.writes).toBe(2);
+    await expect(writer.save(next)).rejects.toMatchObject({ name: "UnknownError" });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    expect([...backend.records.values()]).toEqual([history, active]);
     expect(state.status).toBe("practicing");
-    expect(backend.records.has(record.runId)).toBe(false);
+    await writer.save(next);
+    expect([...backend.records.values()]).toEqual([history, next]);
   });
 
   it("does not silently delete corrupt terminal data and discards only the chosen run", async () => {
@@ -585,5 +560,103 @@ describe("Piece Practice write coordination", () => {
     expect(historical.ok).toBe(true);
     if (historical.ok) expect(formatPiecePracticeReport({ title: "Study", rangeText: "Measure 1", state: hydratePiecePracticeRun(historical.record, 1_000) })).toContain("Restarts: 2");
     expect(parsePiecePracticeRun({ ...record, checkpoint: { ...record.checkpoint, restartEvidence: [{ ...restarted.restartEvidence[0], sequence: 9 }] } }).ok).toBe(false);
+  });
+});
+
+describe("Piece Practice IndexedDB save and retention", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function savedHistory() {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const writer = new IndexedDbPiecePracticeRunStore();
+    const { piece, state } = setup("upper");
+    const finished = skipCurrentPiecePracticeTarget(piece, state, 200);
+    if (!finished.skipped) throw new Error("Expected completion.");
+    const completedAt = (seconds: number) => new Date(Date.parse(DATE) + seconds * 1_000);
+    const history = Array.from({ length: 8 }, (_, index) => createPiecePracticeRun(score, finished.state, 200, completedAt(index)));
+    const active = createPiecePracticeRun(score, state, 100, completedAt(8));
+    const replacement = revisePiecePracticeRun(active, finished.state, 200, "completed", completedAt(9));
+    for (const record of [...history, active]) await writer.save(record);
+    const reopen = () => new IndexedDbPiecePracticeRunStore().list();
+    return { fake, writer, history, active, replacement, reopen };
+  }
+
+  it("retains the newest eight terminal runs after successive saves without evicting active runs", async () => {
+    const { writer, history, active, reopen } = await savedHistory();
+    const added = [9, 10].map((seconds) => ({ ...history[0], runId: crypto.randomUUID(),
+      completedAt: new Date(Date.parse(DATE) + seconds * 1_000).toISOString() }));
+    for (const record of added) await writer.save(record);
+    const records = await reopen();
+    expect(records).toHaveLength(9);
+    expect(records).toEqual(expect.arrayContaining([...history.slice(2), ...added, active]));
+  });
+
+  it("keeps prior history visible until the replacement and retention transaction commits", async () => {
+    const { fake, writer, history, active, replacement, reopen } = await savedHistory();
+    const hold = fake.holdNextCommit();
+    let acknowledged = false;
+    const saving = writer.save(replacement).then(() => { acknowledged = true; });
+    await vi.waitFor(() => expect(hold.ready()).toBe(true));
+    expect(acknowledged).toBe(false);
+    expect(fake.get(PIECE_PRACTICE_STORE_NAME, history[0].runId, PIECE_PRACTICE_DB_NAME)).toEqual(history[0]);
+    expect(fake.get(PIECE_PRACTICE_STORE_NAME, active.runId, PIECE_PRACTICE_DB_NAME)).toEqual(active);
+    hold.release();
+    await saving;
+    expect(acknowledged).toBe(true);
+    const records = await reopen();
+    expect(records).toHaveLength(8);
+    expect(records).toEqual(expect.arrayContaining([...history.slice(1), replacement]));
+  });
+
+  it.each(["get", "getAll"])("rolls back a terminal save when its %s request fails", async (method) => {
+    const { fake, writer, history, active, replacement, reopen } = await savedHistory();
+    fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method, name: "UnknownError" };
+    await expect(writer.save(replacement)).rejects.toMatchObject({ name: "UnknownError" });
+    const records = await reopen();
+    expect(records).toHaveLength(9);
+    expect(records).toEqual(expect.arrayContaining([...history, active]));
+  });
+
+  it("preserves completed history and the last resumable revision after repeated rejected puts", async () => {
+    const { fake, writer, history, active, replacement, reopen } = await savedHistory();
+    const checkpoint = { ...active, revision: active.revision + 1 };
+    for (const [record, name] of [[checkpoint, "UnknownError"], [replacement, "QuotaExceededError"]] as const) {
+      fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "put", name };
+      await expect(writer.save(record)).rejects.toMatchObject({ name });
+    }
+    const records = await reopen();
+    expect(records).toHaveLength(9);
+    expect(records).toEqual(expect.arrayContaining([...history, active]));
+    const recovered = selectPiecePracticeRecovery(records);
+    expect(recovered.active.map(({ record }) => record)).toEqual([active]);
+    expect(recovered.latestCompleted?.record).toEqual(history.at(-1));
+  });
+
+  it.each(["commit", "delete"])("rolls back a replacement and its retention deletions on %s failure, then commits both on retry", async (failure) => {
+    const { fake, writer, history, active, replacement, reopen } = await savedHistory();
+    const { state } = setup();
+    const otherActive = createPiecePracticeRun(score, state, 100);
+    await writer.save(otherActive);
+    const future = { ...history[0], runId: "future-terminal", schemaVersion: 3 };
+    fake.set(PIECE_PRACTICE_STORE_NAME, future.runId, future, PIECE_PRACTICE_DB_NAME);
+    if (failure === "commit") fake.commitError = "QuotaExceededError";
+    else fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "delete", name: "QuotaExceededError" };
+    await expect(writer.save(replacement)).rejects.toMatchObject({ name: "QuotaExceededError" });
+    expect(await reopen()).toEqual(expect.arrayContaining([...history, active, otherActive, future]));
+
+    await writer.save(replacement);
+    const recovered = await reopen();
+    expect(recovered).toHaveLength(10);
+    expect(recovered).toEqual(expect.arrayContaining([...history.slice(1), replacement, otherActive, future]));
+  });
+
+  it("rejects an out-of-retention terminal write and leaves the active checkpoint recoverable", async () => {
+    const { writer, history, active, replacement, reopen } = await savedHistory();
+    const older = new Date(Date.parse(DATE) - 1_000).toISOString();
+    await expect(writer.save({ ...replacement, createdAt: older, completedAt: older })).rejects.toThrow(/recoverable/);
+    const records = await reopen();
+    expect(records).toHaveLength(9);
+    expect(records).toEqual(expect.arrayContaining([...history, active]));
   });
 });

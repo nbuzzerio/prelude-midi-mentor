@@ -320,30 +320,6 @@ export class PiecePracticeRunWriteCoordinator implements PiecePracticeRunStore {
     });
   }
 
-  private async terminalRecords(): Promise<PiecePracticeRunRecordV2[]> {
-    return (await this.backend.list()).flatMap((value) => {
-      const parsed = parsePiecePracticeRun(value);
-      return parsed.ok && parsed.record.status !== "active" ? [parsed.record] : [];
-    }).sort((left, right) => String(right.completedAt ?? right.updatedAt).localeCompare(String(left.completedAt ?? left.updatedAt)));
-  }
-
-  private async trim(limit: number): Promise<void> {
-    const records = await this.terminalRecords();
-    for (const record of records.slice(limit)) await this.backend.discard(record.runId);
-  }
-
-  private async write(record: PiecePracticeRunRecordV2): Promise<void> {
-    try { await this.backend.put(record); }
-    catch {
-      try {
-        const terminals = await this.terminalRecords();
-        if (terminals.length) await this.backend.discard(terminals[terminals.length - 1].runId);
-      } catch { /* Retry even if cleanup failed. */ }
-      await this.backend.put(record);
-    }
-    if (record.status !== "active") await this.trim(TERMINAL_LIMIT);
-  }
-
   private async drain(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
@@ -351,7 +327,7 @@ export class PiecePracticeRunWriteCoordinator implements PiecePracticeRunStore {
       const operation = this.pending.shift()!;
       try {
         if (operation.kind === "save") {
-          await this.write(operation.record);
+          await this.backend.put(operation.record);
           operation.waiters.forEach(({ resolve }) => resolve());
         } else if (operation.kind === "list") {
           operation.resolve(await this.backend.list());
@@ -421,13 +397,42 @@ export class IndexedDbPiecePracticeRunStore implements PiecePracticeRunStore {
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(PIECE_PRACTICE_STORE_NAME, "readwrite");
       const store = transaction.objectStore(PIECE_PRACTICE_STORE_NAME);
-      const existing = store.get(record.runId);
-      existing.onsuccess = () => {
-        if (!existing.result || !integer(existing.result.revision) || existing.result.revision < record.revision) store.put(record);
+      let abortReason: unknown;
+      const abort = (error: unknown) => {
+        abortReason = error;
+        transaction.abort();
       };
       transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
+      transaction.onabort = () => reject(abortReason ?? transaction.error ?? new DOMException("Piece Practice save was aborted.", "AbortError"));
+
+      const existing = store.get(record.runId);
+      existing.onsuccess = () => {
+        if (integer(existing.result?.revision) && existing.result.revision >= record.revision) return;
+        try {
+          store.put(record);
+          if (record.status === "active") return;
+
+          // Read back the pending write and apply retention before this transaction commits.
+          const all = store.getAll();
+          all.onsuccess = () => {
+            try {
+              const terminals = all.result.flatMap((value) => {
+                const parsed = parsePiecePracticeRun(value);
+                return parsed.ok && parsed.record.status !== "active" ? [parsed.record] : [];
+              }).sort((left, right) => (right.completedAt ?? right.updatedAt).localeCompare(left.completedAt ?? left.updatedAt));
+              if (!terminals.slice(0, TERMINAL_LIMIT).some((terminal) => terminal.runId === record.runId)) {
+                abort(new Error("The saved run would not be recoverable in Piece Practice history."));
+                return;
+              }
+              for (const terminal of terminals.slice(TERMINAL_LIMIT)) store.delete(terminal.runId);
+            } catch (error) {
+              abort(error);
+            }
+          };
+        } catch (error) {
+          abort(error);
+        }
+      };
     });
   }
 
