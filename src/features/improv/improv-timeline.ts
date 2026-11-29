@@ -1,4 +1,4 @@
-import { decodeImprovMessage, IMPROV_PROJECTION_LIMIT_MS, projectImprovEventTiming, projectImprovTiming } from "./improv-performance";
+import { decodeImprovMessage, finishImprovChunks, IMPROV_PROJECTION_LIMIT_MS, projectImprovEventTiming, summarizeImprovChunks } from "./improv-performance";
 import type { ImprovLoadedTake } from "./improv-library";
 import type { ImprovTakeControl, ImprovTakeEvent, ImprovTakeMetadata } from "./improv-take";
 import { createImprovMusicalClock, createImprovPerformanceFilter } from "./improv-musical-time";
@@ -9,7 +9,17 @@ export const IMPROV_VISIBLE_NOTES = 512;
 export const IMPROV_LIVE_NOTES = 4096;
 export type TimelineNote = Readonly<{ sequence: number; pitch: number; channel: number; onsetMs: number; releaseMs: number | null; endReason?: "pause" }>;
 type MutableNote = { -readonly [K in keyof TimelineNote]: TimelineNote[K] };
-type PairQueue = { notes: MutableNote[]; omitted: number };
+type PairQueue = { incoming: MutableNote[]; outgoing: MutableNote[]; omitted: number };
+
+function takeOldest(queue: PairQueue) {
+  // Each attack moves to the release stack once, regardless of overlap depth.
+  if (!queue.outgoing.length) {
+    const empty = queue.outgoing;
+    queue.outgoing = queue.incoming.reverse();
+    queue.incoming = empty;
+  }
+  return queue.outgoing.pop();
+}
 
 export function timelineWindow(atMs: number, windowMs = IMPROV_WINDOW_MS) {
   const leftMs = Math.max(0, atMs - windowMs * .8);
@@ -33,7 +43,7 @@ export function createImprovTimeline(startMs: number, archive = false) {
   const evict = (note: MutableNote) => {
     if (note.releaseMs === null) {
       const queue = held.get(keyOf(note))!;
-      queue.notes.shift(); queue.omitted++; // Keep FIFO release counts even for omitted display detail.
+      takeOldest(queue); queue.omitted++; // Keep FIFO release counts even for omitted display detail.
     }
   };
   const elapsed = (now: number) => endMs ?? (lastElapsed = safePosition(clock.elapsed(now - startMs), Math.max(previous, lastElapsed)));
@@ -64,7 +74,9 @@ export function createImprovTimeline(startMs: number, archive = false) {
       previous = clock.control(control, previousWall);
       if (control.kind === "pause") {
         filter.pause();
-        for (const queue of held.values()) for (const note of queue.notes) { note.releaseMs = previous; note.endReason = "pause"; }
+        for (const queue of held.values()) for (const pending of [queue.outgoing, queue.incoming]) {
+          for (const note of pending) { note.releaseMs = previous; note.endReason = "pause"; }
+        }
         held.clear();
       }
     },
@@ -81,15 +93,17 @@ export function createImprovTimeline(startMs: number, archive = false) {
       const key = `${channel}:${pitch}`;
       if (decoded.command === 0x90 && velocity > 0) {
         const note: MutableNote = { sequence: event.sequence, pitch, channel, onsetMs: previous, releaseMs: null };
-        const queue = held.get(key) ?? { notes: [], omitted: 0 };
-        queue.notes.push(note); held.set(key, queue); notes.push(note);
+        const queue = held.get(key) ?? { incoming: [], outgoing: [], omitted: 0 };
+        queue.incoming.push(note); held.set(key, queue); notes.push(note);
         if (!archive && notes.length > IMPROV_LIVE_NOTES) { evict(notes.shift()!); omitted++; }
       } else if (decoded.command === 0x80 || (decoded.command === 0x90 && velocity === 0)) {
         const queue = held.get(key);
         if (queue?.omitted) queue.omitted--;
-        else if (queue?.notes.length) queue.notes.shift()!.releaseMs = previous;
-        else unmatchedReleases++;
-        if (queue && !queue.notes.length && !queue.omitted) held.delete(key);
+        else {
+          const note = queue && takeOldest(queue);
+          if (note) note.releaseMs = previous; else unmatchedReleases++;
+        }
+        if (queue && !queue.outgoing.length && !queue.incoming.length && !queue.omitted) held.delete(key);
       }
     },
     finish(durationMs: number, known: boolean) {
@@ -130,17 +144,15 @@ export function createImprovTimeline(startMs: number, archive = false) {
 }
 export type ImprovTimeline = ReturnType<typeof createImprovTimeline>;
 
-export function timelineFromTake(take: ImprovLoadedTake) {
+export function* prepareImprovReview(take: ImprovLoadedTake) {
   const model = createImprovTimeline(take.record.capture.start.observation.atMs, true);
-  const controls = take.record.controls ?? []; let index = 0;
-  for (const chunk of take.chunks) for (const event of chunk.events) {
-    while (index < controls.length && controls[index].afterEventSequence < event.sequence) model.control(controls[index++]);
-    model.append(event);
-  }
-  while (index < controls.length) model.control(controls[index++]);
-  const timing = projectImprovTiming(take);
-  model.finish(timing.durationMs, timing.knownEnd);
-  return model;
+  const summary = yield* summarizeImprovChunks(take, model);
+  model.finish(summary.projectedDurationMs, summary.observedBoundaryDurationMs !== null);
+  return { summary, model };
+}
+
+export function timelineFromTake(take: ImprovLoadedTake) {
+  return finishImprovChunks(prepareImprovReview(take)).model;
 }
 
 /** Written diatonic position; octave displacement preserves the actual name, never clips pitch. */

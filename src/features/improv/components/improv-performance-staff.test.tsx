@@ -111,6 +111,56 @@ describe("bounded rolling grand staff", () => {
 });
 
 describe("saved time-window review", () => {
+  it("keeps review actions usable and cancels pending work on replacement or departure", async () => {
+    const large = (await performanceFixture(Array.from({ length: 800 }, () => ({})))).loaded;
+    const small = (await performanceFixture([{ bytes: [144, 61, 80] }])).loaded;
+    const props = { take: large, playing: false, disabled: false, error: "", onPlay: vi.fn(), onStop: vi.fn(), onMidi: vi.fn(), context };
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => ++now * 10);
+    const view = render(<StrictMode><ImprovTakeReview {...props} /></StrictMode>);
+    act(() => vi.advanceTimersToNextTimer());
+    expect(screen.getByText("Preparing performance summary and staff…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Download MIDI" }));
+    expect(props.onMidi).toHaveBeenCalledOnce();
+    // A fresh load can have the same take ID and contain a different committed prefix.
+    view.rerender(<StrictMode><ImprovTakeReview {...props} take={small} /></StrictMode>);
+    act(() => vi.runAllTimers());
+    expect(screen.getByText("Note attacks").nextElementSibling?.textContent).toBe("1");
+    const oldBody = screen.getByRole("button", { name: "Replay take" }).closest("details");
+    view.rerender(<StrictMode><ImprovTakeReview {...props} /></StrictMode>);
+    expect(oldBody?.isConnected).toBe(false);
+    // Deliver the new details element's native toggle event and start its first chunk.
+    act(() => vi.advanceTimersByTime(0));
+    expect(screen.queryByText("Note attacks")).toBeNull();
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("reports a later chunk failure and retries the same loaded take", async () => {
+    const { loaded } = await performanceFixture(Array.from({ length: 300 }, () => ({})));
+    let fail = true;
+    const second = loaded.chunks[1];
+    const take = { ...loaded, chunks: [loaded.chunks[0], { ...second, get events() {
+      if (fail) throw new Error("Review preparation failed");
+      return second.events;
+    } }] };
+    let tick = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => ++tick * 10);
+    const onMidi = vi.fn();
+    render(<ImprovTakeReview take={take} playing={false} disabled={false} error="" context={context} onPlay={vi.fn()} onStop={vi.fn()} onMidi={onMidi} />);
+    act(() => vi.advanceTimersToNextTimer());
+    expect(screen.getByText("Preparing performance summary and staff…")).toBeTruthy();
+    act(() => vi.advanceTimersToNextTimer());
+    expect(screen.getByRole("alert").textContent).toContain("Couldn’t prepare the performance summary");
+    expect(screen.queryByText("Preparing performance summary and staff…")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download MIDI" }));
+    expect(onMidi).toHaveBeenCalledOnce();
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry review" }));
+    act(() => vi.runAllTimers());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Note attacks").nextElementSibling?.textContent).toBe("300");
+    expect(screen.getByRole("slider", { name: "Review time position" })).toBeTruthy();
+  });
   it("navigates insights without audio, reselects the same passage, replays explicitly and resets per take", async () => {
     const take = (await performanceFixture([{ receivedAtMs: 200, bytes: [0x90, 60, 90] }, { receivedAtMs: 300, bytes: [0x80, 60, 0] },
       { receivedAtMs: 20_100, bytes: [0x90, 67, 90] }, { receivedAtMs: 21_100, bytes: [0x80, 67, 0] }], { end: 30_100 })).loaded;

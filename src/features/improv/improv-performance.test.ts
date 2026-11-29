@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeImprovMessage, IMPROV_PROJECTION_LIMIT_MS, projectImprovTiming, summarizeImprovTake } from "./improv-performance";
-import { performanceFixture } from "./improv-test-fixture";
+import { pausePerformanceFixture, pauseSteps, performanceFixture } from "./improv-test-fixture";
 
 describe("separate Improv timing projection", () => {
   it("uses receipt time from Start and retains leading/trailing gaps and delivery order", async () => {
@@ -70,6 +70,61 @@ describe("raw-compatible message interpretation", () => {
 });
 
 describe("bounded descriptive review without grading", () => {
+  it("recovers reliable pairs only after the last ambiguous attack on that channel drains", async () => {
+    const attacks = Array.from({ length: 300 }, () => ({ bytes: [0x90, 60, 90] }));
+    const releases = Array.from({ length: 299 }, () => ({ bytes: [0x90, 60, 0] }));
+    const { loaded } = await performanceFixture([...attacks, ...releases,
+      { bytes: [0x91, 60, 20] }, { bytes: [0x90, 60, 80] }, { bytes: [0x81, 60, 0] },
+      { bytes: [0x80, 60, 0] }, { bytes: [0x80, 60, 0] }, { bytes: [0x80, 60, 0] },
+      { bytes: [0x90, 60, 40] }, { bytes: [0x80, 60, 0] }], { end: 10_000 });
+    const summary = summarizeImprovTake(loaded);
+    expect(summary).toMatchObject({ noteAttacks: 303, maximumKeyDownPolyphony: 300, repeatedOverlappingAttacks: 300,
+      unambiguousReceiptPairedDurationsMs: [20, 10], unmatchedReleases: 1, unreleasedAttacks: 0 });
+    expect(summary.projectedInterAttackGapsMs).toHaveLength(302);
+  });
+
+  it("keeps per-key FIFO duration evidence on a seeded mixed-channel stream across a pause", async () => {
+    let seed = 37;
+    const choose = (count: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor(seed / 2 ** 32 * count);
+    };
+    const messages = Array.from({ length: 600 }, (_, i) => {
+      const command = [0x80, 0x90, 0x90, 0xb0][choose(4)], channel = choose(4);
+      return { atMs: 110 + i * 10, bytes: [command + channel, command === 0xb0 ? 64 : 59 + choose(4), choose(128)] };
+    });
+    const controls = pauseSteps(3000, 3100);
+    const { loaded } = await pausePerformanceFixture([...messages.slice(0, 290), ...controls.slice(0, 2),
+      ...messages.slice(290, 300), ...controls.slice(2), ...messages.slice(300)]);
+    const timing = projectImprovTiming(loaded);
+    const queues = new Map<number, { at: number; ambiguous: boolean }[]>();
+    const events = loaded.chunks.flatMap(chunk => chunk.events);
+    const pairs: number[] = [], gaps: number[] = [];
+    let last: number | null = null, repeated = 0, unmatched = 0, held = 0, cutoffs = 0;
+    for (const step of timing.steps!) {
+      if ("control" in step) {
+        if (step.control.kind === "pause") { cutoffs += held; held = 0; queues.clear(); }
+        continue;
+      }
+      if (!step.represented) continue;
+      const [status, pitch, velocity] = events[step.event].raw.bytes!;
+      const cmd = status & 0xf0, key = (status & 15) * 128 + pitch;
+      const queue = queues.get(key) ?? [];
+      if (cmd === 0x90 && velocity > 0) {
+        if (queue.length) { repeated++; for (const previous of queue) previous.ambiguous = true; }
+        queue.push({ at: step.atMs, ambiguous: queue.length > 0 }); queues.set(key, queue); held++;
+        if (last !== null) gaps.push(step.atMs - last);
+        last = step.atMs;
+      } else if (cmd === 0x80 || cmd === 0x90) {
+        const oldest = queue.shift();
+        if (!oldest) unmatched++;
+        else { held--; if (!oldest.ambiguous) pairs.push(step.atMs - oldest.at); }
+      }
+    }
+    expect(summarizeImprovTake(loaded)).toMatchObject({ unambiguousReceiptPairedDurationsMs: pairs,
+      projectedInterAttackGapsMs: gaps, repeatedOverlappingAttacks: repeated, unmatchedReleases: unmatched,
+      unreleasedAttacks: held, pauseCutoffAttacks: cutoffs });
+  });
   it("counts attacks, velocities, channel-aware key-down polyphony, pedal observations and valid pairs", async () => {
     const { loaded } = await performanceFixture([
       { bytes: [0x90, 60, 80], receivedAtMs: 200 }, { bytes: [0x91, 64, 100], receivedAtMs: 200 },

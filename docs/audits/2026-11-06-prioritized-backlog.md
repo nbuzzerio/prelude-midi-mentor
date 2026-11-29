@@ -76,6 +76,8 @@ Acceptance: denied reads/writes do not remove usable volume controls; temporary 
 
 ### 6. Bound Improv derived work
 
+**E9 implemented, pending owner device QA.** The 64,000-event missing-release summary fell from 7,084 to 22.5 ms on the same desktop. Large reviews prepare the summary and staff in cancellable chunks. The [E9 follow-up](2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic) records the measurements and equivalence checks. E8 remains open for a separate IndexedDB history and pagination change.
+
 Source clusters: `src/features/improv/improv-performance.ts`, `components/improv-take-review.tsx`, and separately `hooks/use-improv-library.ts`/`persistence/improv-indexeddb.ts`.
 
 Acceptance: summary outputs remain equivalent for overlaps, missing releases, velocity-zero releases, pauses, cross-channel notes, and unmatched events. Scaling checks cover large valid evidence without arbitrary truncation or optimistic certainty. Opening a take remains responsive on a supported modest device. For pagination, preserve corruption/identity checks and ordering while eliminating whole-collection rereads per page; superseded refreshes stop between awaits. Changes to a worker message contract need explicit type/lifecycle review.

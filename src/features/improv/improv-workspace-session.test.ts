@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createImprovWorkspaceSession } from "./improv-workspace-session";
 import { IndexedDbImprovLibrary } from "./persistence/improv-indexeddb";
 import { FakeImprovIndexedDb } from "./persistence/improv-indexeddb-fake";
-import { fixtureContext as context, fixtureInput as input } from "./improv-test-fixture";
+import { fixtureContext as context, fixtureInput as input, fixtureObservation, pauseSteps } from "./improv-test-fixture";
 import type { RawMidiMessage } from "@/lib/midi/midi-transport";
-import { projectImprovTiming } from "./improv-performance";
+import { finishImprovChunks, projectImprovTiming } from "./improv-performance";
+import { prepareImprovReview, timelineFromTake } from "./improv-timeline";
 import { createImprovTakeRecorder } from "./improv-take-recorder";
 
 const sessions: ReturnType<typeof createImprovWorkspaceSession>[] = [];
@@ -21,6 +22,65 @@ async function fixture() {
 }
 
 describe("Improv workspace coordination", () => {
+  it("pairs interleaved overlaps FIFO in live and saved staffs across a pause", async () => {
+    const f = await fixture();
+    f.session.start(f.collection, input, context);
+    let sequence = 0;
+    const send = (ms: number, bytes: number[]) => {
+      f.setTime(ms); f.session.append(f.raw(++sequence, bytes), context);
+    };
+    send(110, [144, 60, 80]); send(120, [144, 60, 90]); send(130, [128, 60, 0]); send(140, [144, 60, 100]);
+    f.setTime(150); await f.session.pause();
+    f.setTime(1000); await f.session.resume(() => {});
+    send(1010, [144, 60, 70]); send(1020, [144, 60, 0]); send(1030, [128, 60, 0]);
+    send(1040, [128, 60, 0]); send(1050, [128, 60, 0]);
+    f.setTime(1100); await f.session.stop();
+    const saved = await f.library.loadTake(f.session.state().takeId!);
+    for (const staff of [f.session.timeline()!, timelineFromTake(saved)]) {
+      const view = staff.view(0, 0);
+      expect(view.unmatchedReleases).toBe(1);
+      expect(view.notes.map(n => [n.onsetMs, n.releaseMs, n.endReason])).toEqual([
+        [10, 30, undefined], [20, 50, "pause"], [40, 50, "pause"], [60, 90, undefined],
+      ]);
+    }
+  });
+
+  it("reviews only durable events and controls before and after recovering a partial checkpoint", async () => {
+    const f = await fixture();
+    const rec = createImprovTakeRecorder({ createId: () => "prefix", pauseSupport: true });
+    rec.start(input, fixtureObservation(100));
+    const initial = await f.library.allocateTake(f.collection.collectionId, rec.metadata()!, "writer");
+    f.setTime(200); rec.append(f.raw(1), context);
+    for (const step of pauseSteps(500, 1000)) rec.control(step.control!, fixtureObservation(step.atMs), "off");
+    f.setTime(1100); rec.append(f.raw(2, [144, 65, 90]), context);
+    rec.stop(fixtureObservation(1200));
+    const checkpoint = { takeId: initial.takeId, writerToken: initial.writerToken, capture: rec.metadata()!,
+      connections: [], finalize: false, captureFailure: null };
+    const prefix = await f.library.checkpoint({ ...checkpoint, expectedRevision: initial.revision, operationId: "event",
+      events: rec.readEvents(0, 1), controls: [] });
+    const first = finishImprovChunks(prepareImprovReview(await f.library.loadTake(initial.takeId)));
+    expect(first.summary).toMatchObject({ noteAttacks: 1, observedEvents: 1, projectedDurationMs: 100,
+      observedBoundaryDurationMs: null, pauseCount: 0, unreleasedAttacks: 1 });
+    expect(first.model.view(0, 0)).toMatchObject({ knownEnd: false, atMs: 100, notes: [{ releaseMs: null }] });
+
+    // Only Pause and its acknowledgment become durable, at the final saved event.
+    const paused = await f.library.checkpoint({ ...checkpoint, expectedRevision: prefix.revision, operationId: "pause",
+      events: [], controls: rec.readControls().slice(0, 2) });
+    const loaded = await f.library.loadTake(initial.takeId);
+    const review = finishImprovChunks(prepareImprovReview(loaded));
+    expect(review.summary).toMatchObject({ observedEvents: 1, noteAttacks: 1, pauseCount: 1, pauseCutoffAttacks: 1,
+      projectedDurationMs: 400, observedBoundaryDurationMs: null, unreleasedAttacks: 0 });
+    expect(review.model.view(0, 0)).toMatchObject({ atMs: 400, knownEnd: false,
+      notes: [{ pitch: 60, onsetMs: 100, releaseMs: 400, endReason: "pause" }] });
+    vi.spyOn(Date, "now").mockReturnValue(paused.lease!.expiresAtMs + 1);
+    await f.library.recoverTake(initial.takeId);
+    const recovered = await f.library.loadTake(initial.takeId);
+    expect(recovered.record.status).toBe("incomplete");
+    const reopened = finishImprovChunks(prepareImprovReview(recovered));
+    expect(reopened.summary).toEqual(review.summary);
+    expect(reopened.model.view(0, 0)).toEqual(review.model.view(0, 0));
+    expect(recovered.chunks).toEqual(loaded.chunks);
+  });
   it("retains paused high-frequency evidence until the unchanged unsaved-message limit", async () => {
     const f = await fixture(); f.session.start(f.collection, input, context); f.setTime(500); await f.session.pause();
     for (let i = 1; i <= 2048; i++) f.session.append(f.raw(i, [0xf8]), context);

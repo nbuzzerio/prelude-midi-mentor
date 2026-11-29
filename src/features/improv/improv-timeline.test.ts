@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createImprovTimeline, IMPROV_LIVE_NOTES, IMPROV_VISIBLE_NOTES, timelineFromTake, timelinePitch, timelineWindow } from "./improv-timeline";
 import { createImprovTakeRecorder } from "./improv-take-recorder";
-import { fixtureContext, fixtureInput, fixtureObservation, performanceFixture } from "./improv-test-fixture";
+import { fixtureContext, fixtureInput, fixtureObservation, pausePerformanceFixture, pauseSteps, performanceFixture } from "./improv-test-fixture";
 import { IMPROV_PROJECTION_LIMIT_MS, projectImprovTiming } from "./improv-performance";
 
 function fixture(archive = false) {
@@ -16,6 +16,14 @@ function fixture(archive = false) {
 const noKey = { type: "no-key" } as const;
 
 describe("observed performance timeline", () => {
+  it("closes only pending FIFO notes at a pause after a long overlap drains partially", async () => {
+    const on = Array.from({ length: 180 }, (_, i) => ({ atMs: 110 + i, bytes: [144, 60, 80] }));
+    const off = Array.from({ length: 135 }, (_, i) => ({ atMs: 300 + i, bytes: [128, 60, 0] }));
+    const { loaded } = await pausePerformanceFixture([...on, ...off, ...pauseSteps(500, 600)], 700);
+    const notes = timelineFromTake(loaded).view(0, 0).notes;
+    expect(notes.slice(0, 135).map(n => [n.releaseMs, n.endReason])).toEqual(off.map(m => [m.atMs - 100, undefined]));
+    expect(notes.slice(135).map(n => [n.releaseMs, n.endReason])).toEqual(Array.from({ length: 45 }, () => [400, "pause"]));
+  });
   it("has an empty ready take and preserves leading/trailing silence", () => {
     const f = fixture(); expect(f.model.view(100).notes).toEqual([]);
     expect(f.model.elapsed(5100)).toBe(5000); f.send([0x90, 60, 90], 6000);

@@ -1,19 +1,18 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { summarizeImprovTake } from "../improv-performance";
+import { useCallback, useRef, useState } from "react";
+import { useImprovReview } from "../hooks/use-improv-review";
 import type { ImprovLoadedTake } from "../improv-library";
 import { IMPROV_BUTTON } from "./improv-library-view";
 import type { FreeplayNotationContext } from "@/features/freeplay/freeplay-notation";
-import { timelineFromTake } from "../improv-timeline";
+import type { ImprovTimeline } from "../improv-timeline";
 import { ImprovPerformanceStaff } from "./improv-performance-staff";
 import type { ImprovReplayRange, ImprovReplayTransport } from "../improv-replay";
 import { useImprovInsights } from "../hooks/use-improv-insights";
 import { ImprovInsights, type ImprovInsightSelection } from "./improv-insights";
 
-function ReviewTimeline({ take, context, playing, following, position, windowChanged, navigate }: {
-  take: ImprovLoadedTake; context: FreeplayNotationContext; playing: boolean;
+function ReviewTimeline({ model, context, playing, following, position, windowChanged, navigate }: {
+  model: ImprovTimeline; context: FreeplayNotationContext; playing: boolean;
   following: ImprovReplayTransport | null; position: number; windowChanged: (left: number) => void; navigate: (left: number) => void;
 }) {
-  const model = useMemo(() => timelineFromTake(take), [take]);
   const source = useCallback(() => model, [model]);
   const duration = model.elapsed(0); const maximum = Math.max(0, duration - 1000);
   return <div className="mt-3 rounded-lg border border-white/10">
@@ -38,11 +37,20 @@ type ReviewProps = Readonly<{
 }>;
 
 export function ImprovTakeReview(props: ReviewProps) {
-  return props.take ? <TakeReviewBody key={props.take.record.takeId} {...props} take={props.take} /> : null;
+  // A new load of the same take can contain a later checkpoint. Unmount the old
+  // summary, staff and insights worker together before preparing that snapshot.
+  const [snapshot, setSnapshot] = useState({ take: props.take, key: 0 });
+  if (snapshot.take !== props.take) {
+    setSnapshot({ take: props.take, key: snapshot.key + 1 });
+    return null;
+  }
+  return props.take ? <TakeReviewBody key={snapshot.key} {...props} take={props.take} /> : null;
 }
 
 function TakeReviewBody({ take, context, playing, disabled, error, onPlay, onStop, onMidi, transport }: ReviewProps & { take: ImprovLoadedTake }) {
-  const summary = useMemo(() => summarizeImprovTake(take), [take]);
+  const { result, retry } = useImprovReview(take);
+  const review = result.status === "ready" ? result.review : null;
+  const summary = review?.summary;
   const insights = useImprovInsights(take);
   const [position, setPosition] = useState(0);
   const [selection, setSelection] = useState<ImprovInsightSelection | null>(null);
@@ -51,7 +59,7 @@ function TakeReviewBody({ take, context, playing, disabled, error, onPlay, onSto
   const following = transport && transport.takeId === take.record.takeId && detached !== transport ? transport : null;
   const windowChanged = useCallback((left: number) => setPosition(left), []);
   const navigate = (left: number) => {
-    if (!playing) { setDetached(transport ?? null); setPosition(Math.max(0, Math.min(left, summary.projectedDurationMs - 1000))); }
+    if (!playing && summary) { setDetached(transport ?? null); setPosition(Math.max(0, Math.min(left, summary.projectedDurationMs - 1000))); }
   };
   return <details className="rounded-xl border border-white/10 bg-white/5 p-3 lg:col-span-2" open>
     <summary className="cursor-pointer py-2 font-semibold">Review Take {take.record.number}{take.record.number === 1 ? " · Original first attempt" : ""}</summary>
@@ -63,8 +71,9 @@ function TakeReviewBody({ take, context, playing, disabled, error, onPlay, onSto
       <button className={IMPROV_BUTTON} disabled={disabled} onClick={onMidi}>Download MIDI</button>
     </div>
     {error && <p className="mt-2 text-red-200" role="alert">{error}</p>}
+    {review && summary ? <>
     <div ref={staffRegion} role="group" aria-label="Review staff and navigation">
-      <ReviewTimeline take={take} context={context} playing={playing} following={following} position={position} windowChanged={windowChanged} navigate={navigate} />
+      <ReviewTimeline model={review.model} context={context} playing={playing} following={following} position={position} windowChanged={windowChanged} navigate={navigate} />
     </div>
     <ImprovInsights state={insights} selection={selection} playing={playing} disabled={disabled} onReplay={onPlay}
       onSelect={item => {
@@ -90,5 +99,9 @@ function TakeReviewBody({ take, context, playing, disabled, error, onPlay, onSto
       {summary.pauseCutoffAttacks > 0 && <p>{summary.pauseCutoffAttacks} active attacks end at an intentional pause in the musical projection. Their original MIDI releases remain unchanged.</p>}
       <p>{take.record.capture.terminal ? `Capture ended: ${take.record.capture.terminal.reason.replaceAll("-", " ")}.` : "No captured terminal boundary."} {take.record.recovery ? "Recovery/import status is separate from original boundaries." : ""}</p>
     </details>
+    </> : result.status === "error" ? <div className="mt-3">
+      <p role="alert" className="text-sm text-red-200">Couldn’t prepare the performance summary and staff for this take.</p>
+      <button className={`${IMPROV_BUTTON} mt-2`} onClick={retry}>Retry review</button>
+    </div> : <p role="status" className="mt-3 text-sm text-zinc-300">Preparing performance summary and staff…</p>}
   </details>;
 }

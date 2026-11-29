@@ -239,6 +239,28 @@ Recommendation: represent ambiguity per key/cohort without revisiting every prio
 
 Acceptance: identical summaries for paired notes, overlapping same-pitch attacks, cross-channel notes, unmatched releases, and missing releases; bounded growth across supported input sizes; responsive loading/cancellation on the supported lower-end device. Use stable operation/scaling checks rather than a fragile universal millisecond assertion.
 
+**November 29 follow-up — implemented, pending owner device QA.** Each active channel/pitch now retains a count and the onset of a still-unambiguous attack. An overlap clears that onset until the count reaches zero. The summary streams timing, extrema and gaps in delivery order. Review builds its staff during the same traversal, yields between saved chunks, and cancels pending work when the selected evidence changes. The staff still pairs individual releases FIFO. The saved journal, replay and musical insights retain their existing contracts.
+
+Median milliseconds for three calls on Node 24.18.0, comparing committed 2.9.28 (`fa246d2`) with the candidate on the same desktop. Fixtures used the capture recorder and passed full loaded-take validation before timing. The paired stream cycles through 36 pitches. The missing-release stream repeatedly attacks one key. Both are synthetic. The 100,000-event fixtures include the recorder's normal event-limit boundary.
+
+| Raw events | Paired before | Paired after | Missing releases before | Missing releases after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 1.48 | 0.74 | 3.35 | 0.76 |
+| 10,000 | 11.04 | 5.04 | 148.96 | 4.84 |
+| 32,000 | 39.21 | 13.30 | 1,650.58 | 12.12 |
+| 64,000 | 68.99 | 23.93 | 7,084.09 | 22.50 |
+| 100,000 | 110.89 | 36.69 | 12,857.15 | 33.37 |
+
+At 64,000 missing releases the summary was 315× faster. Pairing state is bounded by the 2,048 possible channel/pitch combinations. Complete duration, gap and timing-issue arrays still grow with the evidence. At 64,000 missing releases the median increase in used JS heap from just before to just after the call fell from 69.5 to 37.1 MiB. At 100,000 it rose from 34.7 to 57.5 MiB. These immediate deltas depend on GC timing. With collection forced and the result retained, the corresponding before/after deltas were 0.49/0.58 MiB and 0.76/0.87 MiB. Peak memory was not measured.
+
+SHA-256 digests of the complete serialized summaries matched the baseline for all ten size/workload combinations and 32 seeded recordings spanning both schemas, intentional pauses, open or recovered prefixes, interruption, malformed messages and timing regressions. A further 64,000-event paired recording in the current, pause-capable schema matched too and fell from 157.03 to 53.56 ms. The regression suite checks ambiguity after partial draining, channel isolation, pause cutoffs, staff FIFO release order, and review cancellation without wall-clock performance thresholds.
+
+**Production browser acceptance.** Offline Chrome 158 opened the same 64,000-event missing-release take from IndexedDB in each build. In one desktop run per build, time from the Review action to the controls fell from 1,289 to 307 ms, and time to the summary and navigable staff fell from 1,289 to 377 ms. The longest gap observed by a 10 ms timer fell from 1,029 to 260 ms. The candidate responded to input during preparation, kept the original First-Take label, displayed all 64,000 unmatched attacks and finished musical insights offline. Rapidly switching to a one-attack take or leaving the collection during preparation produced no stale result.
+
+With Chrome's 4× CPU slowdown, the candidate exposed controls at 1.53 seconds and finished at 2.54 seconds. Thirty timer ticks and a review interaction ran between those milestones. Loading and validating the journal still precedes mounting the controls. Sending the journal to the existing insights worker took 46 ms on desktop and 227 ms with slowdown. Staged local computation avoids a second worker copy. Final staff indexing and painting also take main-thread time. Physical-device acceptance remains with the owner.
+
+**2.9.29 compatibility check.** Offline Chrome 158 reopened the same 64,000-event take. With replacement preparation held pending, forced garbage collection cleared weak references to the previous loaded take, summary, gap array and staff model. Separate regression tests verified retry after a later chunk fails, live and archived FIFO release order across a pause, and review of an event-only checkpoint followed by a control-only checkpoint and lease recovery. All 43 complete summary digests matched the committed baseline on the final candidate. The 64,000-event missing-release median was 23.66 ms.
+
 ### E10 — P2 resilience: Melody's short attempt duration does not bound incoming event count
 
 **Executed synthetic high-rate-input probe.** `melody-performance.ts:51` copies the full attack array on every accepted attack, with no count/byte budget. `melody-alignment.ts:37–48` allocates and visits `(expected + 1) × (performed + 1)` cells. Short phrases bound expected notes and elapsed musical time, but a sequencer loop or faulty MIDI source can still deliver many messages within that time.

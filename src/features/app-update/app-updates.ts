@@ -256,6 +256,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Sequence practice checks that every note fits the clef and can be spelled correctly. Arpeggio settings explain why B augmented is omitted, and practice shows how to continue when no roots fit.",
   ],
+}, {
+  id: "2026-11-29-improv-review-performance",
+  sequence: 24,
+  title: "What's New in Prelude v2.9.29",
+  date: "2026-11-29",
+  version: "2.9.29",
+  changes: [
+    "Long Improv recordings open faster for review, especially when a keyboard sends repeated notes without releases. You can switch takes while the staff and performance summary are loading.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {
