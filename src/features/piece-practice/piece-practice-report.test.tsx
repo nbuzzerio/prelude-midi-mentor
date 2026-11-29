@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { PiecePracticeResults } from "./components/piece-practice-results";
-import { formatPiecePracticeReport, formatPiecePracticeAttackEvidence, formatAcousticHeardPitch, mistakeText } from "./piece-practice-report";
+import { piecePracticeReportFilenameTitle, formatPiecePracticeReport, formatPiecePracticeAttackEvidence, formatAcousticHeardPitch, mistakeText } from "./piece-practice-report";
 import { equalTemperedFrequency } from "@/lib/audio/monophonic/pitch-math";
 import type { PiecePracticeExpectedPitchSnapshot } from "./piece-practice-evidence";
 import type { PiecePracticeAcousticEvidence } from "./piece-practice-evidence";
@@ -37,6 +37,12 @@ const view = (state = completed()) => <PiecePracticeResults displayScore={{} as 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Piece Practice note-name-first results and reports", () => {
+  it.each([[1, "01"], [7, "07"], [23, "23"], [105, "105"]])("appends the measure %i suffix to the ordinary print name", (number, padded) => {
+    const state = { currentMeasureIndex: Number(number) - 1, status: "piece-complete" as const };
+    const normal = piecePracticeReportFilenameTitle("Étude – No. 2", state);
+    expect(normal).toMatch(/_001$/);
+    expect(piecePracticeReportFilenameTitle("Étude – No. 2", { ...state, status: "ended-early" })).toBe(`${normal}_early_stop_msgr_${padded}`);
+  });
   it("starts measure review collapsed with report actions first and unchanged copied content", async () => {
     const state = completed();
     const writeText = vi.fn().mockResolvedValue(undefined);

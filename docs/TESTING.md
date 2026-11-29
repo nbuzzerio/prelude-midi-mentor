@@ -1,5 +1,9 @@
 # Prelude: MIDI Mentor — Testing
 
+## Pitch-first early-stop acceptance
+
+Select a passage starting at measure 7. Play one target, make a mistake, skip one target, then use **End Practice Early**. Check the focused results heading, completed measures, completed targets, skips, mistakes and unattempted targets. Use **Generate Report** and check the suggested PDF name ends in `_early_stop_msgr_07.pdf`. After the save acknowledgment, reload and open the report from **Early-ended practice**. Repeat before playing, with a paused microphone, and after completing the passage normally. Check keyboard activation and button placement in Mobile Play at 320 px.
+
 ## Current verification and Sotré worktree preparation
 
 The [24 November persistence recovery record](audits/2026-11-24-persistence-recovery.md) describes the **2.9.26** candidate, retained-worktree findings, regression coverage, remaining A3/A4 work, and validation results. Historical results below belong to their named checkpoints.

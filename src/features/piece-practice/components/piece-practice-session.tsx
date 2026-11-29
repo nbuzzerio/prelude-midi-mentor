@@ -23,6 +23,8 @@ import { createPiecePracticeDisplayScore } from "../piece-practice-display-score
 import {
   advancePiecePracticeNoAttackMeasure,
   createPiecePracticeSession,
+  endPiecePracticeEarly,
+  hasPiecePracticeResults,
   getCurrentPiecePracticeTarget,
   getPiecePracticeProgress,
   pausePiecePracticeClock,
@@ -32,6 +34,7 @@ import {
   type PiecePracticeSessionState,
 } from "../piece-practice-session";
 import type { PiecePracticeAttackedPitch, PiecePracticePiece } from "../piece-practice-types";
+import { stopPiecePracticeRecordingPlayback } from "../piece-practice-recording-playback";
 import { PiecePracticeResults } from "./piece-practice-results";
 import { PostPracticeRecommendations } from "../rolodex/post-practice-recommendations";
 import { PiecePracticeTargetedPractice, PiecePracticeTargetedPracticeComparisonView } from "./piece-practice-targeted-practice";
@@ -155,7 +158,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     return saved;
   };
   const commitState = (next: PiecePracticeSessionState) => {
-    if (sessionRef.current === next) return;
+    if (sessionRef.current === next || sessionRef.current?.status === "ended-early") return;
     const previous = sessionRef.current;
     if (previous) {
       const reset = next.clockPaused || next.restartEvidence.length !== previous.restartEvidence.length
@@ -225,6 +228,13 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       }
     }, () => undefined).catch(() => setSecondaryStorageWarning(true));
   };
+  const endEarly = (pendingChord: readonly number[]) => {
+    const current = sessionRef.current;
+    if (!current || hasPiecePracticeResults(current.status)) return;
+    stopPiecePracticeRecordingPlayback();
+    setRecoveredNotice(false);
+    commitState(endPiecePracticeEarly(current, now(), pendingChord));
+  };
   const restartNow = () => {
     const current = sessionRef.current;
     if (!current) return;
@@ -237,7 +247,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     const score = targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null ? targetedPracticeReview.originalRun.sourceScore : undefined;
     startRun(restartPiecePractice(assessedPiece, current, now()), score, priorRunToEnd);
   };
-  const afterCompletedSave = async (action: () => void, actionLabel: string) => {
+  const afterResultSave = async (action: () => void, actionLabel: string) => {
     if (exitAwaitingRef.current) return;
     exitAwaitingRef.current = true;
     setExitAwaitingSave(true);
@@ -245,12 +255,12 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       while (!isRunDurable(runRef.current, progressRef.current)) {
         const current = runRef.current;
         const latest = latestSaveRef.current;
-        if (!current || current.status !== "completed" || !latest || latest.runId !== current.runId || latest.revision < current.revision) break;
+        if (!current || !hasPiecePracticeResults(current.checkpoint.status) || !latest || latest.runId !== current.runId || latest.revision < current.revision) break;
         await latest.promise.catch(() => undefined);
         if (latestSaveRef.current === latest) break;
       }
       if (!isRunDurable(runRef.current, progressRef.current)
-        && !window.confirm(`The completed practice result is not safely stored. ${actionLabel} anyway?`)) return;
+        && !window.confirm(`The ${runRef.current?.status === "ended-early" ? "early-stop" : "completed"} practice result is not safely stored. ${actionLabel} anyway?`)) return;
       action();
     } finally {
       exitAwaitingRef.current = false;
@@ -258,8 +268,8 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     }
   };
   const restartWholePiece = (resetInput: () => void) => {
-    if (runRef.current?.status === "completed" && !isRunDurable(runRef.current, progressRef.current)) {
-      void afterCompletedSave(() => { if (confirmAudioDeparture()) { resetInput(); restartNow(); } }, "Start a new run");
+    if (runRef.current && hasPiecePracticeResults(runRef.current.checkpoint.status) && !isRunDurable(runRef.current, progressRef.current)) {
+      void afterResultSave(() => { if (confirmAudioDeparture()) { resetInput(); restartNow(); } }, "Start a new run");
       return;
     }
     if (!confirmAudioDeparture()) return;
@@ -269,8 +279,8 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const leavePractice = (action: () => void, actionLabel: string) => {
     if (exitAwaitingRef.current) return;
     const current = sessionRef.current;
-    if (runRef.current?.status === "completed" && !isRunDurable(runRef.current, progressRef.current)) {
-      void afterCompletedSave(() => { if (confirmAudioDeparture()) { clearAcceptance(); action(); } }, actionLabel);
+    if (runRef.current && hasPiecePracticeResults(runRef.current.checkpoint.status) && !isRunDurable(runRef.current, progressRef.current)) {
+      void afterResultSave(() => { if (confirmAudioDeparture()) { clearAcceptance(); action(); } }, actionLabel);
       return;
     }
     if (current && runRef.current?.status === "active") {
@@ -306,7 +316,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       setTargetedPracticeNotice(null);
       startRun(created.state, originalRun.sourceScore);
     };
-    if (!isRunDurable(runRef.current, progressRef.current)) void afterCompletedSave(launch, "Start focused practice");
+    if (!isRunDurable(runRef.current, progressRef.current)) void afterResultSave(launch, "Start focused practice");
     else launch();
   };
   const returnToTargetedPractice = (resetInput: () => void) => {
@@ -339,7 +349,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   });
 
   useEffect(() => {
-    if (!sessionState || (sessionState.status === "piece-complete" && isRunDurable(runRef.current, saveProgress))) return;
+    if (!sessionState || (hasPiecePracticeResults(sessionState.status) && isRunDurable(runRef.current, saveProgress))) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -392,17 +402,18 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
 
   return <>
     {secondaryStorageWarning && <p role="alert">An earlier active run could not be updated in storage. Its last saved evidence remains available.</p>}
-    {saveProgress.runId !== null && saveProgress.failedRevision === saveProgress.requestedRevision && sessionState.status !== "piece-complete"
+    {saveProgress.runId !== null && saveProgress.failedRevision === saveProgress.requestedRevision && !hasPiecePracticeResults(sessionState.status)
       && <p role="alert">Practice is continuing, but crash or reload recovery is currently unavailable for this run.</p>}
     {recoveredNotice && <div role="status"><strong>Recovered practice session</strong>{sessionState.inputConfiguration?.mode === "microphone" ? <p>Restored from the last saved checkpoint, paused with microphone off. Press Start Listening, leave a brief quiet gap, then re-articulate.</p> : <><p>Restored from the last saved checkpoint. MIDI key state and any in-progress chord or roll were reset.</p><button onClick={() => { commitState(resumePiecePracticeClock(sessionRef.current!, now())); setRecoveredNotice(false); }} type="button">Resume Practice</button></>}</div>}
     <ActivePiecePracticeSession recommendations={sessionState.status === "piece-complete" && recommendationRun?.status === "completed" && isRunDurable(recommendationRun, saveProgress)
-      ? <PostPracticeRecommendations key={`${recommendationRun.runId}:${recommendationRun.revision}`} run={recommendationRun} runStore={runStore} /> : null} acceptedTarget={acceptedTarget} microphoneAvailable={microphoneAvailable} acousticRunId={saveProgress.runId ?? "new"} registerAudioGuard={registerAudioGuard} targetedPractice={{ review: targetedPracticeReview, latestResults: targetedPracticeResults.map((result) => result.state), unsavedMeasureIndices: targetedPracticeResults.filter((result) => !result.saved).map((result) => result.state.startMeasureIndex), notice: targetedPracticeNotice, error: targetedPracticeError, onPractice: startTargetedPractice, onReturn: returnToTargetedPractice }} completionSaveState={sessionState.status === "piece-complete"
+      ? <PostPracticeRecommendations key={`${recommendationRun.runId}:${recommendationRun.revision}`} run={recommendationRun} runStore={runStore} /> : null} acceptedTarget={acceptedTarget} microphoneAvailable={microphoneAvailable} acousticRunId={saveProgress.runId ?? "new"} registerAudioGuard={registerAudioGuard} targetedPractice={{ review: targetedPracticeReview, latestResults: targetedPracticeResults.map((result) => result.state), unsavedMeasureIndices: targetedPracticeResults.filter((result) => !result.saved).map((result) => result.state.startMeasureIndex), notice: targetedPracticeNotice, error: targetedPracticeError, onPractice: startTargetedPractice, onReturn: returnToTargetedPractice }} onEndEarly={endEarly} completionSaveState={hasPiecePracticeResults(sessionState.status)
       ? saveProgress.runId !== null && saveProgress.persistedRevision >= saveProgress.requestedRevision ? "saved" : saveProgress.failedRevision === saveProgress.requestedRevision ? "failed" : "saving"
       : null} displayScore={displayScore} exitAwaitingSave={exitAwaitingSave} now={now} onExit={exitPractice} onRestartPiece={restartWholePiece} onSessionStateChange={commitState} piece={assessedPiece} resetHeldOnMount={Boolean(recoveredRun && recoveredRun.status === "active")} sessionState={sessionState} />
   </>;
 }
 
 type ActivePiecePracticeSessionProps = Readonly<{
+  onEndEarly: (pendingChord: readonly number[]) => void;
   recommendations: ReactNode;
   acceptedTarget: AcceptedTarget | null;
   microphoneAvailable: boolean;
@@ -450,7 +461,7 @@ function AcousticPiecePracticeOwner(props: ActivePiecePracticeSessionProps) {
   usePiecePracticeRecordingGuard(controller.recording, props.registerAudioGuard);
   return <PiecePracticeSessionView {...props} input={{ kind: "microphone", controller }} />;
 }
-function PiecePracticeSessionView({ recommendations, acceptedTarget, completionSaveState, displayScore, exitAwaitingSave, targetedPractice, now, onExit, onRestartPiece, onSessionStateChange, piece, sessionState, input, microphoneAvailable }: ActivePiecePracticeSessionProps & Readonly<{ input: SessionInput }>) {
+function PiecePracticeSessionView({ onEndEarly, recommendations, acceptedTarget, completionSaveState, displayScore, exitAwaitingSave, targetedPractice, now, onExit, onRestartPiece, onSessionStateChange, piece, sessionState, input, microphoneAvailable }: ActivePiecePracticeSessionProps & Readonly<{ input: SessionInput }>) {
   const { enterMobilePlay, exitMobilePlay, isMobilePlayMode } = useMobilePlay();
   const [keyboardChoice, setKeyboardChoice] = useState<boolean | null>(null);
   const showKeyboard = keyboardChoice ?? (input.kind === "keyboard" && input.controller.status !== "connected");
@@ -475,6 +486,8 @@ function PiecePracticeSessionView({ recommendations, acceptedTarget, completionS
         formatPiecePracticeMidiPitch(midi, { expectedPitches: target?.attackedPitches, keySignatureId: measure?.keySignatureId })])),
     } : null;
   const progress = getPiecePracticeProgress(piece, sessionState, now());
+  const endedEarly = sessionState.status === "ended-early";
+  const showingResults = hasPiecePracticeResults(sessionState.status);
   const remainingMeasures = Math.max(0, progress.practiceMeasureCount - progress.practicedMeasureCount);
   const measureProgress = <p aria-label="Measure progress" className="min-h-6 font-semibold tabular-nums">Measure {progress.currentMeasureNumber} of {progress.totalPieceMeasures} · {remainingMeasures} {remainingMeasures === 1 ? "measure" : "measures"} remaining in practice{sessionState.status === "piece-complete" ? " · Complete" : " (including current)"}</p>;
   const acknowledgment = <div aria-label="Accepted pitch/attack" aria-live="polite" aria-atomic="true" role="status" className="min-h-6 min-w-0 break-words font-semibold text-green-200">
@@ -508,9 +521,9 @@ function PiecePracticeSessionView({ recommendations, acceptedTarget, completionS
   }, [feedback, input.kind]);
 
   useEffect(() => {
-    if (sessionState.status === "piece-complete" && targetedPracticeReturnMeasure === null) completionHeadingRef.current?.focus();
-    else if (sessionState.status !== "piece-complete" && targetedPracticeMeasureIndex !== null) practiceHeadingRef.current?.focus();
-  }, [sessionState.status, targetedPracticeMeasureIndex, targetedPracticeReturnMeasure]);
+    if (showingResults && targetedPracticeReturnMeasure === null) completionHeadingRef.current?.focus();
+    else if (!showingResults && targetedPracticeMeasureIndex !== null) practiceHeadingRef.current?.focus();
+  }, [showingResults, targetedPracticeMeasureIndex, targetedPracticeReturnMeasure]);
 
   const restartMeasure = () => {
     const restarted = restartCurrentPiecePracticeMeasure(piece, sessionState, now());
@@ -533,24 +546,26 @@ function PiecePracticeSessionView({ recommendations, acceptedTarget, completionS
       : feedback.status === "incorrect" ? `Incorrect. Try target ${(sessionState.currentTargetIndex ?? 0) + 1} again.`
         : `Measure ${sessionState.currentMeasureIndex + 1}, target ${(sessionState.currentTargetIndex ?? 0) + 1}.`;
 
-  if (sessionState.status === "piece-complete") {
+  if (showingResults) {
+    const heading = endedEarly ? `Practice ended early in measure ${progress.currentMeasureNumber}` : "Piece complete";
+    const resultLabel = endedEarly ? "early-stop" : "completed";
     return <section className={isMobilePlayMode ? "piece-practice-session piece-practice-complete mobile-play-mode fixed inset-0 z-50 grid w-full overflow-y-auto border border-green-700 bg-zinc-900 text-zinc-100" : "piece-practice-session piece-practice-complete mx-auto grid w-full max-w-3xl gap-5 rounded-xl border border-green-700 bg-zinc-900 p-6 text-zinc-100"}>
       {mobilePlayExit}
-      <div aria-live="polite" className="sr-only" role="status">Piece complete.</div>
-      <h1 className="text-3xl font-bold text-green-300" ref={completionHeadingRef} tabIndex={-1}>Piece complete</h1>
+      <div aria-live="polite" className="sr-only" role="status">{heading}.</div>
+      <h1 className="text-3xl font-bold text-green-300" ref={completionHeadingRef} tabIndex={-1}>{heading}</h1>
       {acknowledgment}
       {targetedPractice.error && <p role="alert">{targetedPractice.error}</p>}
       {targetedPractice.notice && <p role="status">{targetedPractice.notice}</p>}
-      {completionSaveState === "saving" && <p role="status">Saving the completed practice result. Browser close protection remains active until it is saved.</p>}
-      {completionSaveState === "saved" && <p role="status">Completed practice saved.</p>}
-      {completionSaveState === "failed" && <p role="alert">The completed result is available here, but it is not safely stored for crash or reload recovery.</p>}
-      {exitAwaitingSave && <p role="status">Waiting for the completed result to finish saving.</p>}
-      <p>You completed {rangeText} for <strong>{piece.title}</strong>.</p>
-      {measureProgress}
+      {completionSaveState === "saving" && <p role="status">Saving the {resultLabel} practice result. Browser close protection remains active until it is saved.</p>}
+      {completionSaveState === "saved" && <p role="status">{endedEarly ? "Early-stop result saved." : "Completed practice saved."}</p>}
+      {completionSaveState === "failed" && <p role="alert">The {resultLabel} result is available here, but it is not safely stored for crash or reload recovery.</p>}
+      {exitAwaitingSave && <p role="status">Waiting for the {resultLabel} result to finish saving.</p>}
+      <p>{endedEarly ? "Selected range:" : "You completed"} {rangeText} for <strong>{piece.title}</strong>.</p>
+      {!endedEarly && measureProgress}
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div><dt className="text-sm text-zinc-400">Measures practiced</dt><dd className="text-xl font-bold">{progress.practicedMeasureCount}</dd></div>
+        <div><dt className="text-sm text-zinc-400">{endedEarly ? "Completed measures" : "Measures practiced"}</dt><dd className="text-xl font-bold">{progress.practicedMeasureCount}</dd></div>
         <div><dt className="text-sm text-zinc-400">Completed targets</dt><dd className="text-xl font-bold">{progress.completedTargetCount}</dd></div>
-        {progress.skippedTargetCount > 0 ? <div><dt className="text-sm text-zinc-400">Skipped targets</dt><dd className="text-xl font-bold">{progress.skippedTargetCount}</dd></div> : null}
+        {endedEarly || progress.skippedTargetCount > 0 ? <div><dt className="text-sm text-zinc-400">Skipped targets</dt><dd className="text-xl font-bold">{progress.skippedTargetCount}</dd></div> : null}
         <div><dt className="text-sm text-zinc-400">Mistakes</dt><dd className="text-xl font-bold">{progress.incorrectAttemptCount}</dd></div>
         <div><dt className="text-sm text-zinc-400">Elapsed</dt><dd className="text-xl font-bold">{formatElapsed(progress.elapsedMs)}</dd></div>
       </dl>
@@ -558,7 +573,7 @@ function PiecePracticeSessionView({ recommendations, acceptedTarget, completionS
       <PiecePracticeResults displayScore={displayScore} piece={piece} rangeText={rangeText} state={sessionState} title={piece.title} />
       {input.kind === "microphone" && <><PiecePracticeRecordingControls pieceTitle={piece.title} listening={false} recording={input.controller.recording} /><AcousticAnalysisExportControls control={input.controller.analysis} capturing={false} /></>}
       {input.kind === "keyboard" && <PiecePracticeRecordingControls pieceTitle={piece.title} listening={input.audio.capturing} recording={input.audio.recording} keyboard={input.audio} />}
-      {targetedPracticeMeasureIndex === null
+      {endedEarly ? returnToTargetedPractice : targetedPracticeMeasureIndex === null
         ? <PiecePracticeTargetedPractice disabled={exitAwaitingSave} focusMeasureIndex={targetedPracticeReturnMeasure} latestResults={targetedPractice.latestResults} unsavedMeasureIndices={targetedPractice.unsavedMeasureIndices} onPractice={(measureIndex) => targetedPractice.onPractice(measureIndex, input.controller.resetInput)} score={displayScore} state={sessionState} />
         : <div className="grid gap-3"><p>Focused practice for Targeted Practice: Measure {targetedPracticeMeasureIndex + 1}. Return to the original run to review another passage.</p>{targetedPracticeComparison && <PiecePracticeTargetedPracticeComparisonView comparison={targetedPracticeComparison} focusedResultUnsaved={completionSaveState !== "saved"} />}{returnToTargetedPractice}</div>}
       <div className="flex flex-wrap gap-3"><button className="rounded-lg bg-sky-600 px-4 py-2 font-semibold" disabled={exitAwaitingSave} onClick={restartWholePiece} type="button">Practice Again</button>{!isMobilePlayMode ? mobilePlayEntry : null}<button className="rounded-lg border border-zinc-600 px-4 py-2 font-semibold" disabled={exitAwaitingSave} onClick={onExit} type="button">Exit Piece Practice</button></div>
@@ -581,7 +596,10 @@ function PiecePracticeSessionView({ recommendations, acceptedTarget, completionS
     {mobilePlayExit}
     <header className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-zinc-900 p-3">
       <div className="min-w-0"><h1 className="break-words text-2xl font-bold" ref={practiceHeadingRef} tabIndex={-1}>{piece.title}</h1>{targetedPracticeMeasureIndex !== null && <p className="font-semibold text-sky-200">Targeted Practice · focused practice</p>}<div className="flex flex-wrap gap-x-3 text-sm text-zinc-300"><p>Practicing {rangeText}</p><p>Assessing: {piecePracticeAssessmentLabel(sessionState.assessmentFocus)}</p>{target ? <p>Target {(sessionState.currentTargetIndex ?? 0) + 1} of {measure?.targets.length ?? 0}</p> : null}</div></div>
-      <div className="piece-practice-actions flex flex-wrap items-center gap-2">{input.kind === "keyboard" && <MidiStatus deviceName={input.controller.deviceName} error={input.controller.error} onConnect={input.controller.connectMidi} status={input.controller.status} />}{!isMobilePlayMode ? mobilePlayEntry : null}<button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={restartMeasure} type="button">Restart Measure</button><button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={restartWholePiece} type="button">Restart Piece</button><button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={onExit} type="button">Exit Piece Practice</button></div>
+      <div className="piece-practice-actions flex flex-wrap items-center gap-2">
+        <button className="min-h-11 rounded-lg border border-amber-400/70 px-3 py-2 font-semibold text-amber-100 focus-visible:outline-2" type="button" onClick={() =>
+          onEndEarly(input.kind === "keyboard" ? [...input.controller.virtualSelectedMidiNumbers, ...input.controller.midiChordAttemptMidiNumbers] : [])
+        }>End Practice Early</button>{input.kind === "keyboard" && <MidiStatus deviceName={input.controller.deviceName} error={input.controller.error} onConnect={input.controller.connectMidi} status={input.controller.status} />}{!isMobilePlayMode ? mobilePlayEntry : null}<button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={restartMeasure} type="button">Restart Measure</button><button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={restartWholePiece} type="button">Restart Piece</button><button className="rounded-lg border border-zinc-600 px-3 py-2" onClick={onExit} type="button">Exit Piece Practice</button></div>
       {returnToTargetedPractice}
     </header>
     <div aria-atomic="true" aria-live="polite" className="sr-only" role="status">{statusText}</div>

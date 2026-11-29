@@ -505,9 +505,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.26 release candidate
+## Current Status — v2.9.27 release candidate
 
-The application version is **2.9.26**, derived from `package.json` and shown as **Prelude v2.9.26**. What's New sequence 21 describes how pitch-first Piece Practice preserves saved history after a failed write and keeps the previous checkpoint resumable until a replacement saves. The [recovery record](./docs/audits/2026-11-24-persistence-recovery.md) documents verification and remaining competing-writer/library risks. Embedded Git provenance appears under **Build details**. The owner controls review, staging, commits, pushes, tags and deployed-PWA verification. See [RELEASING.md](./docs/RELEASING.md).
+The application version is **2.9.27**, derived from `package.json`. What's New sequence 22 introduces **End Practice Early** in pitch-first Piece Practice. Results include completed measures and evidence from the stopping measure. Unattempted targets stay ungraded. Open a saved result under **Early-ended practice** in Staff Builder. Print / Save PDF adds `_early_stop_msgr_XX` to the usual filename, using the original piece’s measure number. The [recovery record](./docs/audits/2026-11-24-persistence-recovery.md) documents verification and remaining competing-writer/library risks. Embedded Git provenance appears under **Build details**. The owner controls review, staging, commits, pushes, tags and deployed-PWA verification. See [RELEASING.md](./docs/RELEASING.md).
 
 Implementation and automated/browser validation are complete for A1–D. **Real MIDI-piano timing and piano-distance acceptance remain pending. Automatic Qualification defaults OFF** and requires deliberate owner acceptance for future compatible attempts; provisional results never qualify retroactively. See [TESTING.md](./docs/TESTING.md) for candidate validation and [RELEASING.md](./docs/RELEASING.md) for the remaining gates. Older checkpoint notes below describe their historical scope, not outstanding authorization or uncommitted feature work.
 

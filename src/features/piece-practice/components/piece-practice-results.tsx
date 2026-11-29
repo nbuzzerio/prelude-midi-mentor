@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
-import { printFilenameTitle } from "@/lib/files/print-filename";
 import { PracticeDiagnosticChips } from "@/components/practice-diagnostic-chips";
 import { StaffBuilderPrintScore } from "@/features/staff-builder/components/staff-builder-print-score";
 import { StaffBuilderScoreView, type StaffBuilderDiagnosticHighlight } from "@/features/staff-builder/components/staff-builder-score-view";
@@ -9,8 +8,9 @@ import {
   formatPiecePracticeMidiPitch,
   selectPiecePracticeMeasureDiagnosticChips,
   type PiecePracticeMistakeEvidence,
+  type PiecePracticeMeasureDiagnostic,
 } from "../piece-practice-evidence";
-import { formatPiecePracticeReport, formatPiecePracticeAttackEvidence, formatPiecePracticeAcousticEvidence, formatPiecePracticeInputConfiguration, getPiecePracticeReportPitchContext, mistakeText, type PiecePracticeReportPresentation } from "../piece-practice-report";
+import { earlyStopCoverageLines, earlyStopReportLines, completedTargetLines, piecePracticeReportFilenameTitle, formatPiecePracticeReport, formatPiecePracticeAttackEvidence, formatPiecePracticeAcousticEvidence, formatPiecePracticeInputConfiguration, getPiecePracticeReportPitchContext, mistakeText, type PiecePracticeReportPresentation } from "../piece-practice-report";
 import type { PiecePracticePiece } from "../piece-practice-types";
 import { piecePracticeAssessmentLabel } from "../piece-practice-assessment";
 import { getPiecePracticeMeasureResults, type PiecePracticeSessionState } from "../piece-practice-session";
@@ -85,15 +85,16 @@ function MistakeList({ evidence, presentation }: Readonly<{ evidence: readonly P
   </ol>;
 }
 
-function ResultMeasure({ displayScore, measureIndex, state, presentation, showDetails = true }: Readonly<{ displayScore: StaffBuilderScore; measureIndex: number; state: PiecePracticeSessionState; presentation: PiecePracticeReportPresentation; showDetails?: boolean }>) {
-  const result = getPiecePracticeMeasureResults(state).find((item) => item.measureIndex === measureIndex)!;
+function ResultMeasure({ displayScore, result, state, presentation }: Readonly<{ displayScore: StaffBuilderScore; result: PiecePracticeMeasureDiagnostic; state: PiecePracticeSessionState; presentation: PiecePracticeReportPresentation }>) {
+  const { measureIndex } = result;
   const mistakes = state.mistakeEvidence.filter((item) => item.measureIndex === measureIndex);
   const hesitations = state.targetTimings.filter((item) => item.measureIndex === measureIndex && item.isHesitation);
   const unarmedSkips = state.targetTimings.filter((item) => item.measureIndex === measureIndex && item.timingBasis === "unarmed-skip");
   const highlights = diagnosticHighlights(state, measureIndex);
   return <article className="piece-practice-result-detail">
     <p className="sr-only">Measure {result.measureNumber} diagnostic detail.</p>
-    {showDetails ? <><p className="sr-only">Red markers identify mistake evidence. Amber dashed markers identify slow responses. Marker tallies show repeated evidence.</p><StaffBuilderScoreView diagnosticHighlights={highlights} measureIndex={measureIndex} score={displayScore} />
+    {completedTargetLines(state, measureIndex).map((line, index) => <p key={index}>{line}</p>)}
+    {result.isProblem ? <><p className="sr-only">Red markers identify mistake evidence. Amber dashed markers identify slow responses. Marker tallies show repeated evidence.</p><StaffBuilderScoreView diagnosticHighlights={highlights} measureIndex={measureIndex} score={displayScore} />
       {hesitations.length ? <ul aria-label={`Slow responses in measure ${result.measureNumber}`} className="piece-practice-hesitation-list">{hesitations.map((timing) => <li key={timing.sequence}>Slow response: {timing.expectedPitches.map((pitch) => formatPiecePracticeMidiPitch(pitch.midiNumber, { ...getPiecePracticeReportPitchContext(timing, presentation), expectedPitches: [pitch] })).join(", ") || "target"} — {timing.responseDurationMs === null ? "not timed" : seconds(timing.responseDurationMs)} (threshold {seconds(timing.hesitationThresholdMs)}, expected window {seconds(timing.expectedWindowMs)})</li>)}</ul> : null}
       {unarmedSkips.map((timing) => <p key={timing.sequence}>Skipped before first attempt; response not timed.</p>)}
       {result.skippedTargetCount ? <p>{result.skippedTargetCount} {result.skippedTargetCount === 1 ? "target was" : "targets were"} skipped. Skips are problem signals, not mistakes or hesitations.</p> : null}
@@ -102,8 +103,8 @@ function ResultMeasure({ displayScore, measureIndex, state, presentation, showDe
   </article>;
 }
 
-function ReportOptionsDialog({ onCancel, onGenerate }: Readonly<{ onCancel: () => void; onGenerate: (options: ReportOptions) => void }>) {
-  const [options, setOptions] = useState(DEFAULT_REPORT_OPTIONS);
+function ReportOptionsDialog({ endedEarly, onCancel, onGenerate }: Readonly<{ endedEarly: boolean; onCancel: () => void; onGenerate: (options: ReportOptions) => void }>) {
+  const [options, setOptions] = useState<ReportOptions>({ ...DEFAULT_REPORT_OPTIONS, scope: endedEarly ? "excerpt" : DEFAULT_REPORT_OPTIONS.scope });
   const heading = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -137,11 +138,13 @@ function PracticeReport({ displayScore, options, rangeText, state, title, includ
   const elapsed = state.completedAtActiveMs ?? state.activeElapsedMs;
   return <section aria-label={`${title} practice report`} className="piece-practice-report-document">
     <h1>{title} — Practice report</h1>
+    {[...earlyStopReportLines(state), ...earlyStopCoverageLines(state, presentation.piece)].map(line => <p key={line}>{line}</p>)}
     <p>Assessment: {piecePracticeAssessmentLabel(state.assessmentFocus)}</p>
     {options.sessionSummary ? <><p>Practice range: {rangeText}</p><p>Elapsed time: {seconds(elapsed)} · Mistakes: {state.mistakeEvidence.length} · Problem measures: {results.filter(({ isProblem }) => isProblem).map(({ measureNumber }) => measureNumber).join(", ") || "None"}</p></> : null}
     {options.notation && included.length ? <StaffBuilderPrintScore measureIndexes={included.map(({ measureIndex }) => measureIndex)} measuresPerLine={4} score={displayScore} /> : null}
-    {included.map((result) => <section className="piece-practice-report-measure" key={result.sourceMeasureId}><h2>Measure {result.measureNumber}</h2><PracticeDiagnosticChips chips={selectPiecePracticeMeasureDiagnosticChips(result)} label={`Measure ${result.measureNumber} diagnostic shorthand`} /><p>{result.mistakeCount} mistakes{options.measureTimes ? ` · ${seconds(result.activeDurationMs)}` : ""}{result.hesitationCount ? ` · ${result.hesitationCount} hesitations` : ""}{result.skippedTargetCount ? ` · ${result.skippedTargetCount} skipped` : ""}{result.restartCount ? ` · Restarts: ${result.restartCount}` : ""}</p>
+    {included.map((result) => <section className="piece-practice-report-measure" key={result.sourceMeasureId}><h2>Measure {result.measureNumber}{state.status === "ended-early" && state.currentMeasureIndex === result.measureIndex ? " · Partial" : ""}</h2><PracticeDiagnosticChips chips={selectPiecePracticeMeasureDiagnosticChips(result)} label={`Measure ${result.measureNumber} diagnostic shorthand`} /><p>{result.mistakeCount} mistakes{options.measureTimes ? ` · ${seconds(result.activeDurationMs)}` : ""}{result.hesitationCount ? ` · ${result.hesitationCount} hesitations` : ""}{result.skippedTargetCount ? ` · ${result.skippedTargetCount} skipped` : ""}{result.restartCount ? ` · Restarts: ${result.restartCount}` : ""}</p>
       {options.notation && (options.mistakeHighlights || options.hesitationHighlights) ? <StaffBuilderScoreView diagnosticHighlights={diagnosticHighlights(state, result.measureIndex).filter(({ kind }) => kind === "mistake" ? options.mistakeHighlights : options.hesitationHighlights)} measureIndex={result.measureIndex} score={displayScore} /> : null}
+      {completedTargetLines(state, result.measureIndex).map((line, index) => <p key={index}>{line}</p>)}
       {options.chronologicalMistakes ? <MistakeList evidence={state.mistakeEvidence.filter((item) => item.measureIndex === result.measureIndex)} presentation={presentation} /> : null}
       {options.hesitationHighlights ? <ul>{state.targetTimings.filter((item) => item.measureIndex === result.measureIndex && item.isHesitation).map((timing) => <li key={timing.sequence}>Slow response: {timing.expectedPitches.map((pitch) => formatPiecePracticeMidiPitch(pitch.midiNumber, { ...getPiecePracticeReportPitchContext(timing, presentation), expectedPitches: [pitch] })).join(", ") || "target"} — {timing.responseDurationMs === null ? "not timed" : seconds(timing.responseDurationMs)}; threshold {seconds(timing.hesitationThresholdMs)}; expected window {seconds(timing.expectedWindowMs)}</li>)}</ul> : null}
       {state.targetTimings.filter((item) => item.measureIndex === result.measureIndex && item.timingBasis === "unarmed-skip").map((timing) => <p key={timing.sequence}>Skipped before first attempt; response not timed.</p>)}
@@ -178,8 +181,9 @@ export function PiecePracticeResults({ displayScore, piece, rangeText, state, ti
   const reportButton = useRef<HTMLButtonElement>(null);
   const results = useMemo(() => getPiecePracticeMeasureResults(state), [state]);
   const visible = problemsOnly ? results.filter(({ isProblem }) => isProblem) : results;
-  useBrowserPrint(reportOptions !== null, () => { setReportOptions(null); reportButton.current?.focus(); }, printFilenameTitle(title, "piece"));
+  useBrowserPrint(reportOptions !== null, () => { setReportOptions(null); reportButton.current?.focus(); }, piecePracticeReportFilenameTitle(title, state));
   return <section aria-label="Piece Practice results" className="grid gap-3">
+    {earlyStopCoverageLines(state, piece).map(line => <p key={line}>{line}</p>)}
     <div className="flex flex-wrap gap-3"><button className="justify-self-start rounded-lg border border-sky-400/60 px-4 py-2 font-semibold" onClick={() => setReportDialog(true)} ref={reportButton} type="button">Generate Report</button><button className="justify-self-start rounded-lg border border-sky-400/60 px-4 py-2 font-semibold" disabled={copyStatus === "copying"} onClick={() => void copyReport()} type="button">Copy Report</button></div>
     {state.inputConfiguration?.mode !== "microphone" && <><label className="flex min-h-11 items-center gap-2"><input checked={showMidiDetails} onChange={(event) => setShowMidiDetails(event.target.checked)} type="checkbox" />Show MIDI details</label>
     <label className="flex min-h-11 items-center gap-2"><input checked={includeAttackStrength} onChange={(event) => setIncludeAttackStrength(event.target.checked)} type="checkbox" />Include MIDI attack strength</label>
@@ -191,12 +195,12 @@ export function PiecePracticeResults({ displayScore, piece, rangeText, state, ti
     <div className="grid gap-3">
     <div><h2 className="text-xl font-bold" id="piece-practice-measure-results-title">Measure results</h2><p>Assessment: {piecePracticeAssessmentLabel(state.assessmentFocus)}</p><p className="text-sm text-zinc-300">Problem measures are emphasized for quick review.</p></div>
     <div className="piece-practice-result-controls"><label className="piece-practice-problem-filter"><input checked={problemsOnly} onChange={(event) => setProblemsOnly(event.target.checked)} type="checkbox" />Show problem measures only</label><div aria-label="Measure result color key" className="piece-practice-result-legend"><span><i data-result-presentation="mistake" />Mistake</span><span><i data-result-presentation="hesitation" />Hesitation</span><span><i data-result-presentation="both" />Both</span></div></div>
-    {visible.length ? <ul aria-label="Measure-by-measure results" className="piece-practice-measure-results">{visible.map((result) => <li key={result.sourceMeasureId}>{result.isProblem
-      ? <details className="piece-practice-measure-result" data-has-problems data-result-presentation={resultPresentation(result)}><summary><strong>Measure {result.measureNumber}</strong><span>{result.mistakeCount ? `${result.mistakeCount} ${result.mistakeCount === 1 ? "mistake" : "mistakes"}` : "No mistakes"} · {seconds(result.activeDurationMs)}{result.hesitationCount ? ` · ${result.hesitationCount} slow` : ""}{result.skippedTargetCount ? ` · ${result.skippedTargetCount} skipped` : ""}{result.restartCount ? ` · ${result.restartCount} restarts` : ""}</span><PracticeDiagnosticChips chips={selectPiecePracticeMeasureDiagnosticChips(result)} label={`Measure ${result.measureNumber} diagnostic shorthand`} /></summary><ResultMeasure displayScore={displayScore} measureIndex={result.measureIndex} presentation={presentation} state={state} /></details>
+    {visible.length ? <ul aria-label="Measure-by-measure results" className="piece-practice-measure-results">{visible.map((result) => <li key={result.sourceMeasureId}>{result.isProblem || state.status === "ended-early"
+      ? <details className="piece-practice-measure-result" data-has-problems={result.isProblem || undefined} data-result-presentation={resultPresentation(result)}><summary><strong>Measure {result.measureNumber}{state.status === "ended-early" && state.currentMeasureIndex === result.measureIndex ? " · Partial" : ""}</strong><span>{result.mistakeCount ? `${result.mistakeCount} ${result.mistakeCount === 1 ? "mistake" : "mistakes"}` : "No mistakes"} · {seconds(result.activeDurationMs)}{result.hesitationCount ? ` · ${result.hesitationCount} slow` : ""}{result.skippedTargetCount ? ` · ${result.skippedTargetCount} skipped` : ""}{result.restartCount ? ` · ${result.restartCount} restarts` : ""}</span><PracticeDiagnosticChips chips={selectPiecePracticeMeasureDiagnosticChips(result)} label={`Measure ${result.measureNumber} diagnostic shorthand`} /></summary><ResultMeasure displayScore={displayScore} result={result} presentation={presentation} state={state} /></details>
       : <div className="piece-practice-measure-result" data-result-presentation="clean"><strong>Measure {result.measureNumber}</strong><span>No mistakes · {seconds(result.activeDurationMs)}</span></div>}</li>)}</ul> : <p>No problem measures in this attempt.</p>}
     </div></details>
     {state.inputConfiguration?.mode === "microphone" && <details><summary className="min-h-11 cursor-pointer py-2 font-semibold">Microphone Pitch Attacks · {state.acousticEvidence?.length ?? 0}</summary><AcousticEvidence state={state} /></details>}
-    {reportDialog ? <ReportOptionsDialog onCancel={() => { setReportDialog(false); reportButton.current?.focus(); }} onGenerate={(options) => { setReportDialog(false); setReportOptions(options); }} /> : null}
+    {reportDialog ? <ReportOptionsDialog endedEarly={state.status === "ended-early"} onCancel={() => { setReportDialog(false); reportButton.current?.focus(); }} onGenerate={(options) => { setReportDialog(false); setReportOptions(options); }} /> : null}
     {reportOptions ? <PracticeReport includeAttackStrength={includeAttackStrength} displayScore={displayScore} options={reportOptions} presentation={presentation} rangeText={rangeText} state={state} title={title} /> : null}
   </section>;
 }

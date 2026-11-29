@@ -1,13 +1,71 @@
+import { printFilenameTitle } from "@/lib/files/print-filename";
 import { formatPiecePracticeMidiPitch, type PiecePracticeAttackEvidence, type PiecePracticeMistakeEvidence, type PiecePracticeExpectedPitchSnapshot, type PiecePracticePitchPresentation } from "./piece-practice-evidence";
-import { getPiecePracticeMeasureResults, type PiecePracticeSessionState } from "./piece-practice-session";
+import { getPiecePracticeCursorTarget, getPiecePracticeMeasureResults, type PiecePracticeSessionState } from "./piece-practice-session";
 import type { PiecePracticePiece } from "./piece-practice-types";
-import { getPiecePracticeBoundaryReattackPitches } from "./piece-practice-input";
+import { classifyPiecePracticePitch, getPiecePracticeBoundaryReattackPitches } from "./piece-practice-input";
 import { piecePracticeAssessmentLabel } from "./piece-practice-assessment";
 import type { PiecePracticeAcousticEvidence } from "./piece-practice-evidence";
 import type { PiecePracticeInputConfiguration } from "./piece-practice-acoustic-types";
 import { centsBetween, equalTemperedFrequency } from "@/lib/audio/monophonic/pitch-math";
 
 export type PiecePracticeReportPresentation = Readonly<{ piece?: PiecePracticePiece; showMidiDetails?: boolean }>;
+
+export function piecePracticeReportFilenameTitle(title: string, state: Pick<PiecePracticeSessionState, "status" | "currentMeasureIndex">): string {
+  const stem = printFilenameTitle(title, "piece");
+  return state.status === "ended-early" ? `${stem}_early_stop_msgr_${String(state.currentMeasureIndex + 1).padStart(2, "0")}` : stem;
+}
+
+/** The saved cursor is absolute within the frozen score, including for a selected passage. */
+export function earlyStopReportLines(state: PiecePracticeSessionState): string[] {
+  if (state.status !== "ended-early") return [];
+  return [
+    `Practice ended early in measure ${state.currentMeasureIndex + 1}.`,
+    `Completed measures: ${state.completedMeasureCount} · Completed targets: ${state.completedTargetCount} · Explicitly skipped targets: ${state.skippedTargetCount}`,
+  ];
+}
+
+export function earlyStopCoverageLines(state: PiecePracticeSessionState, piece?: PiecePracticePiece): string[] {
+  if (state.status !== "ended-early" || !piece) return [];
+  const current = getPiecePracticeCursorTarget(piece, state);
+  const collected = new Set(state.pendingChordMidiNumbers ?? []);
+  for (const progress of state.currentCheckProgress) {
+    for (const midi of progress.accumulatedMidiNumbers) collected.add(midi);
+    if (progress.completed) {
+      const check = current?.checks.find(item => item.id === progress.checkId);
+      for (const midi of check?.expectedMidiNumbers ?? []) collected.add(midi);
+    }
+  }
+  const touched = new Set([...state.targetTimings, ...state.mistakeEvidence].map(item => item.targetId));
+  for (const attack of state.attackEvidence ?? []) {
+    if (touched.has(attack.targetId)) continue;
+    const target = attack.targetId === current?.id ? current : piece.measures[attack.measureIndex].targets.find(item => item.id === attack.targetId);
+    if (target && classifyPiecePracticePitch(piece, target, attack.midiNumber) !== "optional") touched.add(target.id);
+  }
+  if (current && [...collected].some(midi => classifyPiecePracticePitch(piece, current, midi) !== "optional")) touched.add(current.id);
+  const range = piece.measures.slice(state.startMeasureIndex, (state.endMeasureIndex ?? piece.measures.length - 1) + 1);
+  const untouched = range.flatMap(m => m.targets.filter(t => !touched.has(t.id)
+    && !(t.startTick === 0 && touched.has(`${m.sourceMeasureId}:boundary-target`)))).length;
+  const lines = [`Unattempted targets in the selected range: ${untouched} (ungraded).`];
+  if (current && collected.size) {
+    const context = getPiecePracticeReportPitchContext({ measureIndex: state.currentMeasureIndex, targetId: current.id }, { piece });
+    lines.push(`Unfinished target, pitches collected: ${[...collected].map(midi => formatPiecePracticeMidiPitch(midi, context)).join(", ")}.`);
+  }
+  for (const progress of state.currentCheckProgress) {
+    if (progress.startedAtActiveMs === undefined) continue;
+    const check = current?.checks.find(check => check.id === progress.checkId);
+    if (check?.kind === "rolled-chord") {
+      const pitches = check.attackedPitches.map(pitch => formatPiecePracticeMidiPitch(pitch.midiNumber, { expectedPitches: [pitch] }));
+      lines.push(`Roll onset (${pitches.join(", ")}): ${(progress.startedAtActiveMs / 1000).toFixed(3)}s of active practice.`);
+    }
+  }
+  return lines;
+}
+
+export function completedTargetLines(state: PiecePracticeSessionState, measureIndex: number): string[] {
+  if (state.status !== "ended-early") return [];
+  return state.targetTimings.filter(item => item.measureIndex === measureIndex && item.outcome === "completed")
+    .map(item => `Completed: ${item.expectedPitches.map(pitch => formatPiecePracticeMidiPitch(pitch.midiNumber, { expectedPitches: [pitch] })).join(", ")} at ${(item.completedAtActiveMs / 1000).toFixed(1)}s`);
+}
 
 export function getPiecePracticeReportPitchContext(
   location: Readonly<{ measureIndex: number; targetId: string }>,
@@ -85,6 +143,7 @@ export function formatPiecePracticeReport({ title, rangeText, state, includeAtta
   const results = getPiecePracticeMeasureResults(state);
   const lines = [
     `${title} - Piece Practice report`, `Practice range: ${rangeText}`, `Assessment: ${piecePracticeAssessmentLabel(state.assessmentFocus)}`,
+    ...earlyStopReportLines(state), ...earlyStopCoverageLines(state, piece),
     `Elapsed time: ${((state.completedAtActiveMs ?? state.activeElapsedMs) / 1000).toFixed(1)}s`,
     `Mistakes: ${state.mistakeEvidence.length}`,
     `Problem measures: ${results.filter(({ isProblem }) => isProblem).map(({ measureNumber }) => measureNumber).join(", ") || "None"}`,
@@ -92,6 +151,7 @@ export function formatPiecePracticeReport({ title, rangeText, state, includeAtta
   if (state.inputConfiguration?.mode === "microphone") lines.push(formatPiecePracticeInputConfiguration(state.inputConfiguration), "Response timing includes observation confirmation; no hardware-latency compensation.");
   for (const result of results) {
     lines.push("", `Measure ${result.measureNumber}: ${result.mistakeCount} mistakes, ${result.hesitationCount} slow responses, ${result.skippedTargetCount} skipped, ${(result.activeDurationMs / 1000).toFixed(1)}s`);
+    lines.push(...completedTargetLines(state, result.measureIndex));
     if (result.restartCount) lines.push(`Restarts: ${result.restartCount}`);
     for (const item of state.mistakeEvidence.filter(({ measureIndex }) => measureIndex === result.measureIndex)) {
       const text = mistakeText(item, presentation);

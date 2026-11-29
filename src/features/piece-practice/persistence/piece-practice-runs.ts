@@ -1,7 +1,7 @@
 import { parseStaffBuilderScore } from "@/features/staff-builder/persistence/staff-builder-schema";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
-import { getCurrentPiecePracticeTarget, getPiecePracticeElapsedMs, resolvePiecePracticeEmptyRolledChecks, type PiecePracticeSessionState } from "../piece-practice-session";
+import { getPiecePracticeCursorTarget, getPiecePracticeElapsedMs, resolvePiecePracticeEmptyRolledChecks, type PiecePracticeSessionState } from "../piece-practice-session";
 import { DEFAULT_PIECE_PRACTICE_INPUT, samePiecePracticeInputConfiguration, type PiecePracticeInputConfiguration } from "../piece-practice-acoustic-types";
 import { gradeAcousticPitch, validPiecePracticeInputConfiguration } from "../piece-practice-acoustic-validation";
 import { getAcousticEligibility } from "../piece-practice-acoustic-eligibility";
@@ -13,7 +13,7 @@ export const PIECE_PRACTICE_DB_VERSION = 1;
 export const PIECE_PRACTICE_STORE_NAME = "piece-practice-runs";
 const TERMINAL_LIMIT = 8;
 
-export type PiecePracticeRunStatus = "active" | "completed" | "ended-incomplete";
+export type PiecePracticeRunStatus = "active" | "completed" | "ended-incomplete" | "ended-early";
 export type PiecePracticeCheckpoint = Omit<PiecePracticeSessionState, "activeSinceMs" | "startedAtMs" | "restartEvidence" | "acousticInputEpoch" | "acousticLastAttack"> & Readonly<{ restartEvidence?: PiecePracticeSessionState["restartEvidence"] }>;
 export type PiecePracticeRunRecordV2 = Readonly<{
   schemaVersion: 2;
@@ -44,6 +44,7 @@ export type UnrecoverablePiecePracticeRun = Readonly<{ value: unknown; reason: "
 
 export function selectPiecePracticeRecovery(records: readonly unknown[]): Readonly<{
   active: readonly Extract<ParsedPiecePracticeRun, { ok: true }>[];
+  earlyStops: readonly Extract<ParsedPiecePracticeRun, { ok: true }>[];
   latestCompleted: Extract<ParsedPiecePracticeRun, { ok: true }> | null;
   unrecoverable: readonly UnrecoverablePiecePracticeRun[];
 }> {
@@ -61,6 +62,7 @@ export function selectPiecePracticeRecovery(records: readonly unknown[]): Readon
     String(right.record[field] ?? "").localeCompare(String(left.record[field] ?? "")) || right.record.runId.localeCompare(left.record.runId);
   return {
     active: valid.filter(({ record }) => record.status === "active").sort((left, right) => compare(left, right, "updatedAt")),
+    earlyStops: valid.filter(({ record }) => record.status === "ended-early").sort((left, right) => compare(left, right, "updatedAt")),
     latestCompleted: valid.filter(({ record }) => record.status === "completed").sort((left, right) => compare(left, right, "completedAt"))[0] ?? null,
     unrecoverable,
   };
@@ -162,8 +164,11 @@ function validCheckpoint(value: unknown, piece: PiecePracticePiece, config: Piec
     || value.assessmentFocus !== config.assessmentFocus || value.startMeasureIndex !== config.startMeasureIndex
     || value.endMeasureIndex !== config.endMeasureIndex || !integer(value.currentMeasureIndex)
     || value.currentMeasureIndex < config.startMeasureIndex || value.currentMeasureIndex > (config.endMeasureIndex ?? piece.measures.length - 1)
-    || !["practicing", "awaiting-explicit-measure-advance", "piece-complete"].includes(String(value.status))
+    || !["practicing", "awaiting-explicit-measure-advance", "piece-complete", "ended-early"].includes(String(value.status))
     || (status === "completed") !== (value.status === "piece-complete")
+    || (status === "ended-early") !== (value.status === "ended-early")
+    || (value.pendingChordMidiNumbers !== undefined && (status !== "ended-early" || !midiNumbers(value.pendingChordMidiNumbers)))
+    || (status === "ended-early" && (value.clockPaused !== true || value.completedAtActiveMs !== value.activeElapsedMs))
     || !integer(value.completedTargetCount) || !integer(value.skippedTargetCount)
     || !integer(value.completedMeasureCount) || !integer(value.currentMeasureCompletedTargetCount)
     || !numbers(value.completedMeasureIndexes) || value.completedMeasureCount !== value.completedMeasureIndexes.length
@@ -182,10 +187,14 @@ function validCheckpoint(value: unknown, piece: PiecePracticePiece, config: Piec
     || (value.releaseEvidence !== undefined && !Array.isArray(value.releaseEvidence))) return false;
   if (value.currentTargetIndex !== null && (!Number.isInteger(value.currentTargetIndex) || (value.currentTargetIndex as number) < -1)) return false;
   const state = value as PiecePracticeCheckpoint;
-  const target = getCurrentPiecePracticeTarget(piece, { ...state, restartEvidence: state.restartEvidence ?? [], activeSinceMs: 0, startedAtMs: 0 });
+  const target = state.status === "practicing" || status === "ended-early" ? getPiecePracticeCursorTarget(piece, state) : null;
   if (state.status === "practicing" && !target) return false;
+  if (status === "ended-early" && (state.completedMeasureIndexes.some((index) => index >= state.currentMeasureIndex)
+    || (state.currentTargetIndex !== null && !target)
+    || (state.currentTargetIndex === null && piece.measures[state.currentMeasureIndex].targets.length > 0))) return false;
   if (state.currentCheckProgress.length !== (target?.checks.length ?? 0) || state.currentCheckProgress.some((progress) =>
     !object(progress) || !target?.checks.some((check) => check.id === progress.checkId) || typeof progress.completed !== "boolean"
+    || (progress.startedAtActiveMs !== undefined && (status !== "ended-early" || !nonnegative(progress.startedAtActiveMs) || progress.startedAtActiveMs > state.activeElapsedMs))
     || !numbers(progress.accumulatedMidiNumbers) || (progress.startedAtMs !== null && !nonnegative(progress.startedAtMs)))) return false;
   if (state.mistakeEvidence.some((item, index) => !validMistake(item, piece) || item.sequence !== index)) return false;
   if (!validAcousticEvidence(state, piece, config.inputConfiguration)) return false;
@@ -213,7 +222,7 @@ export function parsePiecePracticeRun(value: unknown): ParsedPiecePracticeRun {
   if (value.schemaVersion === 1) {
     if (!object(value.configuration) || !object(value.checkpoint)
       || value.configuration.inputConfiguration !== undefined || value.checkpoint.inputConfiguration !== undefined
-      || value.checkpoint.acousticEvidence !== undefined) return { ok: false, reason: "corrupt" };
+      || value.checkpoint.acousticEvidence !== undefined || value.status === "ended-early") return { ok: false, reason: "corrupt" };
     return parsePiecePracticeRun({ ...value, schemaVersion: 2,
       configuration: { ...value.configuration, inputConfiguration: DEFAULT_PIECE_PRACTICE_INPUT },
       checkpoint: { ...value.checkpoint, inputConfiguration: DEFAULT_PIECE_PRACTICE_INPUT } });
@@ -221,7 +230,7 @@ export function parsePiecePracticeRun(value: unknown): ParsedPiecePracticeRun {
   if (value.schemaVersion !== 2) return { ok: false, reason: typeof value.schemaVersion === "number" && value.schemaVersion > 2 ? "unsupported" : "corrupt" };
   const score = parseStaffBuilderScore(value.sourceScore);
   if (!score.ok || typeof value.runId !== "string" || !value.runId || !integer(value.revision) || value.revision < 1
-    || !["active", "completed", "ended-incomplete"].includes(String(value.status))
+    || !["active", "completed", "ended-incomplete", "ended-early"].includes(String(value.status))
     || !timestamp(value.createdAt) || !timestamp(value.updatedAt)
     || (value.completedAt !== null && !timestamp(value.completedAt))
     || (value.status === "completed") !== (value.completedAt !== null)
@@ -251,7 +260,7 @@ export function checkpointPiecePractice(state: PiecePracticeSessionState, atMs: 
     activeElapsedMs: getPiecePracticeElapsedMs(state, atMs),
     currentCheckProgress: state.currentCheckProgress.map((progress) => ({
       ...progress,
-      accumulatedMidiNumbers: progress.completed ? progress.accumulatedMidiNumbers : [],
+      accumulatedMidiNumbers: progress.completed || state.status === "ended-early" ? progress.accumulatedMidiNumbers : [],
       startedAtMs: null,
     })),
   };
@@ -267,10 +276,15 @@ export function hydratePiecePracticeRun(record: PiecePracticeRunRecordV2, atMs: 
   return resolvePiecePracticeEmptyRolledChecks(piece, state, atMs);
 }
 
+function runStatus(state: PiecePracticeSessionState): PiecePracticeRunStatus {
+  if (state.status === "ended-early") return "ended-early";
+  return state.status === "piece-complete" ? "completed" : "active";
+}
+
 export function createPiecePracticeRun(score: StaffBuilderScore, state: PiecePracticeSessionState, atMs: number, wallClock = new Date()): PiecePracticeRunRecordV2 {
   const timestamp = wallClock.toISOString();
   return {
-    schemaVersion: 2, runId: crypto.randomUUID(), revision: 1, status: state.status === "piece-complete" ? "completed" : "active",
+    schemaVersion: 2, runId: crypto.randomUUID(), revision: 1, status: runStatus(state),
     createdAt: timestamp, updatedAt: timestamp, completedAt: state.status === "piece-complete" ? timestamp : null,
     sourceScoreId: score.id, sourceScoreUpdatedAt: score.updatedAt, sourceScore: structuredClone(score),
     configuration: { startMeasureIndex: state.startMeasureIndex, endMeasureIndex: state.endMeasureIndex, assessmentFocus: state.assessmentFocus, inputConfiguration: state.inputConfiguration ?? DEFAULT_PIECE_PRACTICE_INPUT },
@@ -278,7 +292,7 @@ export function createPiecePracticeRun(score: StaffBuilderScore, state: PiecePra
   };
 }
 
-export function revisePiecePracticeRun(record: PiecePracticeRunRecordV2, state: PiecePracticeSessionState, atMs: number, status: PiecePracticeRunStatus = state.status === "piece-complete" ? "completed" : "active", wallClock = new Date()): PiecePracticeRunRecordV2 {
+export function revisePiecePracticeRun(record: PiecePracticeRunRecordV2, state: PiecePracticeSessionState, atMs: number, status: PiecePracticeRunStatus = runStatus(state), wallClock = new Date()): PiecePracticeRunRecordV2 {
   const timestamp = wallClock.toISOString();
   return { ...record, revision: record.revision + 1, status, updatedAt: timestamp,
     completedAt: status === "completed" ? record.completedAt ?? timestamp : record.completedAt,

@@ -261,7 +261,7 @@ export function usePiecePracticeInput({ piece, sessionState, onSessionStateChang
     onSessionStateChange(next);
   }, [now, onSessionStateChange]);
 
-  const midi = useAppMidiInput({ onHeldNotesChanged: handleMidiHeldNotesChanged, onNotePlayed: handleMidiNotePlayed, onNoteReleased: handleMidiNoteReleased });
+  const midi = useAppMidiInput(sessionState.status === "ended-early" ? {} : { onHeldNotesChanged: handleMidiHeldNotesChanged, onNotePlayed: handleMidiNotePlayed, onNoteReleased: handleMidiNoteReleased });
   const previousMidiStatusRef = useRef(midi.status);
   useEffect(() => {
     if (midi.status !== previousMidiStatusRef.current) {

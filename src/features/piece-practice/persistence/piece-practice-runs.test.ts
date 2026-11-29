@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexeddb-fake";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
-import { armPiecePracticeFirstTarget, createPiecePracticeSession, getCurrentPiecePracticeTarget, pausePiecePracticeClock, recordPiecePracticeMidiAttack, recordPiecePracticeMidiRelease, restartCurrentPiecePracticeMeasure, resumePiecePracticeClock, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
+import { armPiecePracticeFirstTarget, createPiecePracticeSession, endPiecePracticeEarly, getCurrentPiecePracticeTarget, pausePiecePracticeClock, recordPiecePracticeMidiAttack, recordPiecePracticeMidiRelease, restartCurrentPiecePracticeMeasure, resumePiecePracticeClock, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
 import { formatPiecePracticeReport } from "../piece-practice-report";
 import { submitPiecePracticeAcousticAttack, restartPiecePractice } from "../piece-practice-session";
 import { equalTemperedFrequency } from "@/lib/audio/monophonic/pitch-math";
@@ -156,6 +156,34 @@ describe("Piece Practice durable run V1", () => {
     expect(parsePiecePracticeRun(revisePiecePracticeRun(record, restored, 10_010)).ok).toBe(true);
     expect(parsePiecePracticeRun({ ...record, checkpoint: { ...record.checkpoint, currentCheckProgress: record.checkpoint.currentCheckProgress.slice(0, 1) } }).ok).toBe(false);
     expect(parsePiecePracticeRun({ ...record, checkpoint: { ...record.checkpoint, currentCheckProgress: record.checkpoint.currentCheckProgress.map((progress) => ({ ...progress, checkId: "unknown" })) } }).ok).toBe(false);
+  });
+
+  it("freezes a partial rolled chord with its attacks and releases; ordinary recovery still retries the roll", () => {
+    const source = tiedRolledScore(false);
+    const projected = projectStaffBuilderPieceForPractice(source);
+    if (!projected.ok) throw Error("Invalid score");
+    const piece = projected.piece;
+    const start = createPiecePracticeSession(piece, { startMeasureIndex: 0, startedAtMs: 0 });
+    if (!start.ok) throw Error("Invalid start");
+    let state = recordPiecePracticeMidiAttack(piece, start.state, 60, 75, 10);
+    state = submitPiecePracticePitch(piece, state, { targetId: piece.measures[0].targets[0].id, midiNumber: 60, atMs: 10 }).state;
+    state = recordPiecePracticeMidiRelease(state, { midiNumber: 60, encoding: "note-off", releaseVelocity: 30 }, 40);
+    const active = createPiecePracticeRun(source, state, 50);
+    const paused = pausePiecePracticeClock(state, 60);
+    const ended = revisePiecePracticeRun(active, endPiecePracticeEarly(paused, 8000), 8010);
+    expect(active.checkpoint.currentCheckProgress[0].accumulatedMidiNumbers).toEqual([]);
+    expect(ended.checkpoint.currentCheckProgress[0]).toMatchObject({ accumulatedMidiNumbers: [60], startedAtMs: null, startedAtActiveMs: 10, completed: false });
+    const parsed = parsePiecePracticeRun(structuredClone(ended));
+    if (!parsed.ok) throw Error(parsed.reason);
+    const restored = hydratePiecePracticeRun(parsed.record, 10_000);
+    expect(restored).toMatchObject({ currentMeasureIndex: 0, completedAtActiveMs: 60, activeElapsedMs: 60, attackEvidence: state.attackEvidence, releaseEvidence: state.releaseEvidence });
+    const copied = formatPiecePracticeReport({ title: source.title, rangeText: "1–2", state: restored, piece });
+    expect(copied).toContain("Unfinished target, pitches collected: C4.");
+    expect(copied).toContain("0.010s of active practice.");
+    expect(copied).toContain("Unattempted targets in the selected range: 1 (ungraded).");
+    expect(parsePiecePracticeRun({ ...ended, status: "ended-incomplete" }).ok).toBe(false);
+    expect(parsePiecePracticeRun({ ...ended, status: "completed", completedAt: DATE }).ok).toBe(false);
+    expect(parsePiecePracticeRun({ ...ended, checkpoint: { ...ended.checkpoint, currentMeasureIndex: 40 } }).ok).toBe(false);
   });
 
   it("keeps a partially tied roll incomplete across V1 recovery until its untied pitch is attacked", () => {

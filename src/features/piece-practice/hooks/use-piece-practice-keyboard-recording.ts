@@ -3,7 +3,7 @@ import type { CaptureStatus } from "@/lib/audio/monophonic/microphone-capture";
 import { createPiecePracticeRecording, type RecordingSnapshot } from "../piece-practice-recording";
 import { createPiecePracticeRecordingCapture } from "../piece-practice-recording-capture";
 import { stopPiecePracticeRecordingPlayback } from "../piece-practice-recording-playback";
-import type { PiecePracticeSessionState } from "../piece-practice-session";
+import { hasPiecePracticeResults, type PiecePracticeSessionState } from "../piece-practice-session";
 
 type Options = Readonly<{ runId: string; sessionState: PiecePracticeSessionState; available: boolean; now: () => number }>;
 const OFF: RecordingSnapshot = { enabled: false, phase: "off", message: "Performance recording off.", elapsedMs: 0,
@@ -18,7 +18,7 @@ export function usePiecePracticeKeyboardRecording(options: Options) {
   const [snapshot, setSnapshot] = useState(OFF);
   const [status, setStatus] = useState(IDLE);
   const eligible = useCallback(() => latest.current.available && document.visibilityState !== "hidden"
-    && !latest.current.sessionState.clockPaused && latest.current.sessionState.status !== "piece-complete", []);
+    && !latest.current.sessionState.clockPaused && !hasPiecePracticeResults(latest.current.sessionState.status), []);
   useLayoutEffect(() => {
     latest.current = options;
     // Never acquire a microphone merely because the clock resumed.
@@ -72,5 +72,5 @@ export function usePiecePracticeKeyboardRecording(options: Options) {
   const hasUnsavedAudio = useCallback(() => recorderRef.current?.hasUnsavedAudio() ?? false, []);
   return { recording: { ...snapshot, setEnabled, hasUnsavedAudio }, status, resume,
     capturing: ["requesting", "starting", "listening"].includes(status.state),
-    canRecord: options.available && !options.sessionState.clockPaused && options.sessionState.status !== "piece-complete" };
+    canRecord: options.available && !options.sessionState.clockPaused && !hasPiecePracticeResults(options.sessionState.status) };
 }

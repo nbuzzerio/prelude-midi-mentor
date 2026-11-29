@@ -53,7 +53,7 @@ export default function StaffBuilderSession({ storage = browserStorage(), microp
   const introductionOpenerRef = useRef<HTMLButtonElement>(null);
   const refreshRuns = () => { void piecePracticeRunStore.list().then((runs) => { setAvailableRuns(runs); setRunStorageError(false); }).catch(() => setRunStorageError(true)); };
   useEffect(() => { refreshRuns(); }, []);
-  const { active: activeRuns, latestCompleted, unrecoverable } = selectPiecePracticeRecovery(availableRuns);
+  const { active: activeRuns, latestCompleted, earlyStops, unrecoverable } = selectPiecePracticeRecovery(availableRuns);
   const latestActive = activeRuns[0];
   const openStoredRun = (parsed: NonNullable<typeof latestCompleted>) => {
     setPracticeSourceScore(parsed.record.sourceScore);
@@ -119,6 +119,12 @@ export default function StaffBuilderSession({ storage = browserStorage(), microp
           <strong>Last completed practice</strong><p>{latestCompleted.record.sourceScore.title} · Completed {new Date(latestCompleted.record.completedAt!).toLocaleString()} · Assessment: {piecePracticeAssessmentLabel(latestCompleted.record.configuration.assessmentFocus)}</p>
           <button className="staff-builder-secondary-button" onClick={() => openStoredRun(latestCompleted)} type="button">Open Report</button>
       </section> : null}
+      {earlyStops.length > 0 && <section aria-label="Early-ended practice" className="staff-builder-recovery">
+        <strong>Early-ended practice</strong><ul>{earlyStops.map((run) => <li key={run.record.runId}>
+          <span>{run.record.sourceScore.title} · Ended early in measure {run.record.checkpoint.currentMeasureIndex + 1} · {new Date(run.record.updatedAt).toLocaleString()}</span>
+          <button className="staff-builder-secondary-button" onClick={() => openStoredRun(run)} type="button">Open Report</button>
+        </li>)}</ul>
+      </section>}
       {unrecoverable.length > 0 && <details className="staff-builder-recovery"><summary>Unrecoverable saved runs ({unrecoverable.length})</summary><ul>{unrecoverable.map((run, index) => <li key={`${run.runId ?? "unknown"}:${index}`}><span>Run {run.runId ?? "unknown"}{run.status ? ` · ${run.status}` : ""}{run.updatedAt ? ` · ${new Date(run.updatedAt).toLocaleString()}` : ""} · {run.reason === "unsupported" ? "unsupported version" : "corrupt data"}</span>{run.runId ? <button className="staff-builder-danger-button" onClick={() => discardStoredRun(run.value)} type="button">Discard</button> : null}</li>)}</ul></details>}
 
       <div aria-live="polite" className="space-y-2">

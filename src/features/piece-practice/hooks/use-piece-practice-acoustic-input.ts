@@ -3,7 +3,7 @@ import { createMicrophoneCapture, type CaptureStatus } from "@/lib/audio/monopho
 import { MONOPHONIC_CONFIG, type PitchSnapshot } from "@/lib/audio/monophonic/pitch-analysis-types";
 import { createAcousticOnsetDetector } from "../piece-practice-acoustic-onset";
 import { acousticTargetEligible, getAcousticEligibility } from "../piece-practice-acoustic-eligibility";
-import { getCurrentPiecePracticeTarget, pausePiecePracticeClock, resetPiecePracticeAcousticInput, resumePiecePracticeClock,
+import { getCurrentPiecePracticeTarget, hasPiecePracticeResults, pausePiecePracticeClock, resetPiecePracticeAcousticInput, resumePiecePracticeClock,
   skipCurrentPiecePracticeTarget, submitPiecePracticeAcousticAttack, type PiecePracticeSessionState } from "../piece-practice-session";
 import type { PiecePracticeAcousticEvidence } from "../piece-practice-evidence";
 import type { PiecePracticePiece } from "../piece-practice-types";
@@ -37,7 +37,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
   const capturing = useRef(false);
   const cutoff = useRef(0);
   const [phase, setPhase] = useState<"preflight" | "practice">(() => options.sessionState.inputConfiguration?.mode === "microphone"
-    && options.sessionState.inputConfiguration.instrument === "violin" && options.sessionState.status !== "piece-complete" ? "preflight" : "practice");
+    && options.sessionState.inputConfiguration.instrument === "violin" && !hasPiecePracticeResults(options.sessionState.status) ? "preflight" : "practice");
   const phaseRef = useRef(phase);
   const [tolerancePreference] = useState(() => options.sessionState.inputConfiguration?.mode === "microphone"
     && options.sessionState.inputConfiguration.instrument === "violin" ? readCalibrationTolerance() : { value: undefined, message: "" });
@@ -119,10 +119,10 @@ export function usePiecePracticeAcousticInput(options: Options) {
       analysisGuard(() => collector.event("restart-measure", options.now()));
     }
     syncAnalysis(options.sessionState);
-    recordingRef.current?.setEligible(phaseRef.current === "practice" && listening.current && options.sessionState.status !== "piece-complete" && !options.sessionState.clockPaused);
-    if (capturing.current && (!options.available || options.sessionState.status === "piece-complete"
+    recordingRef.current?.setEligible(phaseRef.current === "practice" && listening.current && !hasPiecePracticeResults(options.sessionState.status) && !options.sessionState.clockPaused);
+    if (capturing.current && (!options.available || hasPiecePracticeResults(options.sessionState.status)
       || phaseRef.current === "practice" && options.sessionState.clockPaused && listening.current)) {
-      captureRef.current?.stop(options.sessionState.status === "piece-complete" ? "idle" : "paused",
+      captureRef.current?.stop(hasPiecePracticeResults(options.sessionState.status) ? "idle" : "paused",
         options.available ? "Microphone off. Press Start Listening to resume practice." : "End the active Practice Session before listening.");
     }
   }, [options, analysisGuard, collector, syncAnalysis]);
@@ -193,7 +193,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
     const ownedDetector = detector.current;
     const eligible = () => {
       const { available, piece, sessionState } = latest.current;
-      return mounted && available && document.visibilityState !== "hidden" && sessionState.status !== "piece-complete"
+      return mounted && available && document.visibilityState !== "hidden" && !hasPiecePracticeResults(sessionState.status)
         && getAcousticEligibility(piece, sessionState.startMeasureIndex, sessionState.endMeasureIndex).eligible;
     };
     const capture = createMicrophoneCapture({ eligible, now: () => latest.current.now(),
@@ -220,7 +220,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
           detector.current.reset(); cutoff.current = now(); setNeedsQuiet(true);
           commit(pausePiecePracticeClock(sessionState, now()));
         }
-        recording.setEligible(listening.current && phaseRef.current === "practice" && latest.current.sessionState.status !== "piece-complete" && !latest.current.sessionState.clockPaused);
+        recording.setEligible(listening.current && phaseRef.current === "practice" && !hasPiecePracticeResults(latest.current.sessionState.status) && !latest.current.sessionState.clockPaused);
       },
       onStreamReady: (lease) => { if (mounted) recording.onStreamReady(lease); },
       onStreamEnding: (lease) => recording.onStreamEnding(lease),
@@ -274,8 +274,24 @@ export function usePiecePracticeAcousticInput(options: Options) {
     document.addEventListener("visibilitychange", visibility);
     document.addEventListener("freeze", background);
     window.addEventListener("pagehide", background);
+    return () => {
+      mounted = false; listening.current = false; capturing.current = false;
+      document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("freeze", background);
+      window.removeEventListener("pagehide", background);
+      ownedDetector.reset(); capture.stop();
+      if (captureRef.current === capture) captureRef.current = null;
+      if (recordingRef.current === recording) recordingRef.current = null;
+      recording.dispose();
+    };
+  }, [commit, analysisGuard, collector, syncAnalysis, calibrationAction]);
+
+  const showingResults = hasPiecePracticeResults(options.sessionState.status);
+  useEffect(() => {
+    if (showingResults) return;
     const watchdog = window.setInterval(() => {
-      if (!mounted) return;
+      const capture = captureRef.current;
+      if (!capture) return;
       setReading(capture.snapshot());
       if (phaseRef.current === "preflight" && latest.current.now() - lastCalibrationDisplayAt.current >= 200) {
         lastCalibrationDisplayAt.current = latest.current.now();
@@ -288,24 +304,15 @@ export function usePiecePracticeAcousticInput(options: Options) {
       const notice = analysisStatus.stopped ? `Analysis collection stopped: ${analysisStatus.reason}. Collected evidence can still be exported; practice continues.` : analysisNoticeRef.current;
       setAnalysisNotice((previous) => previous === notice ? previous : notice);
     }, 100);
-    return () => {
-      mounted = false; listening.current = false; capturing.current = false;
-      document.removeEventListener("visibilitychange", visibility);
-      document.removeEventListener("freeze", background);
-      window.removeEventListener("pagehide", background);
-      window.clearInterval(watchdog); ownedDetector.reset(); capture.stop();
-      if (captureRef.current === capture) captureRef.current = null;
-      if (recordingRef.current === recording) recordingRef.current = null;
-      recording.dispose();
-    };
-  }, [commit, analysisGuard, collector, syncAnalysis, calibrationAction]);
+    return () => window.clearInterval(watchdog);
+  }, [collector, showingResults]);
 
   const resetInput = useCallback(() => {
     analysisGuard(() => collector.event("input-reset", latest.current.now()));
     detector.current.reset(); cutoff.current = latest.current.now(); setNeedsQuiet(true); setLastAttempt(null);
     // Completed evidence is immutable; resetting a stopped owner must not create
     // another save revision just before Practice Again or Targeted Practice.
-    if (latest.current.sessionState.status !== "piece-complete") {
+    if (!hasPiecePracticeResults(latest.current.sessionState.status)) {
       commit(resetPiecePracticeAcousticInput(latest.current.sessionState));
     }
   }, [commit, analysisGuard, collector]);

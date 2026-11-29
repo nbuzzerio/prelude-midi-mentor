@@ -1566,6 +1566,104 @@ describe("PiecePracticeSession", () => {
     expect(legacy.status).toBe("active");
   });
 
+  it("releases the microphone on early stop and returns from focused practice without a completed comparison", async () => {
+    const { capture, store } = await startFocusedAcousticRun();
+    const { stopTrack } = deliverMockStream(capture);
+    fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    await screen.findByText("Early-stop result saved.");
+    expect(capture.options.eligible()).toBe(false);
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(store.records.filter(record => record.status === "ended-early")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Start Listening" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
+    expect(screen.getByRole("heading", { name: "Piece complete" })).toBeTruthy();
+    expect(screen.getByText(/no completed comparison was added/)).toBeTruthy();
+  });
+
+  it.each(["standard", "mobile"])("keeps End Practice Early keyboard-accessible above the score in %s play", (layout) => {
+    start();
+    if (layout === "mobile") fireEvent.click(screen.getByRole("button", { name: "Mobile Play" }));
+    const button = screen.getByRole("button", { name: "End Practice Early" });
+    expect(button.closest("header")).toBeTruthy();
+    expect(button.closest("details")).toBeNull();
+    expect(button.compareDocumentPosition(screen.getByLabelText("Active practice workspace")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(button.tabIndex).toBe(0);
+  });
+
+  it("saves a partial result once, keeps exit protected until acknowledgment, and reopens its printable evidence", async () => {
+    const { score, piece } = completedSavedRun();
+    const { store, writes } = controlledRunStore();
+    const exit = vi.fn();
+    const view = render(<PiecePracticeSession now={() => 1000} onExit={exit} piece={piece} sourceScore={score} runStore={store} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
+    act(() => submit([11]));
+    act(() => submit([64, 48, 55]));
+    fireEvent.click(screen.getByRole("button", { name: "Skip Target" }));
+    const active = mocks.inputOptions!;
+    const stop = screen.getByRole("button", { name: "End Practice Early" });
+    act(() => { stop.click(); stop.click(); });
+    // Even a queued input publication from the previous render cannot reopen the attempt.
+    act(() => active.onSessionStateChange({ ...active.sessionState }));
+    expect(writes.filter(({ record }) => record.status === "ended-early")).toHaveLength(1);
+    const terminal = writes.at(-1)!;
+    expect(terminal.record).toMatchObject({ status: "ended-early", completedAt: null, checkpoint: { completedMeasureCount: 0, completedTargetCount: 1, skippedTargetCount: 1 } });
+    expect(terminal.record.checkpoint.mistakeEvidence).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Practice ended early in measure 1" }));
+    expect(screen.getByText("Unattempted targets in the selected range: 3 (ungraded).")).toBeTruthy();
+    expect(unloadIsProtected()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    expect(exit).not.toHaveBeenCalled();
+    await act(async () => { terminal.resolve(); });
+    expect(exit).toHaveBeenCalledOnce();
+    expect(unloadIsProtected()).toBe(false);
+    view.unmount();
+
+    const recovery = selectPiecePracticeRecovery([terminal.record]);
+    expect(recovery.latestCompleted).toBeNull();
+    expect(recovery.active).toHaveLength(0);
+    const [saved] = recovery.earlyStops;
+    expect(saved.record).toEqual(terminal.record);
+    const reopenedStore = runStore();
+    render(<PiecePracticeSession recoveredRun={saved.record} piece={saved.piece} onExit={vi.fn()} runStore={reopenedStore} />);
+    expect(screen.getByText("Early-stop result saved.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Recommended next practice" })).toBeNull();
+    const print = vi.fn(() => expect(document.title).toBe("six_eight_practice_study_001_early_stop_msgr_01"));
+    vi.stubGlobal("print", print);
+    fireEvent.click(screen.getByRole("button", { name: "Generate Report" }));
+    expect((screen.getByRole("radio", { name: "Full practiced excerpt" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+    const report = screen.getByRole("region", { name: "Six-Eight Practice Study practice report" });
+    expect(report.textContent).toContain("Practice ended early in measure 1.");
+    expect(report.textContent).toContain("Explicitly skipped targets: 1");
+    expect(within(report).getByText(/^Completed: /)).toBeTruthy();
+    expect(within(report).queryByRole("heading", { name: "Measure 2" })).toBeNull();
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    act(() => window.dispatchEvent(new Event("afterprint")));
+    expect(reopenedStore.records).toHaveLength(0);
+  });
+
+  it("keeps a failed early-stop save available for reporting and protects departure", async () => {
+    const { score, piece } = completedSavedRun();
+    const { store, writes } = controlledRunStore();
+    const onExit = vi.fn();
+    render(<PiecePracticeSession onExit={onExit} piece={piece} sourceScore={score} runStore={store} />);
+    fireEvent.change(screen.getByLabelText("Start Measure"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
+    fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    await act(async () => { writes.at(-1)!.reject(Error("quota")); });
+    expect(screen.getByRole("heading", { name: "Practice ended early in measure 2" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/early-stop result.*not safely stored/);
+    expect(unloadIsProtected()).toBe(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("early-stop practice result")));
+      expect(onExit).not.toHaveBeenCalled();
+    } finally { confirm.mockRestore(); }
+  });
+
   it("reopens completed results and printable report from the stored score alone", async () => {
     document.title = "Prelude: MIDI Mentor";
     const print = vi.fn(() => expect(document.title).toBe("six_eight_practice_study_001"));

@@ -7,6 +7,7 @@ import type { PiecePracticeCheck, PiecePracticeMeasure, PiecePracticePiece, Piec
 import {
   advancePiecePracticeNoAttackMeasure,
   createPiecePracticeSession,
+  endPiecePracticeEarly,
   recordPiecePracticeMidiAttack,
   recordPiecePracticeMidiRelease,
   getCurrentPiecePracticeTarget,
@@ -211,6 +212,41 @@ function accepted(source: PiecePracticePiece, state: PiecePracticeSessionState, 
   if (!result.accepted) throw new Error(result.reason);
   return result.state;
 }
+
+describe("intentional early stop", () => {
+  it.each([0, 1, 6])("keeps the partial measure and recorded evidence after starting at index %i", (start) => {
+    const source = piece(Array(10).fill(4));
+    let state = initialized(source, start, 1000, start + 2);
+    // Cover the first measure of practice and a later one within a passage.
+    if (start === 1) for (let i = 0; i < 4; i++) state = accepted(source, state);
+    state = accepted(source, state, [10]);
+    state = accepted(source, state);
+    state = skipCurrentPiecePracticeTarget(source, state, 1400).state;
+    const stopped = endPiecePracticeEarly(state, 1500);
+    const index = start === 1 ? 2 : start;
+    expect(stopped).toMatchObject({ status: "ended-early", currentMeasureIndex: index, currentTargetIndex: 2,
+      completedMeasureCount: index - start, completedTargetCount: (index - start) * 4 + 1, skippedTargetCount: 1,
+      currentMeasureCompletedTargetCount: 1, clockPaused: true, completedAtActiveMs: 500 });
+    expect(stopped.targetTimings).toEqual(state.targetTimings);
+    expect(stopped.mistakeEvidence).toHaveLength(1);
+    const results = getPiecePracticeMeasureResults(stopped);
+    expect(results).toHaveLength(index - start + 1);
+    expect(results.at(-1)).toMatchObject({ measureNumber: index + 1, skippedTargetCount: 1, mistakeCount: 1, activeDurationMs: 500, completedWithoutMistakes: false });
+    expect(endPiecePracticeEarly(stopped, 9000)).toBe(stopped);
+    expect(resumePiecePracticeClock(stopped, 9000)).toBe(stopped);
+    expect(getCurrentPiecePracticeTarget(source, stopped)).toBeNull();
+    expect(getPiecePracticeElapsedMs(stopped, 9000)).toBe(500);
+    expect(restartPiecePractice(source, stopped, 9000)).toMatchObject({ status: "practicing", startMeasureIndex: start, completedTargetCount: 0 });
+  });
+  it("ends a paused silent measure before any notes without completion or skip credit", () => {
+    const source = piece([0, 2]);
+    const stopped = endPiecePracticeEarly(pausePiecePracticeClock(initialized(source), 1200), 8000);
+    expect(stopped).toMatchObject({ completedMeasureIndexes: [], completedTargetCount: 0, skippedTargetCount: 0, mistakeEvidence: [], targetTimings: [], completedAtActiveMs: 200 });
+    expect(getPiecePracticeMeasureResults(stopped)).toHaveLength(1);
+    expect(getPiecePracticeMeasureResults(stopped)[0].completedWithoutMistakes).toBe(false);
+    expect(advancePiecePracticeNoAttackMeasure(source, stopped).advanced).toBe(false);
+  });
+});
 
 describe("Piece Practice blocking session", () => {
   it("retains run assessment focus across measure and piece restarts", () => {

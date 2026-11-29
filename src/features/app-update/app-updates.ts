@@ -238,6 +238,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Pitch-first Piece Practice keeps your saved history when a save fails. If Restart Piece cannot save the new run, you can still resume from the previous saved checkpoint.",
   ],
+}, {
+  id: "2026-11-29-piece-practice-early-stop",
+  sequence: 22,
+  title: "What's New in Prelude v2.9.27",
+  date: "2026-11-29",
+  version: "2.9.27",
+  changes: [
+    "End pitch-first Piece Practice at any note and review what you played. Saved reports include your stopping measure in the PDF filename.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

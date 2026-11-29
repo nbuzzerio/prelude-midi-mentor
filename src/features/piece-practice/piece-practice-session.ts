@@ -36,9 +36,15 @@ export type PiecePracticeCheckProgress = Readonly<{
   completed: boolean;
   accumulatedMidiNumbers: readonly number[];
   startedAtMs: number | null;
+  /** Frozen roll onset on the active practice clock for an early-ended result. */
+  startedAtActiveMs?: number;
 }>;
 
-export type PiecePracticeSessionStatus = "practicing" | "awaiting-explicit-measure-advance" | "piece-complete";
+export type PiecePracticeSessionStatus = "practicing" | "awaiting-explicit-measure-advance" | "piece-complete" | "ended-early";
+
+export function hasPiecePracticeResults(status: PiecePracticeSessionStatus): boolean {
+  return status === "piece-complete" || status === "ended-early";
+}
 
 export type PiecePracticeSessionState = Readonly<{
   inputConfiguration?: PiecePracticeInputConfiguration;
@@ -73,6 +79,8 @@ export type PiecePracticeSessionState = Readonly<{
   /** Consumed by the first assessable target, including an unarmed skip. */
   firstTargetTimingPending: boolean;
   currentCheckProgress: readonly PiecePracticeCheckProgress[];
+  /** Ungraded keyboard chord at an intentional stop, retained alongside check progress. */
+  pendingChordMidiNumbers?: readonly number[];
   boundaryReattackPending: boolean;
   status: PiecePracticeSessionStatus;
   startedAtMs: number;
@@ -203,7 +211,8 @@ function addBoundaryReattacks(piece: PiecePracticePiece, measure: PiecePracticeM
   };
 }
 
-function targetForState(piece: PiecePracticePiece, state: Pick<PiecePracticeSessionState, "currentMeasureIndex" | "currentTargetIndex" | "boundaryReattackPending">): PiecePracticeTarget | null {
+/** Resolve the frozen cursor even when input collection has ended. */
+export function getPiecePracticeCursorTarget(piece: PiecePracticePiece, state: Pick<PiecePracticeSessionState, "currentMeasureIndex" | "currentTargetIndex" | "boundaryReattackPending">): PiecePracticeTarget | null {
   const measure = piece.measures[state.currentMeasureIndex];
   if (!measure) return null;
   const target = state.currentTargetIndex === null || state.currentTargetIndex < 0 ? undefined : measure.targets[state.currentTargetIndex];
@@ -224,7 +233,7 @@ function stateForMeasure(piece: PiecePracticePiece, base: Omit<PiecePracticeSess
     currentTargetActivatedAtActiveMs: hasTargets && !base.firstTargetTimingPending ? base.activeElapsedMs : null,
     status: hasTargets ? "practicing" as const : "awaiting-explicit-measure-advance" as const,
   };
-  return { ...partial, currentCheckProgress: progressForTarget(targetForState(piece, partial)) };
+  return { ...partial, currentCheckProgress: progressForTarget(getPiecePracticeCursorTarget(piece, partial)) };
 }
 
 export function createPiecePracticeSession(piece: PiecePracticePiece, options: Readonly<{ startMeasureIndex: number; endMeasureIndex?: number | null; startedAtMs: number; inputConfiguration?: PiecePracticeInputConfiguration }>): CreatePiecePracticeSessionResult {
@@ -269,7 +278,7 @@ export function createPiecePracticeSession(piece: PiecePracticePiece, options: R
 
 export function getCurrentPiecePracticeTarget(piece: PiecePracticePiece, state: PiecePracticeSessionState): PiecePracticeTarget | null {
   if (state.status !== "practicing" || state.currentTargetIndex === null) return null;
-  return targetForState(piece, state);
+  return getPiecePracticeCursorTarget(piece, state);
 }
 
 /** An input attempt arms the first assessable target; preparation remains in overall elapsed time. */
@@ -277,6 +286,25 @@ export function armPiecePracticeFirstTarget(piece: PiecePracticePiece, state: Pi
   if (!state.firstTargetTimingPending || state.currentTargetActivatedAtActiveMs !== null || state.clockPaused
     || !getCurrentPiecePracticeTarget(piece, state)) return state;
   return { ...state, currentTargetActivatedAtActiveMs: activeElapsedAt(state, atMs) };
+}
+
+function closeMeasureTiming(state: PiecePracticeSessionState): readonly PiecePracticeMeasureTiming[] {
+  return state.measureTimings.map((timing) => timing.measureIndex === state.currentMeasureIndex
+    ? { ...timing, activeDurationMs: timing.activeDurationMs + Math.max(0, state.activeElapsedMs - state.currentMeasureEnteredAtActiveMs) }
+    : timing);
+}
+
+export function endPiecePracticeEarly(state: PiecePracticeSessionState, atMs: number, pendingChord: readonly number[] = []): PiecePracticeSessionState {
+  if (hasPiecePracticeResults(state.status)) return state;
+  const current = snapshotClock(state, atMs);
+  const lastActiveMs = state.clockPaused ? state.activeSinceMs : atMs;
+  const currentCheckProgress = state.currentCheckProgress.map(check => check.startedAtMs === null ? check : {
+    ...check, startedAtMs: null, startedAtActiveMs: Math.max(0, current.activeElapsedMs - (lastActiveMs - check.startedAtMs)),
+  });
+  return { ...current, currentCheckProgress, status: "ended-early", clockPaused: true, completedAtActiveMs: current.activeElapsedMs,
+    measureTimings: closeMeasureTiming(current),
+    ...(pendingChord.length ? { pendingChordMidiNumbers: [...new Set(pendingChord)] } : {}),
+  };
 }
 
 function completeCurrentMeasure(piece: PiecePracticePiece, state: PiecePracticeSessionState, atMs: number): PiecePracticeSessionState {
@@ -290,9 +318,7 @@ function completeCurrentMeasure(piece: PiecePracticePiece, state: PiecePracticeS
     completedMeasureCount: completedMeasureIndexes.length,
     currentCheckProgress: [],
     currentTargetActivatedAtActiveMs: null,
-    measureTimings: current.measureTimings.map((timing) => timing.measureIndex === current.currentMeasureIndex
-      ? { ...timing, activeDurationMs: timing.activeDurationMs + Math.max(0, current.activeElapsedMs - current.currentMeasureEnteredAtActiveMs) }
-      : timing),
+    measureTimings: closeMeasureTiming(current),
   };
   if (state.currentMeasureIndex >= effectiveEndMeasureIndex(piece, state)) {
     return { ...completedBase, currentTargetIndex: null, status: "piece-complete", completedAtActiveMs: completedBase.activeElapsedMs };
@@ -642,13 +668,13 @@ export function getPiecePracticeElapsedMs(state: PiecePracticeSessionState, nowM
 }
 
 export function pausePiecePracticeClock(state: PiecePracticeSessionState, atMs: number): PiecePracticeSessionState {
-  if (state.clockPaused || state.status === "piece-complete") return state;
+  if (state.clockPaused || hasPiecePracticeResults(state.status)) return state;
   return { ...resetPiecePracticeAcousticInput(snapshotClock(state, atMs)), clockPaused: true };
 }
 
 export function resumePiecePracticeClock(state: PiecePracticeSessionState, atMs: number): PiecePracticeSessionState {
   requireTimestamp(atMs);
-  if (!state.clockPaused || state.status === "piece-complete") return state;
+  if (!state.clockPaused || hasPiecePracticeResults(state.status)) return state;
   const pausedDurationMs = Math.max(0, atMs - state.activeSinceMs);
   return {
     ...state,
@@ -675,5 +701,8 @@ export function getPiecePracticeProgress(piece: PiecePracticePiece, state: Piece
 }
 
 export function getPiecePracticeMeasureResults(state: PiecePracticeSessionState): readonly PiecePracticeMeasureResult[] {
-  return derivePiecePracticeMeasureDiagnostics(state);
+  if (state.status !== "ended-early") return derivePiecePracticeMeasureDiagnostics(state);
+  const measureTimings = state.measureTimings.filter(({ measureIndex }) => measureIndex <= state.currentMeasureIndex);
+  return derivePiecePracticeMeasureDiagnostics({ ...state, measureTimings })
+    .map((result) => result.measureIndex === state.currentMeasureIndex ? { ...result, completedWithoutMistakes: false } : result);
 }
