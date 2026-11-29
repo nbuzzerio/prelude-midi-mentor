@@ -533,6 +533,11 @@ export default function SequenceControls({
               />
             ))}
           </div>
+          {enabledArpeggios.has("augmented") && enabledNoteCategories.has("naturals") && (
+            <p className="mt-2 text-sm text-white/70">
+              Augmented arpeggios omit B as a root because its fifth requires F double sharp.
+            </p>
+          )}
         </fieldset>
       ) : (
         <>

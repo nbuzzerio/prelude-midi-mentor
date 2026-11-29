@@ -247,6 +247,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "End pitch-first Piece Practice at any note and review what you played. Saved reports include your stopping measure in the PDF filename.",
   ],
+}, {
+  id: "2026-11-29-sequence-root-eligibility",
+  sequence: 23,
+  title: "What's New in Prelude v2.9.28",
+  date: "2026-11-29",
+  version: "2.9.28",
+  changes: [
+    "Sequence practice checks that every note fits the clef and can be spelled correctly. Arpeggio settings explain why B augmented is omitted, and practice shows how to continue when no roots fit.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

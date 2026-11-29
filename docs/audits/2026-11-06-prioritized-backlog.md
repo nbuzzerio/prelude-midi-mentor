@@ -4,7 +4,7 @@ Review date: **6 November 2026**. Application: **2.9.24**.
 
 Start here for the proposed work order. The [application audit](2026-11-06-application-audit.md) contains technical evidence and the [UX/UI audit](2026-11-06-ux-ui-audit.md) contains interaction findings and design proposals. Finding IDs below refer to those reports.
 
-**Status: assessment complete; product changes not implemented or approved.** The user authorized audit and documentation only. No source, test, package, or Git-history changes were made. The small current-documentation corrections listed below are complete. This queue is a set of workstreams to split into focused implementation plans, not a single approved refactor.
+**At the 6 November review, the assessment was complete.** The user authorized audit and documentation only at that time. No source, test, package, or Git-history changes were made. The small current-documentation corrections listed below are complete. This queue is a set of workstreams to split into focused implementation plans, not a single approved refactor.
 
 ## What the second pass changed
 
@@ -23,12 +23,12 @@ The second pass also rejected apparent defects in PWA reload handling, native do
 
 ## First ten workstreams
 
-Priorities are local product priorities, not security scores. **P1** protects work, prevents reachable crashes, or resolves misleading musical evidence. **P2** addresses significant usability/reliability/scaling. Sizes are relative: **S** localized, **M** several related files, **L** persistence or cross-feature contracts. They are not delivery-time estimates. Every row remains proposed.
+Priorities are local product priorities, not security scores. **P1** protects work, prevents reachable crashes, or resolves misleading musical evidence. **P2** addresses significant usability/reliability/scaling. Sizes are relative: **S** localized, **M** several related files, **L** persistence or cross-feature contracts. They are not delivery-time estimates. The table preserves the original priority order. Implementation updates are recorded alongside their workstreams.
 
 | Order | Workstream | Priority / size | Evidence | Dependency or decision |
 | --- | --- | --- | --- | --- |
 | 1 | Protect pitch-first history from failed saves and competing writers | P1; M then L | A2/A3: executed persistence probes | Retention, conflict, ownership, terminal-state policy |
-| 2 | Make every selectable arpeggio configuration safe | P1; S/M | A1: deterministic generator failure and sweep | Preserve theory spelling and unsupported-double-accidental boundary |
+| 2 | Make every selectable arpeggio configuration safe | P1; S/M | A1: implemented, owner QA pending | Preserve theory spelling and unsupported-double-accidental boundary |
 | 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4/U14: executed store/component probes | Immediate stale-read fencing can be separate; durable concurrency needs a storage plan |
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
 | 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 executed; A8 source-confirmed | Separate preference fallback from feature-boundary design |
@@ -47,6 +47,8 @@ Start with the narrow failure case: a generic failed write must not delete the o
 Acceptance: two failed writes retain prior records; a simulated quota failure has a deliberate recoverable path; equal-revision conflicts are surfaced; a stale active writer cannot replace completed evidence; restart/retry preserves identity and acknowledged outcomes. Exercise the two-writer case in separate real browser contexts after deterministic store tests.
 
 ### 2. Make selectable generators safe
+
+**Implemented, awaiting owner QA and integration.** Commit `74e25e7` added the original B-augmented exclusion. The current candidate replaces exception-driven spelling checks across random intervals, scales and arpeggios and gives an empty root pool an actionable practice state. The 24,400-selection sweep reproduced 72 exceptions on the audited source and zero on both the committed 2.9.27 baseline and this candidate. See the [A1 follow-up](2026-11-06-application-audit.md#a1--p1-b-augmented-arpeggios-can-crash-generation).
 
 Source cluster: `src/lib/music/generators/sequences.ts`, its tests, and existing eligibility/spelling helpers in `src/lib/music/note-utils.ts` where needed.
 

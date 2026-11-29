@@ -27,7 +27,7 @@ import {
 } from "../sequence-timing";
 
 import {
-  createTheoryPracticeNote,
+  tryCreateTheoryPracticeNote,
   getRandomItem,
   getTheoryRootLetterCandidates,
   isNaturalMidiNumber,
@@ -192,16 +192,6 @@ const NOTE_LETTERS: ReadonlyArray<NoteLetter> = [
   "B",
 ];
 
-function getPracticeNoteLetter(note: PracticeNote): NoteLetter {
-  const noteLetter = NOTE_LETTERS.find((letter) => note.name.startsWith(letter));
-
-  if (!noteLetter) {
-    throw new Error(`Unable to resolve note letter from ${note.name}.`);
-  }
-
-  return noteLetter;
-}
-
 function shiftNoteLetter(
   startingLetter: NoteLetter,
   diatonicSteps: number,
@@ -228,144 +218,105 @@ function shiftNoteLetter(
   return shiftedLetter;
 }
 
-function createTheoryPatternNotes({
-  startingMidiNumber,
-  semitonePattern,
-  diatonicPattern,
-  direction,
-  rootLetter,
-}: Readonly<{
-  startingMidiNumber: number;
-  semitonePattern: ReadonlyArray<number>;
-  diatonicPattern: ReadonlyArray<number>;
-  direction: SequenceDirection;
-  rootLetter?: NoteLetter;
-}>): ReadonlyArray<PracticeNote> {
-  if (semitonePattern.length !== diatonicPattern.length) {
-    throw new Error(
-      "Theory semitone and diatonic patterns must have matching lengths.",
-    );
+type TheoryPattern = Readonly<{
+  semitones: readonly number[];
+  diatonicSteps: readonly number[];
+}>;
+
+function getPatternSpellings(
+  root: number,
+  pattern: TheoryPattern,
+  letters = getTheoryRootLetterCandidates(root),
+): PracticeNote[][] {
+  if (pattern.semitones.length !== pattern.diatonicSteps.length) {
+    throw new Error("Theory semitone and diatonic patterns must have matching lengths.");
   }
 
-  const directionMultiplier = getDirectionMultiplier(direction);
-
-  const rootLetterCandidates = rootLetter
-    ? [rootLetter]
-    : getTheoryRootLetterCandidates(startingMidiNumber);
-
-  const validSpellings = rootLetterCandidates.flatMap((candidateRootLetter) => {
-    try {
-      const notes = semitonePattern.map((semitones, index) => {
-        const diatonicSteps = diatonicPattern[index];
-
-        if (diatonicSteps === undefined) {
-          throw new Error("Missing diatonic step for theory note.");
-        }
-
-        const noteLetter = shiftNoteLetter(
-          candidateRootLetter,
-          diatonicSteps * directionMultiplier,
-        );
-
-        return createTheoryPracticeNote(
-          startingMidiNumber + semitones * directionMultiplier,
-          noteLetter,
-        );
-      });
-
-      return [notes];
-    } catch {
-      return [];
+  return letters.flatMap((letter) => {
+    const notes: PracticeNote[] = [];
+    for (const [index, semitones] of pattern.semitones.entries()) {
+      const note = tryCreateTheoryPracticeNote(
+        root + semitones,
+        shiftNoteLetter(letter, pattern.diatonicSteps[index]),
+      );
+      if (note === null) return [];
+      notes.push(note);
     }
+    return [notes];
   });
-
-  if (validSpellings.length === 0) {
-    throw new Error(
-      `No valid theory spelling exists for MIDI ${startingMidiNumber}.`,
-    );
-  }
-
-  return getRandomItem(validSpellings);
 }
 
-function getEligibleIntervalStartingMidiNumbers({
-  clef,
-  direction,
-  interval,
-  enabledNoteCategories,
-}: Readonly<{
-  clef: Clef;
-  direction: SequenceDirection;
-  interval: SequenceInterval;
-  enabledNoteCategories: ReadonlySet<SequenceNoteCategory>;
-}>): ReadonlyArray<number> {
+function selectPatternNotes(
+  clef: Clef,
+  categories: ReadonlySet<SequenceNoteCategory>,
+  pattern: TheoryPattern,
+): PracticeNote[] {
+  if (categories.size === 0) return [];
   const range = NOTE_RANGES[clef];
-  const semitones = getIntervalSemitones(interval);
-  const directionMultiplier = getDirectionMultiplier(direction);
-
-  const eligibleMidiNumbers: number[] = [];
-
-  for (
-    let midiNumber = range.minMidi;
-    midiNumber <= range.maxMidi;
-    midiNumber += 1
-  ) {
-    const destinationMidiNumber = midiNumber + semitones * directionMultiplier;
-
-    const destinationIsInsideRange =
-      destinationMidiNumber >= range.minMidi &&
-      destinationMidiNumber <= range.maxMidi;
-
-    if (!destinationIsInsideRange) {
-      continue;
-    }
-
-    const category = getNoteCategory(midiNumber);
-
-    if (enabledNoteCategories.has(category)) {
-      eligibleMidiNumbers.push(midiNumber);
-    }
+  const firstRoot = range.minMidi - Math.min(...pattern.semitones);
+  const lastRoot = range.maxMidi - Math.max(...pattern.semitones);
+  const eligibleRoots: PracticeNote[][][] = [];
+  for (let root = firstRoot; root <= lastRoot; root++) {
+    if (!categories.has(getNoteCategory(root))) continue;
+    const spellings = getPatternSpellings(root, pattern);
+    if (spellings.length) eligibleRoots.push(spellings);
   }
 
-  return eligibleMidiNumbers;
+  // Draw a root first so having two spellings does not double its chance.
+  if (eligibleRoots.length === 0) return [];
+  const spellings = getRandomItem(eligibleRoots);
+  return getRandomItem(spellings);
 }
 
-function getEligibleOneOctaveStartingMidiNumbers({
-  clef,
-  direction,
-  enabledNoteCategories,
-}: Readonly<{
-  clef: Clef;
-  direction: SequenceDirection;
-  enabledNoteCategories: ReadonlySet<SequenceNoteCategory>;
-}>): ReadonlyArray<number> {
-  const range = NOTE_RANGES[clef];
-  const directionMultiplier = getDirectionMultiplier(direction);
+function patternTarget(clef: Clef, name: SequenceTarget["name"], notes: PracticeNote[]): SequenceTarget {
+  return {
+    clef,
+    name: notes.length ? name : {
+      primary: `No playable roots for ${name.primary.toLowerCase()} in the ${clef} clef.`,
+      secondary: "Choose a root category or change the clef or exercise. All notes must fit the range with at most one sharp or flat.",
+    },
+    steps: notes.map((note) => ({
+      durationTicks: SEQUENCE_DEFAULT_STEP_DURATION_TICKS,
+      notes: [note],
+    })),
+    timing: SEQUENCE_DEFAULT_TIMING,
+  };
+}
 
-  const eligibleMidiNumbers: number[] = [];
+function choosePatternTarget<Direction, Quality>(
+  directions: ReadonlySet<Direction>,
+  qualities: ReadonlySet<Quality>,
+  build: (direction: Direction, quality: Quality) => SequenceTarget,
+): SequenceTarget {
+  const direction = getRandomItem(Array.from(directions));
+  const quality = getRandomItem(Array.from(qualities));
+  const target = build(direction, quality);
+  if (target.steps.length || (directions.size === 1 && qualities.size === 1)) return target;
 
-  for (
-    let midiNumber = range.minMidi;
-    midiNumber <= range.maxMidi;
-    midiNumber += 1
-  ) {
-    const finalMidiNumber = midiNumber + 12 * directionMultiplier;
-
-    const finalNoteIsInsideRange =
-      finalMidiNumber >= range.minMidi && finalMidiNumber <= range.maxMidi;
-
-    if (!finalNoteIsInsideRange) {
-      continue;
-    }
-
-    const category = getNoteCategory(midiNumber);
-
-    if (enabledNoteCategories.has(category)) {
-      eligibleMidiNumbers.push(midiNumber);
+  // Only exhaust the other enabled combinations when the first one's pool is empty.
+  const alternatives: SequenceTarget[] = [];
+  for (const otherDirection of directions) {
+    for (const otherQuality of qualities) {
+      if (otherDirection === direction && otherQuality === quality) continue;
+      const alternative = build(otherDirection, otherQuality);
+      if (alternative.steps.length) alternatives.push(alternative);
     }
   }
+  if (alternatives.length) return getRandomItem(alternatives);
+  return {
+    ...target,
+    name: { ...target.name, primary: `No playable roots in the ${target.clef} clef for these settings.` },
+  };
+}
 
-  return eligibleMidiNumbers;
+function traverseOctave(
+  ascending: readonly number[],
+  direction: SequenceScaleDirection,
+  descendingForm = ascending,
+): readonly number[] {
+  if (direction === "ascending") return ascending;
+  const descending = [...descendingForm].reverse();
+  return direction === "descending" ? descending : [...ascending, ...descending.slice(1)];
 }
 
 export { getIntervalSemitones } from "../intervals";
@@ -384,50 +335,17 @@ function generateIntervalTarget({
     throw new Error("At least one sequence interval must be enabled.");
   }
 
-  if (enabledNoteCategories.size === 0) {
-    throw new Error("At least one sequence note category must be enabled.");
-  }
-
-  const direction = getRandomItem(Array.from(enabledDirections));
-  const interval = getRandomItem(Array.from(enabledIntervals));
-
-  const eligibleStartingMidiNumbers = getEligibleIntervalStartingMidiNumbers({
-    clef,
-    direction,
-    interval,
-    enabledNoteCategories,
-  });
-
-  if (eligibleStartingMidiNumbers.length === 0) {
-    throw new Error(
-      `No valid ${direction} ${interval} targets exist for the current settings.`,
-    );
-  }
-
-  const startingMidiNumber = getRandomItem(eligibleStartingMidiNumbers);
-
-  const notes = createTheoryPatternNotes({
-    startingMidiNumber,
-    semitonePattern: [0, getIntervalSemitones(interval)],
-    diatonicPattern: [0, getIntervalDiatonicSteps(interval)],
-    direction,
-  });
-
-  return {
-    clef,
-    name: {
+  return choosePatternTarget(enabledDirections, enabledIntervals, (direction, interval) => {
+    const sign = getDirectionMultiplier(direction);
+    const notes = selectPatternNotes(clef, enabledNoteCategories, {
+      semitones: [0, sign * getIntervalSemitones(interval)],
+      diatonicSteps: [0, sign * getIntervalDiatonicSteps(interval)],
+    });
+    return patternTarget(clef, {
       primary: getIntervalLabel(interval),
-      secondary:
-        direction === "ascending"
-          ? "Ascending melodic interval"
-          : "Descending melodic interval",
-    },
-    steps: notes.map((note) => ({
-      durationTicks: SEQUENCE_DEFAULT_STEP_DURATION_TICKS,
-      notes: [note],
-    })),
-    timing: SEQUENCE_DEFAULT_TIMING,
-  };
+      secondary: direction === "ascending" ? "Ascending melodic interval" : "Descending melodic interval",
+    }, notes);
+  });
 }
 
 function generateScaleTarget({
@@ -444,39 +362,30 @@ function generateScaleTarget({
     throw new Error("At least one sequence scale must be enabled.");
   }
 
-  if (enabledNoteCategories.size === 0) {
-    throw new Error("At least one sequence note category must be enabled.");
-  }
-
-  const direction = getRandomItem(Array.from(enabledScaleDirections));
-  const scale = getRandomItem(Array.from(enabledScales));
-
-  const rangeDirection =
-    direction === "descending" ? "descending" : "ascending";
-
-  const eligibleStartingMidiNumbers = getEligibleOneOctaveStartingMidiNumbers({
-    clef,
-    direction: rangeDirection,
-    enabledNoteCategories,
+  return choosePatternTarget(enabledScaleDirections, enabledScales, (direction, scale) => {
+    const notes = selectPatternNotes(clef, enabledNoteCategories, scalePattern(scale, direction));
+    return patternTarget(clef, scaleName(scale, direction), notes);
   });
-
-  if (eligibleStartingMidiNumbers.length === 0) {
-    throw new Error(
-      `No valid ${direction} ${scale} targets exist for the current settings.`,
-    );
-  }
-
-  const startingMidiNumber = getRandomItem(eligibleStartingMidiNumbers);
-
-  const lowerTonicMidiNumber =
-    direction === "descending"
-      ? startingMidiNumber - 12
-      : startingMidiNumber;
-
-  return realizeScaleTarget({ clef, lowerTonicMidiNumber, scale, direction });
 }
 
-/** Realize a written scale with the same patterns used by random scale generation. */
+function scalePattern(scale: SequenceScale, direction: SequenceScaleDirection): TheoryPattern {
+  const descendingForm = scale === "melodic-minor" ? "natural-minor" : scale;
+  return {
+    semitones: traverseOctave(SCALE_SEMITONE_PATTERNS[scale], direction, SCALE_SEMITONE_PATTERNS[descendingForm]),
+    diatonicSteps: traverseOctave(SCALE_DIATONIC_PATTERNS[scale], direction),
+  };
+}
+
+function scaleName(scale: SequenceScale, direction: SequenceScaleDirection): SequenceTarget["name"] {
+  return {
+    primary: SCALE_LABELS[scale],
+    secondary: direction === "ascending" ? "Ascending one-octave scale"
+      : direction === "descending" ? "Descending one-octave scale"
+      : "Ascending and descending one-octave scale",
+  };
+}
+
+/** Realize the requested tonic or throw if the full scale cannot be spelled in this clef. */
 export function realizeScaleTarget({ clef, lowerTonicMidiNumber, scale, direction, rootLetter }: Readonly<{
   clef: Clef;
   lowerTonicMidiNumber: number;
@@ -484,71 +393,17 @@ export function realizeScaleTarget({ clef, lowerTonicMidiNumber, scale, directio
   direction: SequenceScaleDirection;
   rootLetter?: NoteLetter;
 }>): SequenceTarget {
-  const ascendingScale =
-    scale === "melodic-minor" && direction === "descending"
-      ? "natural-minor"
-      : scale;
-
-  const ascendingNotes = createTheoryPatternNotes({
-    startingMidiNumber: lowerTonicMidiNumber,
-    semitonePattern: SCALE_SEMITONE_PATTERNS[ascendingScale],
-    diatonicPattern: SCALE_DIATONIC_PATTERNS[ascendingScale],
-    direction: "ascending",
-    rootLetter,
-  });
-
-  const ascendingRootNote = ascendingNotes[0];
-
-  if (!ascendingRootNote) {
-    throw new Error(`Unable to generate ${scale} scale notes.`);
+  const { minMidi, maxMidi } = NOTE_RANGES[clef];
+  if (!Number.isInteger(lowerTonicMidiNumber) || lowerTonicMidiNumber < minMidi || lowerTonicMidiNumber + 12 > maxMidi) {
+    throw new RangeError(`The full scale from MIDI ${lowerTonicMidiNumber} must fit the ${clef} clef range (${minMidi}–${maxMidi}).`);
   }
-
-  let notes: ReadonlyArray<PracticeNote>;
-
-  if (direction === "ascending") {
-    notes = ascendingNotes;
-  } else {
-    const descendingScale =
-      scale === "melodic-minor" ? "natural-minor" : scale;
-
-    const descendingNotes =
-      descendingScale === ascendingScale
-        ? [...ascendingNotes].reverse()
-        : [
-            ...createTheoryPatternNotes({
-              startingMidiNumber: lowerTonicMidiNumber,
-              semitonePattern: SCALE_SEMITONE_PATTERNS[descendingScale],
-              diatonicPattern: SCALE_DIATONIC_PATTERNS[descendingScale],
-              direction: "ascending",
-              rootLetter: getPracticeNoteLetter(ascendingRootNote),
-            }),
-          ].reverse();
-
-    notes =
-      direction === "descending"
-        ? descendingNotes
-        : [...ascendingNotes, ...descendingNotes.slice(1)];
+  const spellings = getPatternSpellings(
+    lowerTonicMidiNumber, scalePattern(scale, direction), rootLetter ? [rootLetter] : undefined,
+  );
+  if (spellings.length === 0) {
+    throw new Error(`No valid theory spelling exists for MIDI ${lowerTonicMidiNumber}.`);
   }
-
-  const steps = notes.map((note) => ({
-    durationTicks: SEQUENCE_DEFAULT_STEP_DURATION_TICKS,
-    notes: [note],
-  }));
-
-  return {
-    clef,
-    name: {
-      primary: SCALE_LABELS[scale],
-      secondary:
-        direction === "ascending"
-          ? "Ascending one-octave scale"
-          : direction === "descending"
-            ? "Descending one-octave scale"
-            : "Ascending and descending one-octave scale",
-    },
-    steps,
-    timing: SEQUENCE_DEFAULT_TIMING,
-  };
+  return patternTarget(clef, scaleName(scale, direction), getRandomItem(spellings));
 }
 
 function generateArpeggioTarget({
@@ -565,76 +420,18 @@ function generateArpeggioTarget({
     throw new Error("At least one sequence arpeggio must be enabled.");
   }
 
-  if (enabledNoteCategories.size === 0) {
-    throw new Error("At least one sequence note category must be enabled.");
-  }
-
-  const direction = getRandomItem(Array.from(enabledArpeggioDirections));
-  const arpeggio = getRandomItem(Array.from(enabledArpeggios));
-
-  const eligibleStartingMidiNumbers = getEligibleOneOctaveStartingMidiNumbers({
-    clef,
-    direction: "ascending",
-    enabledNoteCategories,
-  }).filter((startingMidiNumber) =>
-    // Check spelling before selecting a root. In particular, B augmented
-    // requires F-double-sharp; substituting G would change its written fifth.
-    getTheoryRootLetterCandidates(startingMidiNumber).some((rootLetter) => {
-      try {
-        ARPEGGIO_SEMITONE_PATTERNS[arpeggio].forEach((semitones, index) => {
-          createTheoryPracticeNote(
-            startingMidiNumber + semitones,
-            shiftNoteLetter(rootLetter, ARPEGGIO_DIATONIC_PATTERNS[arpeggio][index]),
-          );
-        });
-        return true;
-      } catch {
-        return false;
-      }
-    }),
-  );
-
-  if (eligibleStartingMidiNumbers.length === 0) {
-    throw new Error(
-      `No valid ${direction} ${arpeggio} arpeggio targets exist for the current settings.`,
-    );
-  }
-  
-  const startingMidiNumber = getRandomItem(eligibleStartingMidiNumbers);
-
-  const ascendingNotes = createTheoryPatternNotes({
-    startingMidiNumber,
-    semitonePattern: ARPEGGIO_SEMITONE_PATTERNS[arpeggio],
-    diatonicPattern: ARPEGGIO_DIATONIC_PATTERNS[arpeggio],
-    direction: "ascending",
-  });
-
-  const notes =
-    direction === "ascending"
-      ? ascendingNotes
-      : direction === "descending"
-        ? [...ascendingNotes].reverse()
-        : [...ascendingNotes, ...[...ascendingNotes].reverse().slice(1)];
-
-  const steps = notes.map((note) => ({
-    durationTicks: SEQUENCE_DEFAULT_STEP_DURATION_TICKS,
-    notes: [note],
-  }));
-
-  return {
-    clef,
-    name: {
+  return choosePatternTarget(enabledArpeggioDirections, enabledArpeggios, (direction, arpeggio) => {
+    const notes = selectPatternNotes(clef, enabledNoteCategories, {
+      semitones: traverseOctave(ARPEGGIO_SEMITONE_PATTERNS[arpeggio], direction),
+      diatonicSteps: traverseOctave(ARPEGGIO_DIATONIC_PATTERNS[arpeggio], direction),
+    });
+    return patternTarget(clef, {
       primary: ARPEGGIO_LABELS[arpeggio],
-      secondary:
-        direction === "ascending"
-          ? "Ascending one-octave arpeggio"
-          : direction === "descending"
-            ? "Descending one-octave arpeggio"
-            : "Ascending and descending one-octave arpeggio",
-    },
-    steps,
-    timing: SEQUENCE_DEFAULT_TIMING,
-  };
+      secondary: direction === "ascending" ? "Ascending one-octave arpeggio"
+        : direction === "descending" ? "Descending one-octave arpeggio"
+        : "Ascending and descending one-octave arpeggio",
+    }, notes);
+  });
 }
 
 function generateChordProgressionTarget({

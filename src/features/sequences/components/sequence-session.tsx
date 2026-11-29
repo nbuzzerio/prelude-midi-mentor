@@ -757,6 +757,7 @@ export default function SequenceSession({
   const isHostedCompact = isHostedPresentation && (isMobilePlayMode || presentationFocusMode);
   const isScaleRepertoire = exerciseType === "scales" && scalePracticeMode !== "random";
   const isRepertoireEmpty = isScaleRepertoire && scaleRepertoire.length === 0;
+  const noPlayableTarget = isRepertoireEmpty || sequenceTarget.steps.length === 0;
   const repertoireStatus = !isScaleRepertoire ? undefined : isRepertoireEmpty
     ? "Select at least one scale in the repertoire below to begin."
     : repertoireTraversal && repertoireTraversal.completed === repertoireTraversal.order.length
@@ -824,10 +825,10 @@ export default function SequenceSession({
         </>
       ) : null}
 
-      <div className={isRepertoireEmpty ? "" : "practice-stage"}>
-        {isRepertoireEmpty ? <section className="rounded-lg border border-white/10 p-4">
-          <p role="status">{repertoireStatus}</p>
-          {isFocusMode && <button type="button" onClick={onToggleFocusMode}>Exit Focus Staff to select scales</button>}
+      <div className={noPlayableTarget ? "" : "practice-stage"}>
+        {noPlayableTarget ? <section className="rounded-lg border border-white/10 p-4">
+          <p role="status">{isRepertoireEmpty ? repertoireStatus : `${sequenceTarget.name.primary} ${sequenceTarget.name.secondary ?? ""}`}</p>
+          {isFocusMode && <button type="button" onClick={onToggleFocusMode}>{isRepertoireEmpty ? "Exit Focus Staff to select scales" : "Exit Focus Staff to change settings"}</button>}
         </section> : <>
         <SequenceCard
           repertoireStatus={repertoireStatus}

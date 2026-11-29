@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SEQUENCE_SCALE_DIRECTIONS } from "@/types/practice";
 import type {
   SequenceArpeggio,
   SequenceArpeggioDirection,
+  SequenceInterval,
+  SequenceScale,
 } from "@/types/practice";
 import {
   CHORD_PROGRESSION_TEMPLATES,
@@ -14,6 +17,7 @@ import type {
 } from "../chord-progressions";
 
 import { isNaturalMidiNumber } from "../note-utils";
+import * as noteRanges from "@/data/note-ranges";
 import { NOTE_RANGES } from "@/data/note-ranges";
 import {
   SEQUENCE_DEFAULT_STEP_DURATION_TICKS,
@@ -22,6 +26,7 @@ import {
 import {
   generateSequenceTarget,
   getIntervalSemitones,
+  realizeScaleTarget,
   type GenerateSequenceTargetOptions,
 } from "./sequences";
 
@@ -228,19 +233,13 @@ describe("generateSequenceTarget", () => {
     ).toThrow(/interval/i);
   });
 
-  it("throws when no note categories are enabled", () => {
-    expect(() =>
-      generateExistingSequenceTarget({
-        exerciseType: "intervals",
-        clef: "treble",
-        enabledArpeggios: ENABLED_ARPEGGIOS,
-        enabledDirections: new Set(["ascending"]),
-        enabledIntervals: new Set(["major-second"]),
-        enabledNoteCategories: new Set(),
-        enabledScaleDirections: ENABLED_SCALE_DIRECTIONS,
-        enabledScales: ENABLED_SCALES,
-      }),
-    ).toThrow(/note category/i);
+  it("explains how to recover when no root categories are enabled", () => {
+    const target = generateExistingSequenceTarget({
+      ...arpeggioOptions("treble", "major", "ascending", []),
+      exerciseType: "intervals",
+    });
+    expect(target.steps).toEqual([]);
+    expect(target.name.secondary).toMatch(/choose a root category/i);
   });
 });
 
@@ -808,14 +807,13 @@ const ARPEGGIO_CASES = [
 ] as const;
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 const NATURAL_PITCHES = [0, 2, 4, 5, 7, 9, 11];
-function expectedSpellings(root: number, pattern: readonly number[]) {
+function expectedSpellings(root: number, pattern: readonly number[], degrees: readonly number[]) {
   const naturalIndex = NATURAL_PITCHES.indexOf(root % 12);
   const rootLetters = naturalIndex >= 0 ? [naturalIndex] : NATURAL_PITCHES
     .flatMap((pitch, index) => [1, 11].includes((root - pitch + 12) % 12) ? [index] : []);
-  const degrees = pattern.length === 4 ? [0, 2, 4, 7] : [0, 2, 4, 6, 7];
   return rootLetters.flatMap((letter) => {
     const notes = pattern.map((offset, index) => {
-      const letterIndex = (letter + degrees[index]) % 7;
+      const letterIndex = (letter + degrees[index] + 7) % 7;
       const midiNumber = root + offset;
       const difference = (midiNumber - NATURAL_PITCHES[letterIndex] + 12) % 12;
       if (![0, 1, 11].includes(difference)) return null;
@@ -843,6 +841,150 @@ function arpeggioOptions(clef: typeof CLEFS[number], quality: SequenceArpeggio,
   };
 }
 
+// Enumerate both random draws against an independent pitch/letter oracle, including
+// both possible names of an accidental tonic and the written octave of every note.
+function checkPatternSelections(options: ExistingSequenceTargetOptions, semitones: number[], letters: number[]) {
+  const { minMidi, maxMidi } = NOTE_RANGES[options.clef];
+  const roots = [];
+  for (let root = minMidi; root <= maxMidi; root++) {
+    if (!options.enabledNoteCategories.has(NATURAL_PITCHES.includes(root % 12) ? "naturals" : "accidentals")) continue;
+    if (semitones.some((offset) => root + offset < minMidi || root + offset > maxMidi)) continue;
+    const spellings = expectedSpellings(root, semitones, letters);
+    if (spellings.length) roots.push(spellings);
+  }
+  expect(roots.length).toBeGreaterThan(0);
+  const random = vi.spyOn(Math, "random");
+  roots.forEach((spellings, i) => spellings.forEach((notes, j) => {
+    random.mockReturnValueOnce(0).mockReturnValueOnce(0)
+      .mockReturnValueOnce((i + 0.5) / roots.length)
+      .mockReturnValue((j + 0.5) / spellings.length);
+    const target = generateExistingSequenceTarget(options);
+    expect(target.steps.map((step) => step.notes)).toEqual(notes.map((note) => [note]));
+  }));
+}
+
+const INTERVAL_CASES = {
+  "minor-second": [1, 1], "major-second": [2, 1], "minor-third": [3, 2], "major-third": [4, 2],
+  "perfect-fourth": [5, 3], "perfect-fifth": [7, 4], "minor-sixth": [8, 5], "major-sixth": [9, 5],
+  "minor-seventh": [10, 6], "major-seventh": [11, 6], octave: [12, 7],
+} satisfies Record<SequenceInterval, [number, number]>;
+const SCALE_CASES = {
+  major: [0, 2, 4, 5, 7, 9, 11, 12],
+  "natural-minor": [0, 2, 3, 5, 7, 8, 10, 12],
+  "harmonic-minor": [0, 2, 3, 5, 7, 8, 11, 12],
+  "melodic-minor": [0, 2, 3, 5, 7, 9, 11, 12],
+  "major-pentatonic": [0, 2, 4, 7, 9, 12],
+  "minor-pentatonic": [0, 3, 5, 7, 10, 12],
+} satisfies Record<SequenceScale, number[]>;
+
+describe.each(CLEFS)("Sequence root selection in %s", (clef) => {
+  it.each(["naturals", "accidentals"] as const)("preserves every interval size and written distance for %s", (category) => {
+    for (const interval of Object.keys(INTERVAL_CASES) as SequenceInterval[]) {
+      const [semitones, steps] = INTERVAL_CASES[interval];
+      for (const direction of ["ascending", "descending"] as const) {
+        const sign = direction === "ascending" ? 1 : -1;
+        checkPatternSelections({
+          ...arpeggioOptions(clef, "major", "ascending", [category]), exerciseType: "intervals",
+          enabledIntervals: new Set([interval]), enabledDirections: new Set([direction]),
+        }, [0, sign * semitones], [0, sign * steps]);
+      }
+    }
+  });
+
+  it.each(["naturals", "accidentals"] as const)("preserves every scale form and traversal for %s", (category) => {
+    for (const scale of Object.keys(SCALE_CASES) as SequenceScale[]) {
+      const up = SCALE_CASES[scale];
+      const down = [...(scale === "melodic-minor" ? SCALE_CASES["natural-minor"] : up)].reverse();
+      const degrees = scale === "major-pentatonic" ? [0, 1, 2, 4, 5, 7]
+        : scale === "minor-pentatonic" ? [0, 2, 3, 4, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 7];
+      const downDegrees = [...degrees].reverse();
+      for (const direction of ARPEGGIO_DIRECTIONS) {
+        checkPatternSelections({
+          ...arpeggioOptions(clef, "major", "ascending", [category]), exerciseType: "scales",
+          enabledScales: new Set([scale]), enabledScaleDirections: new Set([direction]),
+        }, direction === "ascending" ? up : direction === "descending" ? down : [...up, ...down.slice(1)],
+           direction === "ascending" ? degrees : direction === "descending" ? downDegrees : [...degrees, ...downDegrees.slice(1)]);
+      }
+    }
+  });
+
+  it("uses another enabled quality when B augmented is the only unplayable choice", () => {
+    const root = clef === "treble" ? 71 : 47;
+    vi.spyOn(noteRanges, "NOTE_RANGES", "get").mockReturnValue({
+      ...NOTE_RANGES, [clef]: { clef, minMidi: root, maxMidi: root + 12 },
+    });
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    const options = {
+      ...arpeggioOptions(clef, "augmented", "ascending", ["naturals"]),
+      enabledArpeggios: new Set<SequenceArpeggio>(["augmented", "major"]),
+    };
+    const target = generateExistingSequenceTarget(options);
+    expect(target.name.primary).toBe("Major arpeggio");
+    expect(target.steps.map((step) => step.notes[0].name)).toEqual(["B", "D♯", "F♯", "B"]);
+    const empty = generateExistingSequenceTarget({ ...options, enabledNoteCategories: new Set() });
+    expect(empty.steps).toEqual([]);
+    expect(empty.name.primary).toMatch(/no playable roots.*these settings/i);
+  });
+
+  it.each(ARPEGGIO_DIRECTIONS)("returns an ungradable target when only B augmented would fit, %s", (direction) => {
+    const root = clef === "treble" ? 71 : 47;
+    vi.spyOn(noteRanges, "NOTE_RANGES", "get").mockReturnValue({
+      ...NOTE_RANGES, [clef]: { clef, minMidi: root, maxMidi: root + 12 },
+    });
+    const target = generateExistingSequenceTarget(arpeggioOptions(clef, "augmented", direction, ["naturals"]));
+    expect(target.steps).toEqual([]);
+    expect(target.name.primary).toMatch(new RegExp(`No playable roots.*augmented.*${clef}`, "i"));
+    expect(target.name.secondary).toMatch(/range.*sharp or flat/i);
+    const playable = generateExistingSequenceTarget(arpeggioOptions(clef, "major", direction, ["naturals"]));
+    expect(playable.steps[0].notes[0].name).toBe("B");
+  });
+});
+
+it("replays the same stream of interval, scale and arpeggio targets with a fixed seed", () => {
+  const random = vi.spyOn(Math, "random");
+  function generate(seed: number) {
+    let state = seed;
+    random.mockImplementation(() => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    });
+    return Array.from({ length: 24 }, (_, index) => generateExistingSequenceTarget({
+      ...arpeggioOptions(CLEFS[index % 2], "augmented", "ascending", ["naturals", "accidentals"]),
+      exerciseType: (["arpeggios", "scales", "intervals"] as const)[index % 3],
+      enabledArpeggioDirections: new Set(ARPEGGIO_DIRECTIONS), enabledScaleDirections: new Set(ARPEGGIO_DIRECTIONS),
+      enabledDirections: new Set(["ascending", "descending"]), enabledScales: new Set(["major", "melodic-minor"]),
+    }));
+  }
+  expect(generate(0xa1)).toEqual(generate(0xa1));
+  expect(generate(0xa1)).not.toEqual(generate(0xb4));
+});
+
+describe.each(CLEFS)("explicit scale realization in %s", (clef) => {
+  const { minMidi, maxMidi } = NOTE_RANGES[clef];
+  const gSharp = { clef, lowerTonicMidiNumber: minMidi + 8, scale: "melodic-minor", rootLetter: "G" } as const;
+
+  it("rejects a requested G-sharp melodic minor ascent and keeps the valid descending form", () => {
+    for (const direction of ["ascending", "ascending-descending"] as const) {
+      expect(() => realizeScaleTarget({ ...gSharp, direction })).toThrow(/No valid theory spelling/);
+    }
+    const target = realizeScaleTarget({ ...gSharp, direction: "descending" });
+    expect(target.steps.map((step) => step.notes[0].name)).toEqual(["G♯", "F♯", "E", "D♯", "C♯", "B", "A♯", "G♯"]);
+  });
+
+  it.each(SEQUENCE_SCALE_DIRECTIONS)("fits the whole written scale inside the inclusive range, %s", (direction) => {
+    const options = { clef, direction, scale: "major" } as const;
+    for (const lowerTonicMidiNumber of [minMidi - 1, maxMidi - 11, minMidi + 0.5]) {
+      expect(() => realizeScaleTarget({ ...options, lowerTonicMidiNumber })).toThrow(/range/i);
+    }
+    for (const lowerTonicMidiNumber of [minMidi, maxMidi - 12]) {
+      const target = realizeScaleTarget({ ...options, lowerTonicMidiNumber, rootLetter: "C" });
+      const pitches = target.steps.map((step) => step.notes[0].midiNumber);
+      expect(Math.min(...pitches)).toBe(lowerTonicMidiNumber);
+      expect(Math.max(...pitches)).toBe(lowerTonicMidiNumber + 12);
+    }
+  });
+});
+
 describe("arpeggio root eligibility regression", () => {
   it.each(CLEFS.flatMap((clef) => ARPEGGIO_DIRECTIONS.map((direction) => [clef, direction] as const)))(
     "excludes unsupported B augmented before selection: %s %s", (clef, direction) => {
@@ -864,14 +1006,15 @@ describe("arpeggio root eligibility regression", () => {
       const { minMidi, maxMidi } = NOTE_RANGES[clef];
       const candidates = Array.from({ length: maxMidi - minMidi - 11 }, (_, i) => minMidi + i)
         .filter((root) => categories.some((category) => category === (NATURAL_PITCHES.includes(root % 12) ? "naturals" : "accidentals")));
-      const eligible = candidates.filter((root) => expectedSpellings(root, pattern).length > 0);
+      const degrees = pattern.length === 4 ? [0, 2, 4, 7] : [0, 2, 4, 6, 7];
+      const eligible = candidates.filter((root) => expectedSpellings(root, pattern, degrees).length > 0);
       expect(eligible.length).toBeGreaterThan(0); // No supported empty selection needs recovery.
       expect(candidates.filter((root) => !eligible.includes(root))).toEqual(
         quality === "augmented" ? candidates.filter((root) => root % 12 === 11) : [],
       );
       const random = vi.spyOn(Math, "random");
       eligible.forEach((root, rootIndex) => {
-        expectedSpellings(root, pattern).forEach((ascending, spellingIndex, spellings) => {
+        expectedSpellings(root, pattern, degrees).forEach((ascending, spellingIndex, spellings) => {
           random.mockReset().mockReturnValueOnce(0).mockReturnValueOnce(0)
             .mockReturnValueOnce((rootIndex + 0.5) / eligible.length)
             .mockReturnValue((spellingIndex + 0.5) / spellings.length);

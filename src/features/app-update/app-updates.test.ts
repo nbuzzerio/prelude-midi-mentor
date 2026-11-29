@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(22);
+    expect(APP_UPDATES).toHaveLength(23);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -150,11 +150,22 @@ describe("curated product updates", () => {
     expect(release.changes[0]).toMatch(/keeps your saved history when a save fails.*resume from the previous saved checkpoint/);
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 21), previous)).toEqual([release]);
   });
-  it("announces early-stop reports for the package version", () => {
-    const release = APP_UPDATES.at(-1)!;
-    expect(release).toMatchObject({ sequence: 22, version, title: `What's New in Prelude v${version}` });
+  it("preserves the 2.9.27 early-stop report announcement", () => {
+    const release = APP_UPDATES[21]!;
+    expect(release).toMatchObject({ sequence: 22, version: "2.9.27", title: "What's New in Prelude v2.9.27" });
     expect(release.changes.join(" ")).toContain("End pitch-first Piece Practice");
-    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[20]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 22), APP_UPDATES[20]!)).toEqual([release]);
+  });
+  it("offers the Sequence update after 2.9.27 and keeps an acknowledged update hidden", () => {
+    const release = APP_UPDATES.at(-1)!;
+    expect(release).toMatchObject({
+      id: "2026-11-29-sequence-root-eligibility", sequence: 23, date: "2026-11-29",
+      version, title: `What's New in Prelude v${version}`,
+    });
+    expect(release.changes.join(" ")).toMatch(/fits the clef.*spelled correctly.*B augmented.*when no roots fit/i);
+    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[21]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 22), release)).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

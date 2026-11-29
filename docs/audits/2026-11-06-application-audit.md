@@ -38,6 +38,12 @@ Priority: **P1** = address before substantial feature expansion because of loss,
 
 ### A1 — P1: B augmented arpeggios can crash generation
 
+**29 November follow-up.** Commit `74e25e7` already excluded unsupported arpeggio roots. Repeating the 24,400-selection sweep produced 72 exceptions on the audited generator (`bcd9bb8`) and zero on the committed 2.9.27 baseline (`f0a10a8`). The current implementation also produced zero exceptions and zero empty targets.
+
+Random intervals, scales and arpeggios now draw from roots with a valid spelling across the entire traversal. In a range with only B as a possible tonic, selecting major and augmented still produces B major. Selecting augmented alone explains the limitation, ignores input and resumes after a settings change. Deterministic regressions cover both clefs, every direction, written pitches, octave bounds and recovery.
+
+Scale Repertoire requests an explicit written tonic. Its realization helper requires a supported spelling and a full octave inside the selected clef range. All 26 selectable repertoire scales produce 15 steps in both clefs. Guided Practice Sessions reject disabled entries and require a nonempty repertoire before launch. The original reproduction follows.
+
 **Executed.** `src/lib/music/generators/sequences.ts:587` chooses a root without first filtering for supported theory spelling. `createTheoryPatternNotes` throws at `:283` when a valid spelling cannot be produced; `src/lib/music/note-utils.ts:149` provides only the natural B root letter for that pitch class.
 
 Reproduction: generate a treble arpeggio with augmented quality, ascending direction, and natural roots. Deterministic random selections `[0, 0, 0.8]` select B4/MIDI 71 and produce **“No valid theory spelling exists for MIDI 71.”** B–D-sharp–F-double-sharp needs an unsupported double accidental. The same issue occurs for B2 in bass and for ascending, descending, and round-trip directions.

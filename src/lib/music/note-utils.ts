@@ -174,6 +174,20 @@ export function createTheoryPracticeNote(
   midiNumber: number,
   letter: NoteLetter,
 ): PracticeNote {
+  const note = tryCreateTheoryPracticeNote(midiNumber, letter);
+  if (note === null) {
+    throw new Error(
+      `MIDI ${midiNumber} cannot be spelled as ${letter} without a double accidental.`,
+    );
+  }
+  return note;
+}
+
+/** Returns null when the requested letter would need an unsupported accidental. */
+export function tryCreateTheoryPracticeNote(
+  midiNumber: number,
+  letter: NoteLetter,
+): PracticeNote | null {
   const targetPitchClass = getPitchClass(midiNumber);
   const naturalPitchClass = NATURAL_PITCH_CLASS_BY_LETTER[letter];
 
@@ -189,9 +203,7 @@ export function createTheoryPracticeNote(
     accidentalSymbol = "♭";
     accidentalOffset = -1;
   } else if (pitchClassDifference !== 0) {
-    throw new Error(
-      `MIDI ${midiNumber} cannot be spelled as ${letter} without a double accidental.`,
-    );
+    return null;
   }
 
   const octave = (midiNumber - naturalPitchClass - accidentalOffset) / 12 - 1;

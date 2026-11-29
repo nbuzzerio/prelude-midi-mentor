@@ -1,3 +1,4 @@
+import * as noteRanges from "@/data/note-ranges";
 import { useSequenceTarget } from "../hooks/use-sequence-target";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { StrictMode, type ComponentProps } from "react";
@@ -95,6 +96,28 @@ describe("Sequence engine contract", () => {
     complete();
     expect(currentCallback).toHaveBeenCalledTimes(1);
     expect(oldCallback).not.toHaveBeenCalled();
+  });
+  it("explains an empty root pool, ignores MIDI, and recovers when settings change", () => {
+    // Narrow the range to B4–B5, leaving one possible tonic for an octave exercise.
+    vi.spyOn(noteRanges, "NOTE_RANGES", "get").mockReturnValue({
+      ...noteRanges.NOTE_RANGES, treble: { clef: "treble", minMidi: 71, maxMidi: 83 },
+    });
+    const completed = vi.fn();
+    render(<SequenceSession {...focusProps} initialConfig={{
+      ...DEFAULT_SEQUENCE_CONFIG, exerciseType: "arpeggios", enabledArpeggios: ["augmented"],
+    }} onPracticeUnitCompleted={completed} />);
+    expect(screen.getByRole("status").textContent).toMatch(/no playable roots.*change the clef/i);
+    expect(screen.getByText(/its fifth requires F double sharp/i)).toBeTruthy();
+    expect(observed.card).not.toHaveBeenCalled();
+    expect(observed.keyboard).not.toHaveBeenCalled();
+    midi(71);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(completed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Bass" }));
+    expect(screen.queryByText(/no playable roots/i)).toBeNull();
+    expect(target().name.primary).toBe("Augmented arpeggio");
+    complete();
+    expect(completed).toHaveBeenCalledOnce();
   });
   it("preserves the fixed standalone interval starter", () => {
     render(<SequenceSession {...focusProps} />);
