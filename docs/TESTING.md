@@ -1,5 +1,22 @@
 # Prelude: MIDI Mentor — Testing
 
+## Running tests and reading output
+
+| Command | Use |
+| --- | --- |
+| `pnpm test` | Run all tests with compact progress, failure details, totals and duration. |
+| `pnpm test <path>` | Run a single suite. Add `-t "test name"` to select a case. |
+| `pnpm test:watch <path>` | Rerun the selected tests as files change. |
+| `pnpm test:verbose <path>` | Show individual test names, timings and annotations. Omit the path for the full suite. |
+| `pnpm verify` | Run ESLint, TypeScript, tests and the production/PWA build in order. A failed stage stops verification. |
+| `git hook run pre-commit` | Exercise the installed Husky hook and its full verification command without creating a commit. |
+
+Local runs, CI and Husky use the same Vitest dot reporter. GitHub Actions also receives failure annotations. Warnings and errors from passing tests stay visible. No console or stderr filters are installed. The 5-, 20- and 60-minute acoustic export measurements are attached to their test cases. To inspect all three, run `pnpm test:verbose src/features/acoustic-analysis/acoustic-analysis-export.test.ts`.
+
+### Canvas and notation in jsdom
+
+VexFlow renders real SVG in the notation suites and uses a scratch 2D canvas to measure text. Vitest loads `src/test/setup-jsdom.ts` before the test modules. Each jsdom canvas gets a stable measurement context with a writable font and deterministic character widths and bounding boxes. Other context types use jsdom's own implementation. This supports assertions about score structure, glyphs and layout relationships without a native Canvas dependency. Use the existing real-browser checks for font metrics, visual spacing, print layout and pixel-level rendering. Browser runs use their native Canvas implementation.
+
 ## Pitch-first early-stop acceptance
 
 Select a passage starting at measure 7. Play one target, make a mistake, skip one target, then use **End Practice Early**. Check the focused results heading, completed measures, completed targets, skips, mistakes and unattempted targets. Use **Generate Report** and check the suggested PDF name ends in `_early_stop_msgr_07.pdf`. After the save acknowledgment, reload and open the report from **Early-ended practice**. Repeat before playing, with a paused microphone, and after completing the passage normally. Check keyboard activation and button placement in Mobile Play at 320 px.

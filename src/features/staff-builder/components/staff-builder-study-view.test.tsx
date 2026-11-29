@@ -16,7 +16,6 @@ let resize: ((width: number) => void) | null = null;
 let observed: Element | null = null;
 
 beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: (text: string) => ({ width: text.length * 8 }) } as CanvasRenderingContext2D);
   vi.stubGlobal("ResizeObserver", class {
     callback: ResizeObserverCallback;
     constructor(callback: ResizeObserverCallback) { this.callback = callback; resize = (width) => this.callback([{ target: observed!, contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver); }

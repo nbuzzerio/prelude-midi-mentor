@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accidental, Beam, Dot, Formatter, Stave, StaveConnector, StaveNote, StaveTie, Stem, Voice } from "vexflow";
 import type { StaffBuilderScore } from "../staff-builder-types";
 import { renderStaffBuilderMeasure } from "./render-staff-builder-measure";
@@ -51,19 +51,6 @@ function polyphonicScore(): StaffBuilderScore {
   ] }], ties: [{ id: "tie", fromEventId: "lower", fromPitchId: "lower-p", toEventId: "later", toPitchId: "later-p" }] };
 }
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({
-      width: text.length * 8,
-      actualBoundingBoxAscent: 8,
-      actualBoundingBoxDescent: 2,
-      actualBoundingBoxLeft: 0,
-      actualBoundingBoxRight: text.length * 8,
-      fontBoundingBoxAscent: 8,
-      fontBoundingBoxDescent: 2,
-    }),
-  } as CanvasRenderingContext2D);
-});
 afterEach(() => vi.restoreAllMocks());
 
 describe("renderStaffBuilderMeasure", () => {

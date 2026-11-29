@@ -188,7 +188,7 @@ describe("playing-first Improv workspace", () => {
   it("keeps first-take review available after later captures and resets a fresh live timeline", async () => {
     mount(); await setup(); await start(); send([0x90, 60, 90]); await stop();
     await waitFor(() => expect(document.querySelector('.improv-live [data-pitch="60"]')).toBeTruthy());
-    await start(); await waitFor(() => expect(document.querySelector('.improv-live [data-attack]')).toBeNull());
+    await start(); await waitFor(() => expect(document.querySelectorAll('.improv-live [data-attack]').length).toBe(0));
     send([0x90, 67, 90]); await stop(); fireEvent.click(screen.getByText(/Take history and library/));
     fireEvent.click(await screen.findByRole('button', { name: 'Review Take 1' }));
     await screen.findByText(/Review Take 1.*Original/);

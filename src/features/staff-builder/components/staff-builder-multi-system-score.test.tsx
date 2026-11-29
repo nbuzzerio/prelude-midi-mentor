@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { StaffBuilderMeasure, StaffBuilderScore } from "../staff-builder-types";
 import type { StaffBuilderScoreDocumentLayout } from "../notation/staff-builder-system-layout";
@@ -37,14 +37,6 @@ function documentLayout(groups: readonly (readonly number[])[], width = 800): St
   };
 }
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({
-      width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2,
-      actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2,
-    }),
-  } as CanvasRenderingContext2D);
-});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

@@ -53,7 +53,6 @@ export function usePiecePracticeAcousticInput(options: Options) {
   });
   const [calibrationAccepted, setCalibrationAccepted] = useState<{ referenceIndex: number; measurement: CalibrationMeasurement } | null>(null);
   const acceptedRef = useRef<typeof calibrationAccepted>(null);
-  const acknowledgmentEpoch = useRef(0);
   const acceptedBoundary = useRef<{ level: number | null; quiet: boolean }>({ level: null, quiet: false });
   const lastCalibrationDisplayAt = useRef(0);
   const [analysisEnabled, setAnalysisEnabled] = useState(readAnalysisPreference);
@@ -163,9 +162,9 @@ export function usePiecePracticeAcousticInput(options: Options) {
   useEffect(() => {
     if (!calibrationAccepted || status.state !== "listening") return;
     const accepted = calibrationAccepted;
-    const epoch = ++acknowledgmentEpoch.current;
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (!listening.current || acceptedRef.current !== accepted || acknowledgmentEpoch.current !== epoch) return;
+      if (cancelled || !listening.current || acceptedRef.current !== accepted) return;
       acceptedRef.current = null; setCalibrationAccepted(null);
       stability.current.reset();
       stability.current.waitForNewSound(acceptedBoundary.current.level, acceptedBoundary.current.quiet);
@@ -173,7 +172,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
       setCalibrationFeedback(stability.current.feedback(cutoff.current, listening.current));
       syncAnalysis(latest.current.sessionState);
     }, 1200);
-    return () => { acknowledgmentEpoch.current++; window.clearTimeout(timer); };
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [calibrationAccepted, status.state, syncAnalysis]);
 
   useEffect(() => {
@@ -334,7 +333,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
   }, [commit, resetInput, analysisGuard, collector]);
   const skipCalibrationAndStartPractice = useCallback(() => {
     if (phaseRef.current !== "preflight") return;
-    acknowledgmentEpoch.current++; acceptedRef.current = null; setCalibrationAccepted(null);
+    acceptedRef.current = null; setCalibrationAccepted(null);
     let next = calibrationRef.current;
     while (next.phase !== "summary") next = advanceCalibration(next, "skip");
     calibrationRef.current = next; setCalibration(next);

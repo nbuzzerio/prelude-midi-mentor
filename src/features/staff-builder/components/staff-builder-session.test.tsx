@@ -76,9 +76,6 @@ beforeEach(() => {
   midiBoundary.onNote = null;
   midiBoundary.onSustain = null;
   midiBoundary.registrations = 0;
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({ width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8 }),
-  } as CanvasRenderingContext2D);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.stubGlobal("ResizeObserver", class {
     callback: ResizeObserverCallback;
@@ -248,6 +245,7 @@ describe("Staff Builder session", () => {
     expect(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library)).toBe(before);
   });
   it("enters a clean Study View, preserves editor state, suppresses MIDI, and restores focus", async () => {
+    const pauseAudio = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     const storage = new MemoryStorage();
     seedLibrary(storage, [savedTwoMeasureScore("Study Shell")]);
     render(<StaffBuilderSession storage={storage} />);
@@ -267,6 +265,7 @@ describe("Staff Builder session", () => {
     launcher.focus();
     fireEvent.click(launcher);
     expect(await screen.findByRole("heading", { name: "Study Shell", level: 1 })).toBeTruthy();
+    expect(pauseAudio).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Next Position" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add Annotation" })).toBeNull();
     act(() => midiBoundary.onNote?.(67));

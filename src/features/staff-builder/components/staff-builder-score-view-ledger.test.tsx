@@ -29,11 +29,6 @@ function score(): StaffBuilderScore {
 
 let style: HTMLStyleElement;
 beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({ width: text.length * 8, actualBoundingBoxAscent: 8,
-      actualBoundingBoxDescent: 2, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8,
-      fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }),
-  } as CanvasRenderingContext2D);
   style = document.createElement("style");
   style.textContent = "*, ::before, ::after { box-sizing: border-box; }" + css;
   document.head.append(style);

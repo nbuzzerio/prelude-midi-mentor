@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accidental, Beam, Dot, GhostNote, StaveNote, Stem, Stroke } from "vexflow";
 import { getStaffBuilderVisualDuration, type StaffBuilderProjectedEvent, type StaffBuilderProjectedVoice } from "./staff-builder-notation";
 import {
@@ -31,11 +31,6 @@ const voice = (voiceIndex: number): StaffBuilderProjectedVoice => ({
   beam: { beatGroups: ["1/4"], eventIds: [`event-${voiceIndex}-0`, `event-${voiceIndex}-1`] },
 });
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({ width: text.length * 8 }),
-  } as CanvasRenderingContext2D);
-});
 afterEach(() => vi.restoreAllMocks());
 
 describe("Staff Builder shared VexFlow rendering", () => {

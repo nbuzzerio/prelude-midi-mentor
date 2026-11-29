@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { renderStaffBuilderMeasure, type StaffBuilderEventAnchor } from "@/features/staff-builder/notation/render-staff-builder-measure";
 import { durationToTicks } from "@/features/staff-builder/staff-builder-time";
 import type { StaffBuilderEvent, StaffBuilderScore, StaffBuilderStaff } from "@/features/staff-builder/staff-builder-types";
@@ -19,8 +19,6 @@ function fixture(staff: StaffBuilderStaff = "treble") {
   const anchors = { authoritativeEvents, timeline: { rhythmicStartX: 100, rhythmicEndX: 500, capacityTicks: 1920, y: 35, height: 105 } };
   return { anchors, events, staff };
 }
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("Melody engraved reading position", () => {
   it("meets each irregularly engraved onset, including rests, instead of the uniform tick grid or glyph bounds", () => {
@@ -87,10 +85,6 @@ describe("Melody engraved reading position", () => {
   it.each(MELODY_RHYTHM_TEMPLATES.map((rhythm, index) => [index + 1, rhythm] as const))(
     "meets real rendered onsets for rhythm template %i in both clefs and selected measures",
     (_index, rhythm) => {
-      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: (text: string) => ({
-        width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2,
-        actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2,
-      }) } as CanvasRenderingContext2D);
       for (const staff of ["treble", "bass"] as const) {
         const score: StaffBuilderScore = {
           schemaVersion: 4, id: "reading", title: "Reading", createdAt: "2026-01-01", updatedAt: "2026-01-01",

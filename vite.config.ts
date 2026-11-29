@@ -94,6 +94,8 @@ export default defineConfig(({ command }) => ({
 
   test: {
     environment: "jsdom",
+    setupFiles: ["./src/test/setup-jsdom.ts"],
+    reporters: process.env.GITHUB_ACTIONS === "true" ? ["dot", "github-actions"] : ["dot"],
     exclude: [...configDefaults.exclude, ".dev/microphone-spike/**/*.test.mjs"],
   },
 

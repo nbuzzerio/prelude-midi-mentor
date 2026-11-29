@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
+    "test:verbose": "vitest run --reporter=verbose",
     "test:watch": "vitest",
     "verify": "pnpm lint && pnpm check-types && pnpm test && pnpm build",
     "prepare": "husky"

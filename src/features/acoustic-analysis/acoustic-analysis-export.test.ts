@@ -145,12 +145,12 @@ describe("separate local preference", () => {
   });
 });
 describe("synthetic duration and serialized-size characterization (not device QA)", () => {
-  it.each([5, 20, 60])("bounds a %s-minute scalar run", (minutes) => {
+  it.for([5, 20, 60])("bounds a %s-minute scalar run", async (minutes, { annotate }) => {
     const c = collector(); const began = performance.now();
     for (let index = 0; index < minutes * 60 * 30; index++) c.observe(source(index * 1000 / 30), `o-${index}`);
     const snapshot = c.snapshot(), json = serializeAcousticAnalysis(snapshot, 0);
+    await annotate(`Analysis ${minutes}m: ${snapshot.trace.length} bins, ${new TextEncoder().encode(json).length} UTF-8 bytes, ${Math.round(performance.now() - began)}ms collection+snapshot+export; ${snapshot.coverage.reason ?? "complete"}`);
     expect(snapshot.coverage.estimatedBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
     expect(snapshot.trace.length).toBeLessThanOrEqual(minutes * 600);
-    console.info(`Analysis ${minutes}m: ${snapshot.trace.length} bins, ${new TextEncoder().encode(json).length} UTF-8 bytes, ${Math.round(performance.now() - began)}ms collection+snapshot+export; ${snapshot.coverage.reason ?? "complete"}`);
   });
 });

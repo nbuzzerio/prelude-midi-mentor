@@ -1,6 +1,6 @@
 import { Stave } from "vexflow";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffBuilderScore } from "../staff-builder-types";
 import { STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT, StaffBuilderPrintScore } from "./staff-builder-print-score";
 import { STAFF_BUILDER_PRINT_CANVAS_WIDTH_PX, STAFF_BUILDER_PRINT_CONTENT_WIDTH_PX, STAFF_BUILDER_PRINT_HORIZONTAL_SAFETY_INSET_PX } from "../staff-builder-print-layout";
@@ -13,9 +13,6 @@ function score(measureCount: number): StaffBuilderScore {
   };
 }
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: (text: string) => ({ width: text.length * 8 }) } as CanvasRenderingContext2D);
-});
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("StaffBuilderPrintScore", () => {

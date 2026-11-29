@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accidental, Stave, StaveConnector, StaveTie } from "vexflow";
 import type { StaffBuilderMeasure, StaffBuilderNoteEvent, StaffBuilderScore } from "../staff-builder-types";
 import type { StaffBuilderSystemLayout } from "./staff-builder-system-layout";
@@ -28,14 +28,6 @@ function layout(current: StaffBuilderScore, indexes = current.measures.map((_ite
   };
 }
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    measureText: (text: string) => ({
-      width: text.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2,
-      actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 8, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2,
-    }),
-  } as CanvasRenderingContext2D);
-});
 afterEach(() => vi.restoreAllMocks());
 
 describe("renderStaffBuilderSystem", () => {
