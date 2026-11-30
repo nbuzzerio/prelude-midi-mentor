@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_FLASHCARD_CONFIG } from "@/features/flashcards/flashcard-config";
 import {
+  EMPTY_PRACTICE_SESSION_LIBRARY,
   addPracticeExercise,
   addPracticeSessionPreset,
   createPracticeSessionPreset,
@@ -93,10 +94,10 @@ describe("Practice Session guarded storage", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
-  it("round trips JSON and preserves order", () => {
+  it("round trips JSON and preserves order", async () => {
     const storage = new MemoryStorage();
     const input = library([preset("p1"), preset("p2", [exercise("other")])], "p2");
-    expect(savePracticeSessionLibrary(storage, input)).toEqual({ ok: true });
+    expect(await savePracticeSessionLibrary(storage, input, EMPTY_PRACTICE_SESSION_LIBRARY)).toEqual({ ok: true, value: input });
     expect(loadPracticeSessionLibrary(storage)).toEqual({ ok: true, value: input });
   });
 
@@ -117,14 +118,15 @@ describe("Practice Session guarded storage", () => {
     }
   });
 
-  it("reports unavailable reads, failed writes, and refuses invalid libraries", () => {
+  it("reports unavailable reads, failed writes, and refuses invalid libraries", async () => {
     const throwing: PracticeSessionStorage = { getItem: () => { throw new Error(); }, setItem: () => { throw new Error(); } };
     expect(loadPracticeSessionLibrary(throwing)).toMatchObject({ ok: false, reason: "unavailable" });
-    expect(savePracticeSessionLibrary(throwing, library())).toMatchObject({ ok: false, reason: "write-failed" });
-    expect(savePracticeSessionLibrary(new MemoryStorage(), { ...library(), presets: [preset(), preset()] })).toMatchObject({ ok: false, reason: "invalid" });
+    expect(await savePracticeSessionLibrary(throwing, library(), EMPTY_PRACTICE_SESSION_LIBRARY)).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(await savePracticeSessionLibrary({ ...throwing, getItem: () => null }, library(), EMPTY_PRACTICE_SESSION_LIBRARY)).toMatchObject({ ok: false, reason: "write-failed" });
+    expect(await savePracticeSessionLibrary(new MemoryStorage(), { ...library(), presets: [preset(), preset()] }, EMPTY_PRACTICE_SESSION_LIBRARY)).toMatchObject({ ok: false, reason: "invalid" });
   });
 
-  it("migrates v1 in memory without writing and serializes v2 only on explicit save", () => {
+  it("migrates v1 in memory without writing and serializes v2 only on explicit save", async () => {
     const storage = new MemoryStorage();
     const legacy = { schemaVersion: 1, presets: [preset()], lastUsedPresetId: "p1" };
     const raw = JSON.stringify(legacy); storage.values.set(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, raw);
@@ -132,7 +134,7 @@ describe("Practice Session guarded storage", () => {
     expect(loaded).toEqual({ ok: true, value: { schemaVersion: 2, presets: legacy.presets, curricula: [], lastUsedPresetId: "p1" } });
     expect(storage.values.get(PRACTICE_SESSION_LIBRARY_STORAGE_KEY)).toBe(raw);
     if (!loaded.ok) throw new Error("legacy fixture must load");
-    expect(savePracticeSessionLibrary(storage, loaded.value)).toEqual({ ok: true });
+    expect(await savePracticeSessionLibrary(storage, loaded.value, loaded.value)).toEqual({ ok: true, value: loaded.value });
     expect(JSON.parse(storage.values.get(PRACTICE_SESSION_LIBRARY_STORAGE_KEY)!)).toMatchObject({ schemaVersion: 2, curricula: [] });
   });
 
@@ -140,4 +142,56 @@ describe("Practice Session guarded storage", () => {
     const source: PracticeSessionLibrary = { ...library(), curricula: [{ id: "c1", title: "Week", instructions: "Keep going.", days: [{ day: "monday", kind: "practice", presetId: "p1", notes: "Notes", estimatedDurationMinutes: 20 }] }] };
     expect(deletePracticeSessionPreset(source, "p1")).toEqual({ ok: true, value: { schemaVersion: 2, presets: [], curricula: [{ id: "c1", title: "Week", instructions: "Keep going.", days: [] }], lastUsedPresetId: null } });
   });
+});
+
+describe("legacy library competing saves", () => {
+  it("saves independent additions and edits while acknowledging exact retries without a second write", async () => {
+    const store = new MemoryStorage(), empty = library([]);
+    const first = library([preset("left", [])]), second = library([preset("right", [])]);
+    await savePracticeSessionLibrary(store, first, empty);
+    await savePracticeSessionLibrary(store, second, empty);
+    const saved = loadPracticeSessionLibrary(store);
+    if (!saved.ok) throw Error(saved.message);
+    expect(saved.value.presets.map(p => p.id)).toEqual(["left", "right"]);
+    const a = value(renamePracticeSessionPreset(saved.value, "left", "Left edit"));
+    const b = value(renamePracticeSessionPreset(saved.value, "right", "Right edit"));
+    await savePracticeSessionLibrary(store, a, saved.value);
+    await savePracticeSessionLibrary(store, b, saved.value);
+    const put = vi.spyOn(store, "setItem");
+    const retry = await savePracticeSessionLibrary(store, b, saved.value);
+    expect(retry).toMatchObject({ ok: true, value: { presets: [{ name: "Left edit" }, { name: "Right edit" }] } });
+    expect(put).not.toHaveBeenCalled();
+  });
+  it("rejects stale preset rename and deletion, including a delayed Start Fresh after repair", async () => {
+    const store = new MemoryStorage(), original = library();
+    await savePracticeSessionLibrary(store, original, library([]));
+    const winner = value(renamePracticeSessionPreset(original, "p1", "Changed externally"));
+    await savePracticeSessionLibrary(store, winner, original);
+    for (const desired of [value(renamePracticeSessionPreset(original, "p1", "Stale")), value(deletePracticeSessionPreset(original, "p1"))]) {
+      expect(await savePracticeSessionLibrary(store, desired, original)).toMatchObject({ ok: false, reason: "conflict" });
+    }
+    expect(await savePracticeSessionLibrary(store, library([]), library([]), "old broken bytes")).toMatchObject({ ok: false, reason: "conflict" });
+    // An authorized replacement is bound to the unreadable document, even after a matching repair.
+    expect(await savePracticeSessionLibrary(store, winner, library([]), "old broken bytes")).toMatchObject({ ok: false, reason: "conflict" });
+    expect(loadPracticeSessionLibrary(store)).toEqual({ ok: true, value: winner });
+  });
+  it("rejects a competing last-used selection and accepts an exact retry", async () => {
+    const store = new MemoryStorage(), base = library([preset("one", []), preset("two", [])]);
+    await savePracticeSessionLibrary(store, base, library([]));
+    const first = { ...base, lastUsedPresetId: "one" };
+    expect((await savePracticeSessionLibrary(store, first, base)).ok).toBe(true);
+    expect(await savePracticeSessionLibrary(store, { ...base, lastUsedPresetId: "two" }, base)).toMatchObject({ ok: false, reason: "conflict" });
+    const put = vi.spyOn(store, "setItem");
+    expect(await savePracticeSessionLibrary(store, first, base)).toMatchObject({ ok: true, value: first });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("preserves a newer last-used selection when another tab deletes its previous selection", async () => {
+    const store = new MemoryStorage(), base = library([preset("left", []), preset("right", [])], "left");
+    await savePracticeSessionLibrary(store, base, library([]));
+    await savePracticeSessionLibrary(store, { ...base, lastUsedPresetId: "right" }, base);
+    const result = await savePracticeSessionLibrary(store, value(deletePracticeSessionPreset(base, "left")), base);
+    expect(result).toMatchObject({ ok: true, value: { lastUsedPresetId: "right", presets: [{ id: "right" }] } });
+  });
+
 });

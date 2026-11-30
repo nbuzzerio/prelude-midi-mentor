@@ -54,12 +54,12 @@ describe("useStaffBuilderLibrary", () => {
     expect(result.current.library.pieces).toEqual([]);
   });
 
-  it("imports a schema-valid incomplete piece without opening it or creating a draft", () => {
+  it("imports a schema-valid incomplete piece without opening it or creating a draft", async () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));
     const imported = createStaffBuilderScore({ title: "Incomplete", tempoBpm: 100, initialKeySignatureId: "c-major", initialTimeSignature: "4/4", factories: { createId: () => "imported-id", now: () => "2026-08-11T12:00:00.000Z" } });
-    let outcome: ReturnType<typeof result.current.importPiece> | undefined;
-    act(() => { outcome = result.current.importPiece(imported); });
+    let outcome: Awaited<ReturnType<typeof result.current.importPiece>> | undefined;
+    await act(async () => { outcome = await result.current.importPiece(imported); });
     expect(outcome).toEqual({ score: imported, persisted: true });
     expect(result.current.library.pieces).toEqual([imported]);
     expect(result.current.activeScore).toBeNull();
@@ -83,7 +83,7 @@ describe("useStaffBuilderLibrary", () => {
     if (durable) expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces).toEqual(result.current.library.pieces);
     else expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)).toBeNull();
   });
-  it("preserves in-memory pieces when another writer changed the saved library before import", () => {
+  it("preserves in-memory pieces when another writer changed the saved library before import", async () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));
     storage.failWrites = true;
@@ -93,12 +93,12 @@ describe("useStaffBuilderLibrary", () => {
     const elsewhere = { ...draft, id: "elsewhere", title: "Other window" };
     const changed = JSON.stringify({ schemaVersion: 4, pieces: [elsewhere], practiceMetadataByPieceId: {} });
     storage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, changed);
-    expect(() => result.current.importPiece(draft)).toThrow(/saved library changed/);
+    await act(async () => { await expect(result.current.importPiece(draft)).rejects.toThrow(/saved library changed/); });
     expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)).toBe(changed);
     expect(result.current.library.pieces).toEqual([draft]);
   });
 
-  it("records practice recency only when explicitly commanded and persists one timestamp", () => {
+  it("records practice recency only when explicitly commanded and persists one timestamp", async () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));
     act(() => result.current.createPiece({ title: "Practice", keyId: "c-major", timeSignature: "4/4", tempoBpm: 100 }));
@@ -106,7 +106,7 @@ describe("useStaffBuilderLibrary", () => {
     act(() => result.current.openPiece(id));
     act(() => result.current.renamePiece(id, "Edited"));
     expect(result.current.library.practiceMetadataByPieceId).toEqual({});
-    act(() => { expect(result.current.recordPiecePractice(id, "2026-09-21T12:00:00.000Z")).toBe(true); });
+    await act(async () => { expect(await result.current.recordPiecePractice(id, "2026-09-21T12:00:00.000Z")).toBe(true); });
     expect(result.current.library.practiceMetadataByPieceId[id]).toEqual({ lastPracticedAt: "2026-09-21T12:00:00.000Z" });
     expect(JSON.parse(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library) ?? "null").practiceMetadataByPieceId[id])
       .toEqual({ lastPracticedAt: "2026-09-21T12:00:00.000Z" });
@@ -147,14 +147,14 @@ describe("useStaffBuilderLibrary", () => {
     expect(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.lastPieceId)).toBe(result.current.activeScore?.id);
   });
 
-  it("copies a colliding imported project without overwriting it and preserves duplicate titles", () => {
+  it("copies a colliding imported project without overwriting it and preserves duplicate titles", async () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));
     act(() => result.current.createPiece({ title: "Same Title", keyId: "c-major", timeSignature: "4/4", tempoBpm: 100 }));
     const existing = result.current.library.pieces[0]!;
     act(() => result.current.closePiece());
-    let outcome: ReturnType<typeof result.current.importPiece> | undefined;
-    act(() => { outcome = result.current.importPiece(existing, { createId: () => "copy-id", now: () => "2026-08-11T15:00:00.000Z" }); });
+    let outcome: Awaited<ReturnType<typeof result.current.importPiece>> | undefined;
+    await act(async () => { outcome = await result.current.importPiece(existing, { createId: () => "copy-id", now: () => "2026-08-11T15:00:00.000Z" }); });
     expect(result.current.library.pieces).toHaveLength(2);
     expect(result.current.library.pieces[0]).toBe(existing);
     expect(outcome?.score).toEqual({ ...existing, id: "copy-id", updatedAt: "2026-08-11T15:00:00.000Z" });
@@ -337,20 +337,20 @@ describe("useStaffBuilderLibrary", () => {
     expect(result.current.issues.some(({ area }) => area === "draft")).toBe(true);
   });
 
-  it("rejects invalid final saves and synchronizes a valid library snapshot and draft", () => {
+  it("rejects invalid final saves and synchronizes a valid library snapshot and draft", async () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));
     act(() => result.current.createPiece({ title: "Reference", keyId: "c-major", timeSignature: "4/4", tempoBpm: 100 }));
     const original = result.current.activeScore!;
     const editorState = { editorPass: "rhythm" as const, captureState: result.current.activeCaptureState, rhythmState: { measureIndex: 0, selectedEventId: null } };
-    let invalidResult: ReturnType<typeof result.current.validateAndSave> | undefined;
-    act(() => { invalidResult = result.current.validateAndSave(original, editorState); });
+    let invalidResult: Awaited<ReturnType<typeof result.current.validateAndSave>> | undefined;
+    await act(async () => { invalidResult = await result.current.validateAndSave(original, editorState); });
     expect(invalidResult).toMatchObject({ ok: false, reason: "invalid" });
     expect(result.current.lastValidatedSavedSnapshot).toBeNull();
     const fullRest = (id: string, staff: "treble" | "bass") => ({ id, kind: "rest" as const, staff, startTick: 0, rhythm: { status: "final" as const, duration: "whole" as const } });
     const valid = { ...original, updatedAt: "2026-08-06T14:00:00.000Z", measures: [{ ...original.measures[0]!, events: [fullRest("t", "treble"), fullRest("b", "bass")] }] };
-    let saved: ReturnType<typeof result.current.validateAndSave> | undefined;
-    act(() => { saved = result.current.validateAndSave(valid, editorState); });
+    let saved: Awaited<ReturnType<typeof result.current.validateAndSave>> | undefined;
+    await act(async () => { saved = await result.current.validateAndSave(valid, editorState); });
     expect(saved).toMatchObject({ ok: true });
     expect(result.current.lastValidatedSavedSnapshot).toEqual({ pieceId: original.id, score: valid });
     expect(result.current.library.pieces.find(({ id }) => id === original.id)?.measures[0]?.events).toHaveLength(2);
@@ -364,7 +364,7 @@ describe("useStaffBuilderLibrary", () => {
     expect(result.current.lastValidatedSavedSnapshot).toEqual({ pieceId: original.id, score: valid });
   });
 
-  it("does not replace the last good opening baseline when a later save write fails", () => {
+  it("does not replace the last good opening baseline when a later save write fails", async () => {
     const storage = new MemoryStorage();
     const base = createStaffBuilderScore({ title: "Persisted", tempoBpm: 100, initialKeySignatureId: "c-major", initialTimeSignature: "4/4" });
     const persisted = structurallyValid(base);
@@ -374,8 +374,8 @@ describe("useStaffBuilderLibrary", () => {
     expect(result.current.lastValidatedSavedSnapshot).toEqual({ pieceId: persisted.id, score: persisted });
     const edited = { ...persisted, title: "Failed edit" };
     storage.failWrites = true;
-    let saved: ReturnType<typeof result.current.validateAndSave> | undefined;
-    act(() => { saved = result.current.validateAndSave(edited, { editorPass: "capture", captureState: result.current.activeCaptureState, rhythmState: result.current.activeRhythmState }); });
+    let saved: Awaited<ReturnType<typeof result.current.validateAndSave>> | undefined;
+    await act(async () => { saved = await result.current.validateAndSave(edited, { editorPass: "capture", captureState: result.current.activeCaptureState, rhythmState: result.current.activeRhythmState }); });
     expect(saved).toMatchObject({ ok: false, reason: "storage" });
     expect(result.current.lastValidatedSavedSnapshot).toEqual({ pieceId: persisted.id, score: persisted });
   });

@@ -1361,6 +1361,32 @@ For Human QA, use two updated tabs in the same browser profile with a disposable
 3. Start another run, record a checkpoint, then close the tab. With Prelude cached, go offline, reopen and explicitly resume. Check the original passage, assessment focus and input configuration, then end early and reopen the saved report.
 4. For the audio correction, resume a disposable active run in tab B and record a segment there. Save a new checkpoint in A. Choose Exit in B and accept both prompts. Check that B stays open, shows the conflict and lets you finish, play and download the segment. Cancel the next audio-discard prompt and verify the download is still available. For Return to Targeted Practice, start the focused run in B and resume that run in A before making the competing save.
 
+### Library concurrency and draft recovery (A4)
+
+Run `pnpm test src/features/staff-builder src/features/practice-session src/features/app-update src/lib/storage src/App.test.tsx` and `pnpm verify`. The production runner starts a disposable Chromium profile and a localhost server for each invocation.
+
+```text
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library --preset-stress
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library --historical=1
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library --historical=2
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library --historical=3
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library --historical=4
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --migration-errors
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist
+```
+
+Run the profiles sequentially. Every library run queues two first-launch migrations behind a real IndexedDB transaction, preserves the exact source bytes and checks all 40 pairs of concurrent preset additions. Each tab creates a unique ID and name, enters an unsaved state and clears the preceding acknowledgment before saving. An independent reader compares the full ID-to-preset map, prior ordering, curricula and selection after every pair. The 80 generated UUIDs use the prefix `a4000000-0000-4000-8000-` and twelve-digit suffixes 1 through 80. Their names identify the round and tab. The runner prints a digest of the stored ID order, including the original migrated preset. It also compares independent score edits with their drafts, aborts a partly written transaction, checks quota feedback, cancels a queued import, fences a stale edit and deletion, and compares every document after a full offline Chromium restart.
+
+The default source fixture was captured by creating a piece, inserting a measure and saving a Note Recognition preset in the committed 2.9.33 production build. Historical cases exercise supported wire shapes, ties, annotations, curricula, practice metadata and a competing draft. The migration error suite preserves malformed and future data and denies IndexedDB access. The final command runs the independent A3 regression. To reproduce earlier failures, use the 2.9.33 build with `--library --baseline`, or the reviewed Web Lock candidate with `--library --legacy-storage --preset-stress`.
+
+For Human QA, finish older saves and close older tabs. Open two updated tabs in the same browser profile. Check a familiar pre-update piece, its annotations, a preset and a recoverable draft before working with disposable new pieces.
+
+1. Create a different score and legacy preset in each tab. Reopen the libraries and verify all four additions.
+2. Open one score in both editors. Insert a measure in one and a different measure in the other. On conflict, download the local piece. Reopen the saved library and verify the winning edit. Restart offline, open the losing version under Recoverable drafts or Restore Draft, and compare the measures.
+3. Leave a card open in one tab and edit that piece elsewhere. Try deleting from the old card. Check the warning, reopen the saved library, and review the current title and score before confirming any new deletion.
+4. Before first launch in a disposable profile, place unreadable text in the old preset key. Choose Start Fresh, create and rename a preset, save, and reload. Repeat with the stored document changed in another tab before Save. Add a second local preset and check that the backup contains both.
+5. After a musical conflict, close the editor, open another piece, and reopen the saved library. Recover the losing draft and check that its measures survived. Use Discard draft only when ready to remove that copy.
+
 ### MIDI Diagnostic musical projection and report
 
 Focused validation: `pnpm test src/components/midi/midi-diagnostic-capture.test.ts src/components/midi/midi-diagnostic-message.test.ts src/components/midi/midi-diagnostic-musical.test.ts src/components/midi/midi-diagnostic-report.test.ts src/components/midi/midi-diagnostic.test.tsx`.

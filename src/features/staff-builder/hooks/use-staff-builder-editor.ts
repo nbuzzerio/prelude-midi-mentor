@@ -56,7 +56,7 @@ export function useStaffBuilderEditor({ score: initialScore, initialCaptureState
   initialEditorPass?: StaffBuilderEditorPass;
   initialRhythmState?: StaffBuilderRhythmState;
   onDraftChange: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => unknown;
-  onValidatedSave?: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => Readonly<{ ok: boolean }>;
+  onValidatedSave?: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => Readonly<{ ok: boolean; draftSynchronized?: boolean }> | Promise<Readonly<{ ok: boolean; draftSynchronized?: boolean }>>;
   confirmDiscardPending?: () => boolean;
 }>) {
   const [score, setScore] = useState(initialScore);
@@ -432,10 +432,19 @@ export function useStaffBuilderEditor({ score: initialScore, initialCaptureState
     setPending(EMPTY_PENDING);
     if (issues.length === 0) {
       const result = onValidatedSave?.(score, { editorPass, captureState, rhythmState });
-      setValidationStatus(result?.ok ? "Saved and ready for playback." : "The validated reference could not be saved. Your draft remains available.");
+      const savedMessage = (saved?: Readonly<{ ok: boolean; draftSynchronized?: boolean }>) => !saved?.ok
+        ? "The validated reference could not be saved. Your changes remain in this tab."
+        : saved.draftSynchronized === false ? "Score saved. The editor position could not be saved." : "Saved and ready for playback.";
+      if (result instanceof Promise) {
+        setValidationStatus("Saving validated reference…");
+        void result.then(saved => {
+          if (commandAccess.current.mounted && commandAccess.current.score === score)
+            setValidationStatus(savedMessage(saved));
+        });
+      } else setValidationStatus(savedMessage(result));
       setValidationActive(false);
       selectIssue(null);
-      return result?.ok ?? false;
+      return result instanceof Promise ? false : result?.ok ?? false;
     }
     setValidationActive(true);
     setValidationStatus(null);

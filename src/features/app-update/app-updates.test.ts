@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(28);
+    expect(APP_UPDATES).toHaveLength(29);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -204,13 +204,22 @@ describe("curated product updates", () => {
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 26), release)).toEqual([]);
   });
   it("offers entry 28 after 2.9.32 and keeps its acknowledgment on rollback", () => {
-    const release = APP_UPDATES[27]!;
+    const catalog = APP_UPDATES.slice(0, 28), release = catalog[27]!;
     expect(release).toMatchObject({ id: "2026-11-30-piece-practice-competing-writers", sequence: 28, date: "2026-11-30",
-      version, title: `What's New in Prelude v${version}` });
+      version: "2.9.33", title: "What's New in Prelude v2.9.33" });
     expect(release.changes).toEqual(["Piece Practice now protects saved results when the same run is open in two tabs. If another tab saves first, you can still copy or print your practice report."]);
-    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[26]!)).toEqual([release]);
-    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(catalog, APP_UPDATES[26]!)).toEqual([release]);
+    expect(unseenAppUpdates(catalog, release)).toEqual([]);
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 27), release)).toEqual([]);
+  });
+  it("offers entry 29 after 2.9.33 and respects its acknowledgment on rollback", () => {
+    const release = APP_UPDATES[28]!;
+    expect(release).toMatchObject({ id: "2026-11-30-library-draft-protection", sequence: 29, date: "2026-11-30",
+      version, title: `What's New in Prelude v${version}` });
+    expect(release.changes).toEqual(["You can save different pieces and practice presets from two tabs. If both tabs edit the same score, Prelude keeps the saved version and lets you recover or download your draft."]);
+    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[27]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 28), release)).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

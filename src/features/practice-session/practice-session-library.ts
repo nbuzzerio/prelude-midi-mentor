@@ -1,3 +1,5 @@
+import { LibraryConflict, mergeLibraryRecords } from "@/lib/storage/library-mutations";
+import { LIBRARY_KEYS, runLibraryTransaction } from "@/lib/storage/library-database";
 import {
   parsePracticeExerciseEntry,
   parsePracticeSessionLibrary,
@@ -9,7 +11,7 @@ import type {
   PracticeSessionPreset,
 } from "./practice-session-types";
 
-export const PRACTICE_SESSION_LIBRARY_STORAGE_KEY = "prelude-practice-session-library-v1";
+export const PRACTICE_SESSION_LIBRARY_STORAGE_KEY = LIBRARY_KEYS.presets;
 
 export const EMPTY_PRACTICE_SESSION_LIBRARY: PracticeSessionLibrary = Object.freeze({
   schemaVersion: 2,
@@ -24,10 +26,10 @@ export type PracticeSessionOperationResult<T> =
   | Readonly<{ ok: false; reason: "not-found" | "invalid-index" | "invalid-value" | "id-collision" }>;
 export type PracticeSessionLibraryLoadResult =
   | Readonly<{ ok: true; value: PracticeSessionLibrary }>
-  | Readonly<{ ok: false; reason: "unavailable" | "corrupt" | "unsupported"; message: string }>;
+  | Readonly<{ ok: false; reason: "unavailable" | "corrupt" | "unsupported"; message: string; raw?: string }>;
 export type PracticeSessionLibrarySaveResult =
-  | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; reason: "invalid" | "unavailable" | "write-failed"; message: string }>;
+  | Readonly<{ ok: true; value: PracticeSessionLibrary }>
+  | Readonly<{ ok: false; reason: "conflict" | "invalid" | "unavailable" | "write-failed"; message: string }>;
 
 const defaultIdFactory: PracticeSessionIdFactory = () => crypto.randomUUID();
 
@@ -207,14 +209,44 @@ export function loadPracticeSessionLibrary(storage: PracticeSessionStorage): Pra
   if (raw === null) return { ok: true, value: { schemaVersion: 2, presets: [], curricula: [], lastUsedPresetId: null } };
   let value: unknown;
   try { value = JSON.parse(raw); }
-  catch { return { ok: false, reason: "corrupt", message: "Stored Practice Session data could not be read." }; }
+  catch { return { ok: false, reason: "corrupt", raw, message: "Stored Practice Session data could not be read." }; }
   const parsed = parsePracticeSessionLibrary(value);
-  return parsed.ok ? parsed : { ok: false, reason: parsed.reason, message: parsed.issue.message };
+  return parsed.ok ? parsed : { ok: false, reason: parsed.reason, raw, message: parsed.issue.message };
 }
 
-export function savePracticeSessionLibrary(storage: PracticeSessionStorage, library: PracticeSessionLibrary): PracticeSessionLibrarySaveResult {
-  const serialized = serializePracticeSessionLibrary(library);
-  if (!serialized.ok) return { ok: false, reason: "invalid", message: "The Practice Session library contains invalid data." };
-  try { storage.setItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, serialized.value); return { ok: true }; }
-  catch { return { ok: false, reason: "write-failed", message: "Practice Session changes could not be saved in this browser." }; }
+export function savePracticeSessionLibrary(storage: PracticeSessionStorage, desired: PracticeSessionLibrary,
+  base: PracticeSessionLibrary, replaceRaw?: string): Promise<PracticeSessionLibrarySaveResult> {
+  return runLibraryTransaction(storage, ({ bytes, writable, failure, error }): PracticeSessionLibrarySaveResult => {
+    if (!writable) return { ok: false, reason: failure ?? "unavailable", message: error || "Practice Session storage is unavailable." };
+    if (!serializePracticeSessionLibrary(desired).ok) return { ok: false, reason: "invalid", message: "The Practice Session library contains invalid data." };
+    try {
+      const stored = loadPracticeSessionLibrary(bytes);
+      if (!stored.ok && stored.reason === "unavailable") return { ok: false, reason: "unavailable", message: stored.message };
+      let next: PracticeSessionLibrary;
+      if (replaceRaw !== undefined) {
+        if (stored.ok || stored.raw !== replaceRaw) throw new LibraryConflict();
+        next = desired;
+      } else {
+        if (!stored.ok) return { ok: false, reason: "unavailable", message: stored.message };
+        const presets = mergeLibraryRecords(base.presets, desired.presets, stored.value.presets);
+        const curricula = mergeLibraryRecords(base.curricula, desired.curricula, stored.value.curricula);
+        const clearedByDeletion = desired.lastUsedPresetId === null && base.lastUsedPresetId !== null
+          && !desired.presets.some(p => p.id === base.lastUsedPresetId);
+        if (!clearedByDeletion && desired.lastUsedPresetId !== base.lastUsedPresetId && stored.value.lastUsedPresetId !== base.lastUsedPresetId
+          && stored.value.lastUsedPresetId !== desired.lastUsedPresetId) throw new LibraryConflict();
+        const lastUsed = clearedByDeletion || desired.lastUsedPresetId === base.lastUsedPresetId ? stored.value.lastUsedPresetId : desired.lastUsedPresetId;
+        if (desired.lastUsedPresetId && desired.lastUsedPresetId !== base.lastUsedPresetId && !presets.some(p => p.id === desired.lastUsedPresetId)) throw new LibraryConflict();
+        next = { schemaVersion: 2, presets, curricula, lastUsedPresetId: presets.some(p => p.id === lastUsed) ? lastUsed : null };
+      }
+      const serialized = serializePracticeSessionLibrary(next);
+      if (!serialized.ok) throw new LibraryConflict();
+      // Historical formats upgrade on explicit Save, as before. Exact retries need no write.
+      if (bytes.getItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY) !== serialized.value)
+        bytes.setItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, serialized.value);
+      return { ok: true, value: next };
+    } catch (error) {
+      return error instanceof LibraryConflict ? { ok: false, reason: "conflict", message: error.message }
+        : { ok: false, reason: "write-failed", message: "Practice Session changes could not be saved in this browser." };
+    }
+  });
 }

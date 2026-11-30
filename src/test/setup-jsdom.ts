@@ -1,3 +1,21 @@
+import { vi } from "vitest";
+
+// Component fixtures supply their own storage. Native commit/abort and migration run in Chromium.
+vi.mock("@/lib/storage/use-library-session", () => ({
+  useLibrarySession: (session: Storage) => ({ session, warning: "" }),
+}));
+vi.mock("@/lib/storage/library-database", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/storage/library-database")>(),
+  runLibraryTransaction: <T,>(bytes: Storage, work: (unit: import("@/lib/storage/library-database").LibraryCommand) => T) => {
+    try {
+      const effects: (() => void)[] = [];
+      const result = work({ bytes, writable: true, committed: effect => effects.push(effect) });
+      for (const effect of effects) effect();
+      return Promise.resolve(result);
+    } catch (error) { return Promise.reject(error); }
+  },
+}));
+
 // VexFlow draws SVG in Prelude, but asks a 2D canvas for text measurements.
 // These fixed metrics support structural layout assertions in jsdom.
 function createMeasurementContext() {

@@ -1,4 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import type { LibraryCommand } from "@/lib/storage/library-database";
+import { useMemo, useRef, useState } from "react";
+import { LibraryConflict, sameLibraryValue, useLibraryWrites } from "@/lib/storage/library-mutations";
+import { listDraftCopies, readPrimaryDraft, StaffBuilderDraftWriter, type DraftCopy } from "../persistence/staff-builder-draft-copies";
 import { createStaffBuilderScore, renameStaffBuilderScore, type StaffBuilderFactories } from "../staff-builder-score";
 import { duplicateStaffBuilderScore, type StaffBuilderDuplicationMode } from "../staff-builder-duplication";
 import type { StaffBuilderScore } from "../staff-builder-types";
@@ -12,12 +15,14 @@ import type { StaffBuilderPersistedEditorState } from "./use-staff-builder-edito
 import type { StaffBuilderValidatedSavedSnapshot } from "../staff-builder-practice-readiness";
 import { normalizeImportedStaffBuilderPiece, type StaffBuilderImportFactories } from "../persistence/staff-builder-piece-file";
 import {
+  STAFF_BUILDER_STORAGE_KEYS,
   readStaffBuilderDraft,
   readStaffBuilderIntroductionDismissed,
   readStaffBuilderLibrary,
   readStaffBuilderString,
   removeStaffBuilderValue,
   writeStaffBuilderValue,
+  writeStaffBuilderLibraryMutation,
   type StaffBuilderStorage,
 } from "../persistence/staff-builder-storage";
 
@@ -90,248 +95,366 @@ function loadInitialState(storage: StaffBuilderStorage): InitialState {
 
 export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
   const initial = useMemo(() => loadInitialState(storage), [storage]);
-  const [library, setLibraryState] = useState(initial.library);
-  // An import can finish between a local mutation and its React render.
+  const initialDrafts = useMemo(() => {
+    try { return { primary: readPrimaryDraft(storage), copies: listDraftCopies(storage), error: "" }; }
+    catch { return { primary: null, copies: [], error: "Saved Staff Builder drafts could not be read. Their stored data was kept." }; }
+  }, [storage]);
+  const writes = useLibraryWrites(storage);
+  const [libraryView, setLibraryState] = useState({ library: initial.library, storedLibrary: initial.library, localPieceIds: [] as string[] });
+  const { library, storedLibrary, localPieceIds } = libraryView;
   const currentLibrary = useRef(initial.library);
   const lastStoredLibrary = useRef(initial.library);
-  const setLibrary = useCallback((next: StaffBuilderLibrary) => {
-    currentLibrary.current = next;
-    setLibraryState(next);
-  }, []);
+  const [recencyWarning, setRecencyWarning] = useState<string | null>(null);
   const [libraryWriteFailed, setLibraryWriteFailed] = useState(false);
+  const [editorVisit, setEditorVisit] = useState(0);
   const [activeScore, setActiveScore] = useState(initial.activeScore);
   const [activeCaptureState, setActiveCaptureState] = useState(initial.activeCaptureState);
   const [activeEditorPass, setActiveEditorPass] = useState(initial.activeEditorPass);
   const [activeRhythmState, setActiveRhythmState] = useState(initial.activeRhythmState);
-  const [activeSavedPieceId, setActiveSavedPieceId] = useState<string | null>(initial.activeSavedPieceId);
-  const [lastValidatedSavedSnapshot, setLastValidatedSavedSnapshot] = useState<StaffBuilderValidatedSavedSnapshot | null>(initial.lastValidatedSavedSnapshot);
+  const [activeSavedPieceId, setActiveSavedPieceId] = useState(initial.activeSavedPieceId);
+  const [lastValidatedSavedSnapshot, setLastValidatedSavedSnapshot] = useState(initial.lastValidatedSavedSnapshot);
   const [recoveryDraft, setRecoveryDraft] = useState(initial.recoveryDraft);
   const [introductionOpen, setIntroductionOpen] = useState(initial.introductionOpen);
   const [issues, setIssues] = useState<readonly StaffBuilderStorageIssue[]>(initial.issues);
-  const [blockedAreas, setBlockedAreas] = useState(initial.blockedAreas);
+  const [extraDrafts, setExtraDrafts] = useState(initialDrafts.copies);
+  const primaryCopy = initialDrafts.primary;
+  const olderDivergent = primaryCopy && !initial.recoveryDraft && !sameLibraryValue(primaryCopy.draft.score, initial.activeScore);
+  const [olderDraft, setOlderDraft] = useState(olderDivergent ? primaryCopy : null);
+  const [writer] = useState(() => new StaffBuilderDraftWriter(storage, olderDivergent ? null : primaryCopy));
+  const editorBase = useRef(initial.library.pieces.find(p => p.id === initial.activeSavedPieceId) ?? null);
+  const conflictedEditors = useRef(new Set<string>());
+  const failedBases = useRef(new Map<string, StaffBuilderScore | null>());
+  const editVersion = useRef(0);
+  const unreadable = useMemo(() => {
+    const result = new Map<string, string | null>();
+    for (const area of initial.blockedAreas) {
+      try { result.set(area, storage.getItem(STAFF_BUILDER_STORAGE_KEYS[area])); } catch { /* unavailable */ }
+    }
+    return result;
+  }, [initial, storage]);
 
-  const reportWrite = useCallback((area: StaffBuilderStorageIssue["area"], result: ReturnType<typeof writeStaffBuilderValue>) => {
-    setIssues((current) => result.ok
-      ? current.filter((issue) => issue.area !== area || issue.clearable)
-      : [...current.filter((issue) => issue.area !== area), { area, message: result.message, clearable: false }]);
-    return result.ok;
-  }, []);
-
-  const persistDraft = useCallback((score: StaffBuilderScore, savedPieceId: string | null, editorState?: Readonly<{ editorPass: StaffBuilderDraft["editorPass"]; captureState: StaffBuilderCaptureState; rhythmState: StaffBuilderRhythmState }>, updatedAt = score.updatedAt) => {
-    if (blockedAreas.has("draft")) return false;
-    const draft: StaffBuilderDraft = { schemaVersion: 3, savedPieceId, updatedAt, score, editorPass: editorState?.editorPass ?? "capture", ...(editorState ? { captureState: editorState.captureState, rhythmState: editorState.rhythmState } : {}) };
-    return reportWrite("draft", writeStaffBuilderValue(storage, "draft", draft));
-  }, [blockedAreas, reportWrite, storage]);
-
-  const persistLibrary = useCallback((next: StaffBuilderLibrary) => {
-    const saved = !blockedAreas.has("library") && reportWrite("library", writeStaffBuilderValue(storage, "library", next));
-    if (saved) lastStoredLibrary.current = next;
-    setLibraryWriteFailed(!saved);
-    return saved;
-  }, [blockedAreas, reportWrite, storage]);
-
-  const createPiece = useCallback((input: Readonly<{ title: string; keyId: MusicKeyId; timeSignature: StaffBuilderTimeSignature; tempoBpm: number }>) => {
+  function showIssue(area: StaffBuilderStorageIssue["area"], message: string) {
+    setIssues(current => [...current.filter(i => i.area !== area || i.clearable), { area, message, clearable: false }]);
+  }
+  function clearIssue(area: StaffBuilderStorageIssue["area"]) {
+    setIssues(current => current.filter(i => i.area !== area || i.clearable));
+  }
+  function setLibrary(next: StaffBuilderLibrary) { currentLibrary.current = next; setLibraryState({ library: next, storedLibrary: lastStoredLibrary.current, localPieceIds: [...failedBases.current.keys()] }); }
+  function authoritative(bytes: StaffBuilderStorage) {
+    const read = readStaffBuilderLibrary(bytes);
+    if (!read.ok) throw Error(read.message);
+    return read.value;
+  }
+  function requireWrite(unit: LibraryCommand) {
+    if (!unit.writable) throw Error(unit.error || "Library storage is unavailable. Export your local work before leaving.");
+  }
+  function publish(stored: StaffBuilderLibrary) {
+    lastStoredLibrary.current = stored;
+    const localRows = new Map(currentLibrary.current.pieces.map(p => [p.id, p]));
+    const pieces = new Map(stored.pieces.map(p => [p.id, sameLibraryValue(localRows.get(p.id), p) ? localRows.get(p.id)! : p]));
+    for (const local of currentLibrary.current.pieces) if (failedBases.current.has(local.id)) pieces.set(local.id, local);
+    setLibrary({ ...stored, pieces: [...pieces.values()] });
+    setLibraryWriteFailed(failedBases.current.size > 0);
+    if (!failedBases.current.size) clearIssue("library");
+  }
+  function showLocalPiece(score: StaffBuilderScore) {
+    const local = currentLibrary.current;
+    const pieces = new Map(local.pieces.map(piece => [piece.id, piece]));
+    pieces.set(score.id, score);
+    setLibrary({ ...local, pieces: [...pieces.values()] });
+  }
+  function commitPiece(unit: LibraryCommand, expected: StaffBuilderScore | null, next: StaffBuilderScore | null) {
+    const id = (next ?? expected)!.id;
+    try {
+      requireWrite(unit);
+      let stored = authoritative(unit.bytes);
+      const actual = stored.pieces.find(p => p.id === id) ?? null;
+      if (!sameLibraryValue(actual, next)) {
+        if (!sameLibraryValue(expected, actual)) {
+          unit.committed(() => { lastStoredLibrary.current = stored; });
+          throw new LibraryConflict();
+        }
+        const pieces = stored.pieces.filter(p => p.id !== id);
+        const index = stored.pieces.findIndex(p => p.id === id);
+        if (next) pieces.splice(index < 0 ? pieces.length : index, 0, next);
+        const metadata = { ...stored.practiceMetadataByPieceId };
+        if (!next) delete metadata[id];
+        stored = { ...stored, pieces, practiceMetadataByPieceId: metadata };
+        const result = writeStaffBuilderLibraryMutation(unit.bytes, stored, id);
+        if (!result.ok) throw Error(result.message);
+      }
+      unit.committed(() => {
+        failedBases.current.delete(id);
+        conflictedEditors.current.delete(id);
+        publish(stored);
+      });
+      return true;
+    } catch (error) {
+      unit.committed(() => {
+        if (error instanceof LibraryConflict && next) conflictedEditors.current.add(id);
+        if (next) {
+          if (!failedBases.current.has(id)) failedBases.current.set(id, expected);
+          showLocalPiece(next);
+        }
+        setLibraryWriteFailed(true);
+        showIssue("library", error instanceof Error ? error.message : "The piece could not be saved.");
+      });
+      return false;
+    }
+  }
+  function refreshDrafts() {
+    try {
+      const primary = readPrimaryDraft(storage);
+      const saved = lastStoredLibrary.current.pieces.find(piece => piece.id === primary?.draft.savedPieceId);
+      const selected = writer.selectedCopy;
+      const ownsPrimary = primary && selected?.slot === primary.slot && selected.raw === primary.raw;
+      setOlderDraft(primary && !ownsPrimary && !sameLibraryValue(primary.draft.score, saved) ? primary : null);
+      setExtraDrafts(listDraftCopies(storage));
+    } catch { showIssue("draft", "Saved drafts could not be read. Their stored data was kept."); }
+  }
+  function saveDraft(unit: LibraryCommand, draft: StaffBuilderDraft, base: StaffBuilderScore | null) {
+    try {
+      requireWrite(unit);
+      if (unreadable.has("draft")) throw Error("The stored draft cannot be replaced until its storage problem is resolved.");
+      const staged = writer.forTransaction(unit.bytes);
+      staged.save(draft, base);
+      unit.committed(() => { writer.select(staged.selectedCopy); clearIssue("draft"); refreshDrafts(); });
+      return true;
+    } catch (error) {
+      unit.committed(() => showIssue("draft", error instanceof LibraryConflict ? error.message : "Your draft could not be saved. Download your local piece before leaving."));
+      return false;
+    }
+  }
+  function discardDraft(unit: LibraryCommand, copy: DraftCopy) {
+    try {
+      requireWrite(unit);
+      const staged = writer.forTransaction(unit.bytes);
+      staged.discard(copy);
+      unit.committed(() => { writer.select(staged.selectedCopy); refreshDrafts(); });
+      return true;
+    } catch (error) {
+      unit.committed(() => showIssue("draft", error instanceof Error ? error.message : "Could not discard the draft."));
+      return false;
+    }
+  }
+  const defaults = { editorPass: "capture" as const, captureState: DEFAULT_STAFF_BUILDER_CAPTURE_STATE, rhythmState: { measureIndex: 0, selectedEventId: null } };
+  function edit(score: StaffBuilderScore | null, savedId: string | null, validated: boolean, state: StaffBuilderPersistedEditorState = defaults) {
+    setEditorVisit(v => v + 1);
+    setActiveScore(score); setActiveSavedPieceId(savedId); setActiveEditorPass(state.editorPass);
+    setActiveCaptureState(state.captureState); setActiveRhythmState(state.rhythmState);
+    setLastValidatedSavedSnapshot(validated && score && validateStaffBuilderScore(score).length === 0 ? { pieceId: score.id, score } : null);
+  }
+  function enter(unit: LibraryCommand, score: StaffBuilderScore, base: StaffBuilderScore | null, validated: boolean) {
+    const saved = saveDraft(unit, { schemaVersion: 3, score, savedPieceId: score.id, updatedAt: score.updatedAt, editorPass: "capture" }, base);
+    unit.committed(() => {
+      if (!failedBases.current.has(score.id)) conflictedEditors.current.delete(score.id);
+      editorBase.current = base;
+      edit(score, score.id, validated);
+      if (unit.writable && (saved || base)) {
+        const pref = writeStaffBuilderValue(storage, "lastPieceId", score.id);
+        if (!pref.ok) showIssue("preferences", pref.message);
+      }
+    });
+  }
+  const createPiece = (input: Readonly<{ title: string; keyId: MusicKeyId; timeSignature: StaffBuilderTimeSignature; tempoBpm: number }>) => {
     const score = createStaffBuilderScore({ title: input.title.trim(), tempoBpm: input.tempoBpm, initialKeySignatureId: input.keyId, initialTimeSignature: input.timeSignature });
-    const next = { ...library, pieces: [...library.pieces, score] };
-    setLibrary(next);
-    setActiveScore(score);
-    setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass("capture");
-    setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(score.id);
-    setLastValidatedSavedSnapshot(null);
-    persistLibrary(next);
-    persistDraft(score, score.id);
-    reportWrite("preferences", writeStaffBuilderValue(storage, "lastPieceId", score.id));
-  }, [library, persistDraft, persistLibrary, reportWrite, setLibrary, storage]);
-
-  const importPiece = useCallback((score: StaffBuilderScore, factories?: StaffBuilderImportFactories) => {
-    let base = currentLibrary.current;
-    if (!blockedAreas.has("library")) {
-      const stored = readStaffBuilderLibrary(storage);
-      if (!stored.ok) throw new Error(stored.message);
-      const storageChanged = JSON.stringify(stored.value) !== JSON.stringify(lastStoredLibrary.current);
-      if (storageChanged) {
-        if (base !== lastStoredLibrary.current) throw new Error("The saved library changed while this workspace has unsaved changes. Back up the in-memory pieces before reopening the library and importing again.");
-        base = stored.value;
-      }
-    }
-    const imported = normalizeImportedStaffBuilderPiece(score, new Set(base.pieces.map(({ id }) => id)), factories);
-    const next = { ...base, pieces: [...base.pieces, imported] };
-    setLibrary(next);
-    return { score: imported, persisted: persistLibrary(next) };
-  }, [blockedAreas, persistLibrary, setLibrary, storage]);
-
-  const duplicatePiece = useCallback((pieceId: string, mode: StaffBuilderDuplicationMode, factories?: StaffBuilderFactories) => {
-    const source = library.pieces.find(({ id }) => id === pieceId);
-    if (!source) return null;
-    const duplicate = duplicateStaffBuilderScore(source, mode, factories);
-    const next = { ...library, pieces: [...library.pieces, duplicate] };
-    setLibrary(next);
-    setActiveScore(duplicate);
-    setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass("capture");
-    setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(duplicate.id);
-    setLastValidatedSavedSnapshot(null);
-    const libraryPersisted = persistLibrary(next);
-    const draftPersisted = persistDraft(duplicate, duplicate.id);
-    reportWrite("preferences", writeStaffBuilderValue(storage, "lastPieceId", duplicate.id));
-    return { score: duplicate, persisted: libraryPersisted && draftPersisted };
-  }, [library, persistDraft, persistLibrary, reportWrite, setLibrary, storage]);
-
-  const openPiece = useCallback((pieceId: string) => {
-    const piece = library.pieces.find(({ id }) => id === pieceId);
-    if (!piece) return;
-    setActiveScore(piece);
-    setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass("capture");
-    setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(piece.id);
-    setLastValidatedSavedSnapshot(validateStaffBuilderScore(piece).length === 0 ? { pieceId: piece.id, score: piece } : null);
-    persistDraft(piece, piece.id);
-    reportWrite("preferences", writeStaffBuilderValue(storage, "lastPieceId", piece.id));
-  }, [library.pieces, persistDraft, reportWrite, storage]);
-
-  const renamePiece = useCallback((pieceId: string, title: string) => {
-    const piece = library.pieces.find(({ id }) => id === pieceId);
-    if (!piece || !title.trim()) return;
-    const renamed = renameStaffBuilderScore(piece, title.trim());
-    const next = { ...library, pieces: library.pieces.map((item) => item.id === pieceId ? renamed : item) };
-    setLibrary(next);
-    if (activeSavedPieceId === pieceId) {
-      const renamedActive = renameStaffBuilderScore(activeScore ?? renamed, title.trim());
-      setActiveScore(renamedActive);
-      const captureChanged = activeCaptureState.cursor.measureIndex !== 0 || activeCaptureState.cursor.offsetTicks !== 0
-        || activeCaptureState.stepDuration !== "quarter" || activeCaptureState.inputMode !== "grand";
-      const rhythmChanged = activeEditorPass === "rhythm" || activeRhythmState.selectedEventId !== null || activeRhythmState.measureIndex !== 0;
-      const draftChanged = activeScore !== piece || captureChanged || rhythmChanged;
-      const draftUpdatedAt = draftChanged
-        ? new Date(Math.max(Date.now(), Date.parse(renamed.updatedAt) + 1, Date.parse(renamedActive.updatedAt) + 1)).toISOString()
-        : renamed.updatedAt;
-      persistDraft(renamedActive, pieceId, { editorPass: activeEditorPass, captureState: activeCaptureState, rhythmState: activeRhythmState }, draftUpdatedAt);
-    }
-    persistLibrary(next);
-  }, [activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, activeScore, library, persistDraft, persistLibrary, setLibrary]);
-
-  const deletePiece = useCallback((pieceId: string) => {
-    const { [pieceId]: _removedMetadata, ...practiceMetadataByPieceId } = library.practiceMetadataByPieceId;
-    void _removedMetadata;
-    const next = { ...library, pieces: library.pieces.filter(({ id }) => id !== pieceId), practiceMetadataByPieceId };
-    setLibrary(next);
-    persistLibrary(next);
-    if (activeSavedPieceId === pieceId) {
-      setActiveScore(null);
-      setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-      setActiveEditorPass("capture");
-      setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-      setActiveSavedPieceId(null);
-      setLastValidatedSavedSnapshot(null);
-      if (!blockedAreas.has("draft")) reportWrite("draft", removeStaffBuilderValue(storage, "draft"));
-      reportWrite("preferences", removeStaffBuilderValue(storage, "lastPieceId"));
-    }
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
-
-  const recordPiecePractice = useCallback((pieceId: string, lastPracticedAt = new Date().toISOString()) => {
-    if (!library.pieces.some(({ id }) => id === pieceId)) return false;
-    const next = { ...library, practiceMetadataByPieceId: { ...library.practiceMetadataByPieceId, [pieceId]: { lastPracticedAt } } };
-    setLibrary(next);
-    return persistLibrary(next);
-  }, [library, persistLibrary, setLibrary]);
-
-  const closePiece = useCallback(() => {
-    setActiveScore(null);
-    setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass("capture");
-    setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(null);
-    setLastValidatedSavedSnapshot(null);
-    if (!blockedAreas.has("draft")) reportWrite("draft", removeStaffBuilderValue(storage, "draft"));
-    reportWrite("preferences", removeStaffBuilderValue(storage, "lastPieceId"));
-  }, [blockedAreas, reportWrite, storage]);
-
-  const restoreDraft = useCallback(() => {
-    if (!recoveryDraft) return;
-    setActiveScore(recoveryDraft.score);
-    setActiveCaptureState(recoveryDraft.captureState ?? DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass(recoveryDraft.editorPass);
-    setActiveRhythmState(recoveryDraft.rhythmState ?? { measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(recoveryDraft.savedPieceId);
-    setLastValidatedSavedSnapshot(null);
-    setRecoveryDraft(null);
-  }, [recoveryDraft]);
-
-  const declineDraft = useCallback(() => {
-    const saved = recoveryDraft?.savedPieceId ? library.pieces.find(({ id }) => id === recoveryDraft.savedPieceId) ?? null : null;
-    setActiveScore(saved);
-    setActiveCaptureState(DEFAULT_STAFF_BUILDER_CAPTURE_STATE);
-    setActiveEditorPass("capture");
-    setActiveRhythmState({ measureIndex: 0, selectedEventId: null });
-    setActiveSavedPieceId(saved?.id ?? null);
-    setLastValidatedSavedSnapshot(saved && validateStaffBuilderScore(saved).length === 0 ? { pieceId: saved.id, score: saved } : null);
-    setRecoveryDraft(null);
-    if (!blockedAreas.has("draft")) reportWrite("draft", removeStaffBuilderValue(storage, "draft"));
-  }, [blockedAreas, library.pieces, recoveryDraft, reportWrite, storage]);
-
-  const closeIntroduction = useCallback((dismiss: boolean) => {
-    setIntroductionOpen(false);
-    if (dismiss) reportWrite("preferences", writeStaffBuilderValue(storage, "introductionDismissed", "true"));
-  }, [reportWrite, storage]);
-
-  const updateActiveDraft = useCallback((score: StaffBuilderScore, editorState: Readonly<{ editorPass: StaffBuilderDraft["editorPass"]; captureState: StaffBuilderCaptureState; rhythmState: StaffBuilderRhythmState }>) => {
-    setActiveScore(score);
-    setActiveCaptureState(editorState.captureState);
-    setActiveEditorPass(editorState.editorPass);
-    setActiveRhythmState(editorState.rhythmState);
-    if (activeSavedPieceId !== null) {
-      const saved = library.pieces.find(({ id }) => id === activeSavedPieceId);
-      if (saved && JSON.stringify(saved) !== JSON.stringify(score)) {
-        const nextLibrary = { ...library, pieces: library.pieces.map((piece) => piece.id === activeSavedPieceId ? score : piece) };
-        setLibrary(nextLibrary);
-        persistLibrary(nextLibrary);
-      }
-    }
-    if (blockedAreas.has("draft")) return false;
-    const draft: StaffBuilderDraft = {
-      schemaVersion: 3,
-      savedPieceId: activeSavedPieceId,
-      updatedAt: new Date(Math.max(Date.now(), Date.parse(score.updatedAt) + 1)).toISOString(),
-      score,
-      editorPass: editorState.editorPass,
-      captureState: editorState.captureState,
-      rhythmState: editorState.rhythmState,
-    };
-    return reportWrite("draft", writeStaffBuilderValue(storage, "draft", draft));
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
-
-  const validateAndSave = useCallback((score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => {
-    const validationIssues = validateStaffBuilderScore(score);
-    if (validationIssues.length > 0) return { ok: false as const, reason: "invalid" as const, issues: validationIssues };
-    const pieceId = activeSavedPieceId ?? score.id;
-    const savedScore = score.id === pieceId ? score : { ...score, id: pieceId };
-    const nextLibrary = { ...library, pieces: library.pieces.some(({ id }) => id === pieceId)
-      ? library.pieces.map((piece) => piece.id === pieceId ? savedScore : piece)
-      : [...library.pieces, savedScore] };
-    if (!persistLibrary(nextLibrary)) return { ok: false as const, reason: "storage" as const, issues: [] };
-    setLibrary(nextLibrary);
-    setActiveScore(savedScore);
-    setActiveSavedPieceId(pieceId);
-    setLastValidatedSavedSnapshot({ pieceId, score: savedScore });
-    const draft: StaffBuilderDraft = { schemaVersion: 3, savedPieceId: pieceId, updatedAt: savedScore.updatedAt, score: savedScore, editorPass: editorState.editorPass, captureState: editorState.captureState, rhythmState: editorState.rhythmState };
-    const draftSaved = blockedAreas.has("draft") ? false : reportWrite("draft", writeStaffBuilderValue(storage, "draft", draft));
-    return { ok: true as const, score: savedScore, draftSynchronized: draftSaved };
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
-
-  const clearCorruptArea = useCallback((area: "library" | "draft") => {
-    const result = removeStaffBuilderValue(storage, area);
-    if (!result.ok) { reportWrite(area, result); return; }
-    setBlockedAreas((current) => { const next = new Set(current); next.delete(area); return next; });
-    setIssues((current) => current.filter((issue) => issue.area !== area));
-  }, [reportWrite, storage]);
-
-  return {
-    library, libraryWriteFailed, activeScore, activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, lastValidatedSavedSnapshot, recoveryDraft, introductionOpen, issues,
-    createPiece, importPiece, duplicatePiece, openPiece, renamePiece, deletePiece, recordPiecePractice, closePiece, restoreDraft, declineDraft,
-    closeIntroduction, reopenIntroduction: () => setIntroductionOpen(true), clearCorruptArea, updateActiveDraft, validateAndSave,
+    const version = editVersion.current;
+    void writes.run(w => { const saved = commitPiece(w, null, score); if (version === editVersion.current) enter(w, score, saved ? score : null, false); });
   };
+  const importPiece = (score: StaffBuilderScore, factories?: StaffBuilderImportFactories,
+    request: { destination?: StaffBuilderScore; signal?: AbortSignal } = {}) => writes.run(w => {
+    const loaded = readStaffBuilderLibrary(w.bytes);
+    const stored = loaded.ok ? loaded.value : lastStoredLibrary.current;
+    if (loaded.ok && failedBases.current.size && !sameLibraryValue(stored, lastStoredLibrary.current)) throw new LibraryConflict();
+    const ids = new Set([...stored.pieces, ...currentLibrary.current.pieces].map(p => p.id));
+    // One confirmed file selection gets one destination, including retries after a failed write.
+    const imported = request.destination ??= normalizeImportedStaffBuilderPiece(score, ids, factories);
+    return { score: imported, persisted: commitPiece(w, null, imported) };
+  }, request.signal);
+  const duplicatePiece = (id: string, mode: StaffBuilderDuplicationMode, factories?: StaffBuilderFactories, afterOpen?: () => void) => {
+    const source = library.pieces.find(p => p.id === id);
+    if (!source) return null;
+    const copy = duplicateStaffBuilderScore(source, mode, factories);
+    const version = editVersion.current;
+    void writes.run(w => {
+      const saved = commitPiece(w, null, copy);
+      if (version === editVersion.current) enter(w, copy, saved ? copy : null, false);
+    }).then(() => { if (version === editVersion.current) afterOpen?.(); });
+    return copy;
+  };
+  const openPiece = (id: string, afterOpen?: () => void) => {
+    const version = editVersion.current;
+    void writes.run(unit => {
+      if (version !== editVersion.current) return;
+      const local = failedBases.current.has(id);
+      const read = readStaffBuilderLibrary(unit.bytes);
+      const score = local ? currentLibrary.current.pieces.find(p => p.id === id) : read.ok && read.value.pieces.find(p => p.id === id);
+      if (!score) {
+        unit.committed(() => {
+          setLibraryWriteFailed(true);
+          showIssue("library", read.ok ? "That saved piece is no longer available. Reopen the saved library." : read.message);
+        });
+        return;
+      }
+      const base = local ? failedBases.current.get(id)! : score;
+      enter(unit, score, base, !local);
+      return true;
+    }).then(opened => { if (opened && version === editVersion.current) afterOpen?.(); });
+  };
+  const renamePiece = (id: string, title: string) => {
+    const before = library.pieces.find(p => p.id === id);
+    if (!before || !title.trim()) return;
+    const renamed = renameStaffBuilderScore(before, title.trim());
+    const local = activeScore && activeSavedPieceId === id && !sameLibraryValue(activeScore, before) ? renameStaffBuilderScore(activeScore, title.trim()) : renamed;
+    if (activeSavedPieceId === id) { editVersion.current++; setActiveScore(local); }
+    void writes.run(w => {
+      const saved = commitPiece(w, before, renamed);
+      if (activeSavedPieceId !== id) return;
+      const base = saved && sameLibraryValue(editorBase.current, before) ? renamed : editorBase.current;
+      w.committed(() => { editorBase.current = base; });
+      saveDraft(w, { schemaVersion: 3, score: local, savedPieceId: id, updatedAt: new Date(Math.max(Date.now(), Date.parse(renamed.updatedAt) + 1)).toISOString(),
+        editorPass: activeEditorPass, captureState: activeCaptureState, rhythmState: activeRhythmState }, base);
+    });
+  };
+  function close(unit: LibraryCommand, deleted?: StaffBuilderScore) {
+    const copy = writer.selectedCopy;
+    if (unit.writable && copy) {
+      try {
+        const stored = authoritative(unit.bytes);
+        unit.committed(() => { lastStoredLibrary.current = stored; });
+        const saved = deleted ?? stored.pieces.find(piece => piece.id === activeSavedPieceId);
+        if (sameLibraryValue(activeScore, saved) && sameLibraryValue(copy.draft.score, saved)) discardDraft(unit, copy);
+      } catch (error) {
+        unit.committed(() => showIssue("draft", error instanceof Error ? error.message : "The saved draft could not be checked."));
+      }
+    }
+    unit.committed(() => {
+      writer.select(null);
+      refreshDrafts();
+      edit(null, null, false); editorBase.current = null;
+      if (unit.writable) {
+        const last = readStaffBuilderString(storage, "lastPieceId");
+        if (last.ok && last.value === activeSavedPieceId) removeStaffBuilderValue(storage, "lastPieceId");
+      }
+    });
+  }
+  const closePiece = () => { const version = editVersion.current; void writes.run(w => { if (version === editVersion.current) close(w); }); };
+  const deletePiece = (id: string) => {
+    const before = library.pieces.find(p => p.id === id);
+    const version = editVersion.current;
+    if (before) void writes.run(w => { if (activeSavedPieceId === id && version !== editVersion.current) return; if (commitPiece(w, before, null) && activeSavedPieceId === id) close(w, before); });
+  };
+  const recordPiecePractice = (id: string, at = new Date().toISOString()) => writes.run(w => {
+    try {
+      requireWrite(w);
+      const stored = authoritative(w.bytes);
+      if (!stored.pieces.some(p => p.id === id)) throw new LibraryConflict();
+      w.committed(() => setRecencyWarning(null));
+      const previous = stored.practiceMetadataByPieceId[id];
+      if (previous && previous.lastPracticedAt >= at) return true;
+      const next = { ...stored, practiceMetadataByPieceId: { ...stored.practiceMetadataByPieceId, [id]: { ...previous, lastPracticedAt: at } } };
+      const result = writeStaffBuilderLibraryMutation(w.bytes, next);
+      if (!result.ok) throw Error(result.message);
+      w.committed(() => publish(next)); return true;
+    } catch (error) {
+      w.committed(() => setRecencyWarning("The practice start time could not be saved. " + (error instanceof Error ? error.message : "Browser storage is unavailable.")));
+      return false;
+    }
+  });
+  function restoreCopy(copy: DraftCopy) {
+    if (writes.isPending()) return;
+    const d = copy.draft;
+    conflictedEditors.current.delete(d.score.id);
+    writer.select(copy);
+    editorBase.current = writer.predecessor(copy, lastStoredLibrary.current.pieces.find(p => p.id === d.savedPieceId));
+    edit(d.score, d.savedPieceId, false, { editorPass: d.editorPass, captureState: d.captureState ?? defaults.captureState, rhythmState: d.rhythmState ?? defaults.rhythmState });
+    setRecoveryDraft(null);
+  }
+  const restoreDraft = () => { if (primaryCopy) restoreCopy(primaryCopy); };
+  function keepRecoveryDraft() {
+    if (recoveryDraft && primaryCopy) {
+      writer.select(null);
+      setOlderDraft(primaryCopy);
+      setRecoveryDraft(null);
+    }
+  }
+  const declineDraft = () => {
+    if (!primaryCopy) return;
+    void writes.run(w => {
+      const stored = readStaffBuilderLibrary(w.bytes);
+      if (!stored.ok) { showIssue("library", stored.message); return; }
+      if (!discardDraft(w, primaryCopy)) return;
+      const saved = stored.value.pieces.find(p => p.id === primaryCopy.draft.savedPieceId) ?? null;
+      w.committed(() => { editorBase.current = saved; edit(saved, saved?.id ?? null, true); setRecoveryDraft(null); });
+    });
+  };
+  const closeIntroduction = (dismiss: boolean) => {
+    setIntroductionOpen(false);
+    if (dismiss) { const result = writeStaffBuilderValue(storage, "introductionDismissed", "true"); if (!result.ok) showIssue("preferences", result.message); }
+  };
+  const updateActiveDraft = (score: StaffBuilderScore, state: StaffBuilderPersistedEditorState) => {
+    editVersion.current++;
+    setActiveScore(score); setActiveEditorPass(state.editorPass); setActiveCaptureState(state.captureState); setActiveRhythmState(state.rhythmState);
+    void writes.run(w => {
+      let base = editorBase.current;
+      if (activeSavedPieceId && conflictedEditors.current.has(activeSavedPieceId)) {
+        w.committed(() => showLocalPiece(score));
+      } else if (activeSavedPieceId && (!sameLibraryValue(base, score) || failedBases.current.has(activeSavedPieceId)) && commitPiece(w, base, score)) {
+        base = score;
+        w.committed(() => { editorBase.current = score; });
+      }
+      saveDraft(w, { schemaVersion: 3, savedPieceId: activeSavedPieceId, updatedAt: new Date(Math.max(Date.now(), Date.parse(score.updatedAt) + 1)).toISOString(), score, ...state }, base);
+    });
+  };
+  const validateAndSave = (score: StaffBuilderScore, state: StaffBuilderPersistedEditorState) => writes.run(w => {
+    const invalid = validateStaffBuilderScore(score);
+    if (invalid.length) return { ok: false as const, reason: "invalid" as const, issues: invalid };
+    const saved = activeSavedPieceId && score.id !== activeSavedPieceId ? { ...score, id: activeSavedPieceId } : score;
+    if (!commitPiece(w, editorBase.current, saved)) return { ok: false as const, reason: "storage" as const, issues: [] };
+    w.committed(() => {
+      editorBase.current = saved; setActiveSavedPieceId(saved.id);
+      setLastValidatedSavedSnapshot({ pieceId: saved.id, score: saved });
+    });
+    const draftSynchronized = saveDraft(w, { schemaVersion: 3, savedPieceId: saved.id, updatedAt: saved.updatedAt, score: saved, ...state }, saved);
+    return { ok: true as const, score: saved, draftSynchronized };
+  });
+  const reopenSavedLibrary = () => {
+    if (writes.isPending()) return;
+    void writes.run(unit => {
+      try {
+        requireWrite(unit);
+        const stored = authoritative(unit.bytes);
+        const primary = readPrimaryDraft(unit.bytes), copies = listDraftCopies(unit.bytes);
+        unit.committed(() => {
+          failedBases.current.clear(); conflictedEditors.current.clear();
+          publish(stored); writer.select(null);
+          setRecoveryDraft(null); setExtraDrafts(copies);
+          setOlderDraft(primary && !sameLibraryValue(primary.draft.score, stored.pieces.find(p => p.id === primary.draft.savedPieceId)) ? primary : null);
+          const saved = stored.pieces.find(p => p.id === activeSavedPieceId) ?? null;
+          editorBase.current = saved; edit(saved, saved?.id ?? null, true);
+        });
+      } catch (error) { showIssue("library", error instanceof Error ? error.message : "The saved library could not be reopened."); }
+    });
+  };
+  const clearCorruptArea = (area: "library" | "draft") => { void writes.run(w => {
+    try {
+      requireWrite(w);
+      const inspected = area === "library" ? readStaffBuilderLibrary(w.bytes) : readStaffBuilderDraft(w.bytes);
+      if (inspected.ok || inspected.reason === "unavailable" || !unreadable.has(area) || w.bytes.getItem(STAFF_BUILDER_STORAGE_KEYS[area]) !== unreadable.get(area)) throw new LibraryConflict();
+      const result = removeStaffBuilderValue(w.bytes, area);
+      if (!result.ok) throw Error(result.message);
+      w.committed(() => { unreadable.delete(area); setIssues(current => current.filter(issue => issue.area !== area)); });
+    } catch (error) { showIssue(area, error instanceof Error ? error.message : "Could not clear stored data."); }
+  }); };
+  function readSavedLibrary(done: (result: ReturnType<typeof readStaffBuilderLibrary>) => void) {
+    return writes.run(unit => {
+      const result = readStaffBuilderLibrary(unit.bytes);
+      unit.committed(() => done(unit.writable ? result : { ok: false, reason: "unavailable", message: "Saved pieces are unavailable." }));
+    });
+  }
+  return { readSavedLibrary,
+    library, storedLibrary, localPieceIds, libraryWriteFailed, recencyWarning, reopenSavedLibrary, editorVisit, activeScore, activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, lastValidatedSavedSnapshot, recoveryDraft, introductionOpen, issues,
+    createPiece, importPiece, duplicatePiece, openPiece, renamePiece, deletePiece, recordPiecePractice, closePiece, restoreDraft, declineDraft, keepRecoveryDraft, closeIntroduction, reopenIntroduction: () => setIntroductionOpen(true),
+    clearCorruptArea, updateActiveDraft, validateAndSave, pending: writes.pending, isPending: writes.isPending, draftReadError: initialDrafts.error,
+    draftCopies: [...(olderDraft ? [olderDraft] : []), ...extraDrafts], restoreCopy, discardCopy: (copy: DraftCopy) => { void writes.run(w => { if (discardDraft(w, copy) && copy === olderDraft) w.committed(() => setOlderDraft(null)); }); } };
 }

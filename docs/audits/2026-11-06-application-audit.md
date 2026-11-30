@@ -68,7 +68,7 @@ Acceptance: non-quota failure retains all previous data; failed quota retry also
 
 **30 November follow-up. Implemented and verified locally, awaiting owner QA and integration.** On committed 2.9.32 (`7f1f2b9`), two same-origin Chromium tabs independently loaded one run. After terminal revision 2 committed, the stale tab received success for its different revision 2 and stored active revision 3. Both completed and early-ended reports could be replaced. Five deterministic regressions also failed on that baseline.
 
-The corrected IndexedDB transaction compares the complete expected predecessor, acknowledges identical retries and rejects divergent writes. The losing tab keeps its local evidence and offers report recovery. The same browser reproduction preserves both kinds of terminal record. The losing tab's copyable report includes its local measure restart. Simultaneous terminal and active writes produce one winner and one conflict. After a full Chromium restart with the server offline, the PWA resumes the original run ID, score snapshot and restart evidence. Existing V1/V2 records and the version-1 database remain compatible. All writing tabs must run the correction for the guarantee to hold. A4 remains open.
+The corrected IndexedDB transaction compares the complete expected predecessor, acknowledges identical retries and rejects divergent writes. The losing tab keeps its local evidence and offers report recovery. The same browser reproduction preserves both kinds of terminal record. The losing tab's copyable report includes its local measure restart. Simultaneous terminal and active writes produce one winner and one conflict. After a full Chromium restart with the server offline, the PWA resumes the original run ID, score snapshot and restart evidence. Existing V1/V2 records and the version-1 database remain compatible. All writing tabs must run the correction for the guarantee to hold. The later library correction is recorded under A4 below.
 
 The original A3 implementation passed five baseline regressions, 1,080 focused tests in 47 files and 5,027 tests in 327 files under `pnpm verify`.
 
@@ -86,7 +86,57 @@ Acceptance: competing owners, equal revisions with different contents, delayed c
 
 ### A4 — P1: Whole-library snapshots can overwrite unrelated changes
 
-**Executed for legacy presets; source-confirmed for Staff Builder.** `use-staff-builder-library.ts:92` loads a snapshot once, then `:118`, `:138`, and `:261` replace entire stored libraries. Legacy presets do the same in `practice-session-builder.tsx:21,49` and `practice-session-library.ts:215`.
+**A4 corrected and verified in candidate 2.9.34. Owner QA and integration pending.** The committed 2.9.33 baseline (`1fa4c89`) lost the first of two pieces and the first of two presets created from independently loaded libraries. The subsequent Web Lock candidate sometimes passed a single pair, then acknowledged two additions while retaining only one. Two traced writers each read the same 28 presets and added a different 29th ID. Both writers and a third reader settled on 29 records after 30 acknowledgments. Rerunning the operation-specific exact-ID test against the preserved Web Lock build failed at pair 33 with 65 stored IDs after 66 acknowledgments. The final deterministic-ID version independently failed at pair 17 with 33 stored IDs after 34 acknowledgments. The maintained `--legacy-storage` reproduction exercises that build.
+
+| Owner | Writers and protections |
+| --- | --- |
+| Staff Builder piece library | Create, duplicate and file import insert independent IDs. Rename, editor autosave, validation and confirmed delete compare the score the user acted on. A changed or missing predecessor rejects the mutation. A confirmed import chooses its destination against current storage. Replaying the resolved request keeps that ID. |
+| Practice recency | Practice launch changes only the selected piece's last-practiced metadata in its transaction. Older timestamps cannot move it backward. Deletion removes that piece's metadata. |
+| Staff Builder drafts | Opening, editing, validated save, restore, close, discard and corrupt-data clearance protect the exact stored draft. A competing editor can keep a separate recoverable copy with its saved-score predecessor. The user can download local music or explicitly reopen saved work. |
+| Legacy Practice Sessions | Explicit Save applies changed preset and curriculum IDs from the working copy, including creation, duplication, rename, exercise edits, deletion and confirmed weekly-plan import. A clean practice start writes last-used selection through the same contract. Confirmed Start Fresh checks the exact unreadable document originally presented. |
+
+The dedicated `prelude-libraries` IndexedDB database stores the four existing serialized documents. Each mutation reads and compares its authoritative predecessor inside the same read/write transaction as the write. The transaction completion event acknowledges changes and advances the editor’s saved predecessor. A conflict can preserve the winning score and commit a separate recovery draft. Local editing and export remain available on storage failure.
+
+An owner-authorized migration copies all four original strings, including unsupported or corrupt data, and their receipt atomically. Original localStorage documents remain available on rollback. Updated clients detect later legacy divergence and keep the IndexedDB versions. Close older clients before migration. [Migration and recovery procedures](../LIBRARY_MIGRATION.md)
+
+U12 already retained the shared score workspace and rebased delayed Staff Builder file reads against the latest local state. U14 already protected newer weekly import text. A4 adds cross-tab serialization and a durable home for competing Staff Builder drafts. The two retained November 23 Studio pathways were blocked or awaiting review on separate earlier worktrees.
+
+**Final checks.** Focused persistence, navigation and release suites passed 1,508 tests in 125 files. Full `pnpm verify` passed lint, type checking, 5,068 tests in 329 files and the production PWA build. Five fresh Chromium profiles each ran 40 consecutive pairs of simultaneous preset saves. A third tab compared all expected IDs, preset bodies, ordering, curricula and selection after every pair. The 80 generated IDs per profile have prefix `a4000000-0000-4000-8000-` and zero-padded 12-digit suffixes 1 through 80. The preceding success status was cleared before each operation. Each run compared every IndexedDB document byte-for-byte after terminating Chromium and restarting the PWA offline. Within each profile three pairs of independent piece creations and six pairs of independent musical edits also passed, including concurrent draft writes. Conflicting edits kept the winning score and original draft predecessor. Stale deletion, queued edits, canceled import, divergent draft departure and deliberate discard have separate regression coverage.
+
+The native migration gate queued two first launches behind an open transaction after an intentionally aborted migration. It compared original bytes and the receipt, exercised the actual 2.9.33 fixture and historical wire formats, detected older-client divergence, and retained corrupt and future documents. Native fault injection covered a late score/draft transaction abort, a preset quota exception and unavailable IndexedDB. Deterministic transaction tests held completion separately from the successful requests. The A3 production test retained its terminal-evidence, report and offline resume assertions. [Commands and Human QA](../TESTING.md#library-concurrency-and-draft-recovery-a4)
+
+The independent-reader digests below cover each final profile’s ordered preset IDs, including the captured seed `e987e65e-a604-4c0c-ba04-b459e1f91cef`. Concurrent additions can commit in either order.
+
+| Migration fixture | Acknowledged additions after offline restart | SHA-256 of ordered IDs |
+| --- | ---: | --- |
+| 2.9.33 production capture | 80 / 80 | `851093b16fb22b56f61f682e9a8726df19b57548a41cd916b94645fa0c3163e3` |
+| V1 | 80 / 80 | `01043d531322b25364dc2e999882127011b75fbeb3eabb8f30821439a01fe715` |
+| V2 | 80 / 80 | `17cc95478b3defe27b79faac93c81346c9ba5d2095baca989fa9dc7f5202a179` |
+| V3 | 80 / 80 | `76482a7f66e89ee03720e7b8d97a66372aa4346e39a5a057d2abcd1f829a83ad` |
+| Populated V4 | 80 / 80 | `e0d822462d8d8dfbba71c6035f1e393b4d7bd63807fc2f83510515342e95a7e8` |
+
+**Retained review corrections.** Start Fresh authorization survives preset creation and editing and remains tied to the inspected document. Local backup controls remain available after conflicts. Staff Builder marks local-only scores, keeps divergent drafts during departure, and fences cancellation while writes are pending.
+
+**Version 2.9.34, What’s New entry 29**
+
+> You can save different pieces and practice presets from two tabs. If both tabs edit the same score, Prelude keeps the saved version and lets you recover or download your draft.
+
+**Changed files for A4**
+
+| Files | Change |
+| --- | --- |
+| `src/lib/storage/library-database.ts`, `library-database.test.ts` | IndexedDB migration and receipt, transactional access, post-commit acknowledgments, abort, quota and cancellation coverage. |
+| `src/lib/storage/use-library-session.ts`, `library-mutations.ts` | Asynchronous opening, legacy divergence, pending status and per-record comparison. |
+| Staff Builder’s `use-staff-builder-library.ts`, `staff-builder-storage.ts`, `staff-builder-draft-copies.ts` | Conditional library mutations, preservation of unrelated wire records, separate draft slots and predecessor recovery. |
+| `staff-builder-library.tsx`, `staff-builder-session.tsx`, `staff-builder-workspace-placeholder.tsx`, `use-staff-builder-editor.ts` | Pending and failed save feedback, guarded navigation, file-read cancellation, explicit draft recovery and local download. |
+| Legacy `practice-session-library.ts`, `practice-session-builder.tsx`, `practice-session-preset-editor.tsx` | Preset and curriculum writes, guarded Start Fresh, conflict backup and reopening the saved editor. |
+| `src/test/setup-jsdom.ts`, `library-concurrency.test.ts`, `use-staff-builder-library.test.ts`, `staff-builder-session.test.tsx`, `practice-session-library.test.ts`, `practice-session-builder.test.tsx` | Deterministic write/failure fixtures, competing editors, correct acknowledgments and recovery. |
+| `tests/browser/piece-practice-writers.mjs`, `tests/browser/library-writers.mjs` | Production Chromium entry point, real competing writers, exact-ID checks and offline restart. |
+| `tests/browser/library-migration.mjs`, `tests/browser/fixtures/library-2.9.33.json` | Independent database reader, migration, fault injection, historical variants and captured production bytes. |
+| `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/LIBRARY_MIGRATION.md`, this audit and its prioritized backlog | Write contract, reproducible checks, Human QA and candidate status. |
+| `package.json`, `README.md`, `app-updates.ts`, `app-updates.test.ts` | Candidate version, release status, approved announcement and acknowledgment coverage through entry 29. |
+
+**Original audit evidence.** `use-staff-builder-library.ts:92` loads a snapshot once, then `:118`, `:138`, and `:261` replace entire stored libraries. Legacy presets do the same in `practice-session-builder.tsx:21,49` and `practice-session-library.ts:215`.
 
 The legacy probe loaded two empty snapshots, successfully saved “Tab A” from one, then successfully saved “Tab B” from the other. Reload contained **only Tab B**. Staff Builder uses the same stale-snapshot write mechanism. A storage event listener alone would not make these writes atomic.
 

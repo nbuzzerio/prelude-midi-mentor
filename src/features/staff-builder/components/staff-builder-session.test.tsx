@@ -1,3 +1,4 @@
+import * as libraryLock from "@/lib/storage/library-database";
 import { StrictMode, useCallback, useRef, useState } from "react";
 import { exportPreferences } from "@/lib/files/export-preferences";
 import { serializeStaffBuilderPiece } from "../persistence/staff-builder-piece-file";
@@ -207,6 +208,7 @@ describe("direct score navigation", () => {
     render(<ScoreNavigation storage={storage} />);
     const edit = { name: `Edit ${score.title} in Staff Builder` };
     fireEvent.click(screen.getByRole("button", edit));
+    await screen.findByRole("heading", { name: score.title });
     act(() => midiBoundary.onNote?.(64));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
@@ -223,7 +225,7 @@ describe("direct score navigation", () => {
     seedLibrary(storage, [score]);
     render(<ScoreNavigation storage={storage} />);
     fireEvent.click(screen.getByRole("button", { name: `Edit ${score.title} in Staff Builder` }));
-    fireEvent.click(screen.getByRole("button", { name: action }));
+    fireEvent.click(await screen.findByRole("button", { name: action }));
     fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: "Breathe here" } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByText("Browse scores"));
@@ -535,6 +537,30 @@ describe("Staff Builder session", () => {
     expect(screen.getByText('Imported "Imported".')).toBeTruthy();
     expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces.map((piece: StaffBuilderScore) => piece.title))
       .toEqual(["Retitled", "Added in another window", "Imported"]);
+  });
+
+  it("offers export and lets a user confirm departure when IndexedDB is unavailable", async () => {
+    const storage = new MemoryStorage(), original = savedValidScore("Offline desk");
+    seedLibrary(storage, [original]);
+    const before = [...storage.values];
+    vi.spyOn(libraryLock, "runLibraryTransaction").mockImplementation((bytes, work) => Promise.resolve(work({ bytes: bytes as Storage, writable: false, committed: effect => effect() })));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const download = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:local-piece");
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<StaffBuilderSession storage={storage} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Offline desk" }));
+    fireEvent.click(screen.getByRole("button", { name: "Insert Measure After Measure 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    expect(confirm.mock.lastCall?.[0]).toContain("Download any unsaved work");
+    fireEvent.click(screen.getByRole("button", { name: "Download local piece" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(download).toHaveBeenCalledOnce();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    expect(await screen.findByRole("button", { name: "Open Offline desk" })).toBeTruthy();
+    expect(screen.getByText("Local version · Unsaved")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Practice Offline desk" }).disabled).toBe(true);
+    expect([...storage.values]).toEqual(before);
   });
 
   it("preserves a newer in-memory rename when the pending import finishes during a storage failure", async () => {
@@ -984,7 +1010,7 @@ describe("Staff Builder session", () => {
     expect(screen.getByLabelText("Instrument volume")).toBeTruthy();
   });
 
-  it("uses Save to guide gap correction while preserving autosave and requiring explicit final readiness", () => {
+  it("uses Save to guide gap correction while preserving autosave and requiring explicit final readiness", async () => {
     const storage = new MemoryStorage();
     render(<StaffBuilderSession storage={storage} />);
     dismissIntroduction();
@@ -1001,7 +1027,7 @@ describe("Staff Builder session", () => {
     expect(screen.getAllByRole("button", { name: "Play Piece" }).every((button) => !(button as HTMLButtonElement).disabled)).toBe(true);
     expect(screen.queryByText("Saved and ready for playback.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByText("Saved and ready for playback.")).toBeTruthy();
+    expect(await screen.findByText("Saved and ready for playback.")).toBeTruthy();
     const library = JSON.parse(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library) ?? "null");
     const draft = JSON.parse(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.draft) ?? "null");
     expect(library.pieces[0].measures[0].events).toHaveLength(2);
@@ -1256,7 +1282,7 @@ describe("Staff Builder session", () => {
     fireEvent.click(screen.getByRole("button", { name: "Redo last score edit" }));
     expect(readDraftScore()).toEqual(tied);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByText("Saved and ready for playback.")).toBeTruthy();
+    expect(await screen.findByText("Saved and ready for playback.")).toBeTruthy();
     expect(JSON.parse(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library) ?? "null").pieces[0]).toEqual(tied);
     first.unmount();
 
@@ -1438,7 +1464,7 @@ describe("Staff Builder library Study View and editing lock", () => {
     expect(write).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: destination === "piece-library" ? "Edit Other Score in Staff Builder" : "Open Other Score" }));
-    expect(screen.getByRole("button", { name: "Lock Editing" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Lock Editing" })).toBeTruthy();
   });
 
   it.each(["deleted", "corrupt", "unsupported", "unavailable"])("reports a %s saved piece at click time without opening an editor or writing storage", (kind) => {

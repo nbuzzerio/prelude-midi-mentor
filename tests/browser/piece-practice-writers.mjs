@@ -7,9 +7,9 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [chrome, build = "dist", baselineFlag] = process.argv.slice(2);
+const [chrome, build = "dist", ...flags] = process.argv.slice(2);
 assert.ok(chrome, "Pass a local Chromium executable");
-const baseline = baselineFlag === "--baseline";
+const baseline = flags.includes("--baseline");
 const root = path.resolve(build);
 await mkdir(".dev/qa-runs", { recursive: true });
 const profile = await mkdtemp(path.resolve(".dev/qa-runs/piece-writers-"));
@@ -106,7 +106,15 @@ async function tab() {
       tx.onabort = () => reject(tx.error);
     });
   });
-  return { navigate, click, rows, visible, waitText, evaluate, close: () => send("Target.closeTarget", { targetId }) };
+  const atOrigin = async () => {
+    await send("Page.navigate", { url: url + "manifest.webmanifest" }, sessionId);
+    await until(() => evaluate(() => location.pathname.endsWith("manifest.webmanifest") && document.readyState === "complete"), "same-origin fixture document");
+  };
+  const preload = async fn => {
+    await send("Page.enable", {}, sessionId);
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "(" + fn.toString() + ")()" }, sessionId);
+  };
+  return { atOrigin, preload, navigate, click, rows, visible, waitText, evaluate, close: () => send("Target.closeTarget", { targetId }) };
 }
 
 const score = {
@@ -136,14 +144,15 @@ async function loadTwoWriters() {
   return { a, b, initial };
 }
 
-try {
+async function verifyPiecePracticeWriters() {
   const setup = await tab();
-  await setup.navigate();
+  await setup.atOrigin();
   await setup.evaluate(piece => {
     localStorage.setItem("prelude-app-updates-last-seen-v1", JSON.stringify({ id: "qa", sequence: 1000 }));
     localStorage.setItem("prelude-staff-builder-introduction-dismissed", "true");
     localStorage.setItem("prelude-staff-builder-library-v1", JSON.stringify({ schemaVersion: 4, pieces: [piece], practiceMetadataByPieceId: {} }));
   }, score);
+  await setup.navigate();
   await setup.evaluate(async () => { await navigator.serviceWorker.ready; });
   for (const [finish, status] of [["Skip Target", "completed"], ["End Practice Early", "ended-early"]]) {
     const { a, b, initial } = await loadTwoWriters();
@@ -231,6 +240,22 @@ try {
     assert.deepEqual(terminal.sourceScore, active.sourceScore);
     console.log("Offline browser restart and resume committed the original run ID, snapshot and restart evidence.");
   }
+}
+
+try {
+  if (flags.includes("--migration-errors")) {
+    const { verifyInvalidMigration } = await import("./library-migration.mjs");
+    await verifyInvalidMigration({ tab, until });
+  } else if (flags.includes("--library")) {
+    const { verifyLibraryWriters } = await import("./library-writers.mjs");
+    await verifyLibraryWriters({ tab, until, baseline, legacyStorage: baseline || flags.includes("--legacy-storage"), historical: Number(flags.find(flag => flag.startsWith("--historical="))?.split("=")[1] ?? Number(flags.includes("--historical"))), presetRounds: baseline ? 1 : 40, restartOffline: async () => {
+      const exited = once(browser, "exit");
+      await send("Browser.close");
+      await exited;
+      offline = true;
+      browser = launch();
+    } });
+  } else await verifyPiecePracticeWriters();
 } finally {
   browser.kill();
   server.closeAllConnections();

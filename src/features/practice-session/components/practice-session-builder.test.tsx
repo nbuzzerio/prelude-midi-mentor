@@ -91,16 +91,16 @@ describe("Practice Session builder", () => {
     expect(screen.getByText("Saved")).toBeTruthy();
   });
 
-  it("loads empty storage cleanly without writing, then creates and explicitly saves", () => {
+  it("loads empty storage cleanly without writing, then creates and explicitly saves", async () => {
     const storage = new MemoryStorage();
     render(<PracticeSessionBuilder createId={ids("p1")} storage={storage} />);
-    expect(screen.getByText("Saved")).toBeTruthy(); expect(storage.setItem).not.toHaveBeenCalled();
+    expect(await screen.findByText("Saved")).toBeTruthy(); expect(storage.setItem).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start Practice" })).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Week 3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(storage.setItem).toHaveBeenCalledTimes(1); expect(screen.getByText("Saved")).toBeTruthy();
+    expect(storage.setItem).toHaveBeenCalledTimes(1); expect(await screen.findByText("Saved")).toBeTruthy();
   });
 
   it("adds, configures, reorders, duplicates, and removes exercises", () => {
@@ -117,6 +117,69 @@ describe("Practice Session builder", () => {
     expect(screen.getAllByRole("button", { name: "Remove Ear Intervals" })).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button", { name: "Remove Ear Intervals" })[0]!);
     expect(screen.getByText("Removed Ear Intervals.")).toBeTruthy();
+  });
+
+  it("keeps conflicting preset work copyable until the user confirms reopening saved presets", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, JSON.stringify(readyLibrary()));
+    const a = within(render(<PracticeSessionBuilder storage={storage} />).container);
+    const b = within(render(<PracticeSessionBuilder storage={storage} />).container);
+    fireEvent.change(a.getByRole("textbox", { name: "Preset name" }), { target: { value: "First edit" } });
+    fireEvent.change(b.getByRole("textbox", { name: "Preset name" }), { target: { value: "Second edit" } });
+    fireEvent.click(a.getByRole("button", { name: "Save" }));
+    await a.findByText("Practice Sessions saved.");
+    fireEvent.click(b.getByRole("button", { name: "Save" }));
+    const json = await b.findByRole<HTMLTextAreaElement>("textbox", { name: "Local practice library JSON" });
+    expect(JSON.parse(json.value).presets[0].name).toBe("Second edit");
+    expect(JSON.parse(storage.getItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY)!).presets[0].name).toBe("First edit");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      fireEvent.click(b.getByRole("button", { name: "Reopen saved presets" }));
+      expect(b.getByDisplayValue("Second edit")).toBeTruthy();
+      confirm.mockReturnValue(true);
+      fireEvent.click(b.getByRole("button", { name: "Reopen saved presets" }));
+      expect(b.getByDisplayValue("First edit")).toBeTruthy();
+    } finally { confirm.mockRestore(); }
+  });
+
+  it.each(["unchanged", "modified", "repaired"])("keeps Start Fresh tied to the inspected bytes through New Preset and Edit (%s)", async outcome => {
+    const storage = new MemoryStorage();
+    const key = PRACTICE_SESSION_LIBRARY_STORAGE_KEY;
+    storage.values.set(key, "{broken");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const view = render(<PracticeSessionBuilder storage={storage} />);
+      fireEvent.click(screen.getByRole("button", { name: "Start Fresh" }));
+      fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Replacement study" } });
+      expect(storage.values.get(key)).toBe("{broken");
+      if (outcome !== "unchanged") storage.values.set(key, outcome === "modified" ? "{other" : JSON.stringify(readyLibrary()));
+      const before = storage.values.get(key);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      if (outcome === "unchanged") {
+        await screen.findByText("Practice Sessions saved.");
+        view.unmount();
+        render(<PracticeSessionBuilder storage={storage} />);
+        expect(screen.getByDisplayValue("Replacement study")).toBeTruthy();
+      } else {
+        await screen.findByRole("button", { name: "Reopen saved presets" });
+        fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+        expect(screen.getByText(/changed elsewhere/i)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Download local preset library" })).toBeTruthy();
+        const backup = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Local practice library JSON" });
+        expect(JSON.parse(backup.value).presets.map((p: {name: string}) => p.name)).toEqual(["Replacement study", "New Practice Session"]);
+        expect(storage.values.get(key)).toBe(before);
+        if (outcome === "modified") {
+          fireEvent.click(screen.getByRole("button", { name: "Reopen saved presets" }));
+          fireEvent.click(screen.getByRole("button", { name: "Start Fresh" }));
+          fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
+          fireEvent.click(screen.getByRole("button", { name: "Save" }));
+          await screen.findByText("Practice Sessions saved.");
+          expect(JSON.parse(storage.values.get(key)!).presets).toHaveLength(1);
+        }
+      }
+    } finally { confirm.mockRestore(); }
   });
 
   it("duplicates and confirms deletion of a preset", () => {
@@ -140,14 +203,14 @@ describe("Practice Session builder", () => {
     confirm.mockRestore();
   });
 
-  it("keeps failed saves dirty and suppresses inactive announcements", () => {
+  it("keeps failed saves dirty and suppresses inactive announcements", async () => {
     const storage = new MemoryStorage(); storage.setItem.mockImplementation(() => { throw new Error(); });
     const view = render(<PracticeSessionBuilder active={false} createId={ids("p1")} storage={storage} />);
     fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
     expect(screen.queryByRole("status")).toBeNull();
     view.rerender(<PracticeSessionBuilder active createId={ids()} storage={storage} />);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("status").textContent).toContain("unsaved changes remain"); expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("unsaved changes remain")); expect(screen.getByText("Unsaved changes")).toBeTruthy();
   });
 
   it("starts a ready preset immediately and persists last-used from a clean baseline", () => {
@@ -169,13 +232,13 @@ describe("Practice Session builder", () => {
     expect(JSON.parse(storage.values.get(PRACTICE_SESSION_LIBRARY_STORAGE_KEY)!).presets[0].name).toBe("Daily");
   });
 
-  it("does not cancel start when a clean last-used preference write fails", () => {
+  it("does not cancel start when a clean last-used preference write fails", async () => {
     const storage = new MemoryStorage(); storage.values.set(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, JSON.stringify(readyLibrary()));
     storage.setItem.mockImplementation(() => { throw new Error(); });
     render(<PracticeSessionBuilder createExerciseToken={() => "token"} createRunId={() => "run"} now={() => 1} storage={storage} />);
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
     expect(screen.getByText("Running Daily")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("could not be saved");
+    expect((await screen.findByRole("status")).textContent).toContain("could not be saved");
   });
 
   it("does not write storage when starting after authorized recovery", () => {

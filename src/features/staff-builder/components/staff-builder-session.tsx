@@ -1,3 +1,5 @@
+import { useLibrarySession } from "@/lib/storage/use-library-session";
+import { sameLibraryValue } from "@/lib/storage/library-mutations";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { PiecePracticeSession } from "@/features/piece-practice/components/piece-practice-session";
 import { projectStaffBuilderPieceForPractice } from "@/features/piece-practice/piece-practice-projection";
@@ -12,7 +14,7 @@ import { StaffBuilderPrintFlow } from "./staff-builder-print-flow";
 import { ALL_STAFF_BUILDER_ANNOTATION_LAYERS, type StaffBuilderAnnotationLayer } from "../staff-builder-annotation-layers";
 import { useStaffBuilderLibrary } from "../hooks/use-staff-builder-library";
 import type { StaffBuilderScore } from "../staff-builder-types";
-import { readStaffBuilderLibrary, readStaffBuilderSustainPedalLocksInput, writeStaffBuilderValue, type StaffBuilderStorage } from "../persistence/staff-builder-storage";
+import { readStaffBuilderSustainPedalLocksInput, writeStaffBuilderValue, type StaffBuilderStorage } from "../persistence/staff-builder-storage";
 import { createStaffBuilderPieceDownload, readStaffBuilderPieceFile } from "../persistence/staff-builder-piece-file-browser";
 import { DownloadDialog } from "@/components/download-dialog";
 import type { DownloadSnapshot } from "@/lib/files/browser-download";
@@ -36,52 +38,64 @@ export type ScoreDestination = "staff-builder" | "piece-library" | "piano-rolode
 type SessionProps = Readonly<{ storage?: StaffBuilderStorage; microphoneAvailable?: boolean; destination?: ScoreDestination; visit?: number;
   passageDraft?: RolodexEntry; onNavigate?: (destination: ScoreDestination, draft?: RolodexEntry) => void; onAudioGuardChange?: (guard: ((proceed?: () => void, leavingScores?: boolean) => boolean) | null) => void }>;
 
-export default function StaffBuilderSession({ storage = browserStorage(), destination = "staff-builder", visit = 0, onAudioGuardChange, ...props }: SessionProps) {
+export default function StaffBuilderSession(props: SessionProps) {
+  const { session, warning } = useLibrarySession(props.storage ?? browserStorage());
+  if (!session) return <p role="status">Opening score library…</p>;
+  return <>{warning && <p role="alert">{warning}</p>}<StaffBuilderEditorSession {...props} storage={session} /></>;
+}
+
+function StaffBuilderEditorSession({ storage = browserStorage(), destination = "staff-builder", visit = 0, onAudioGuardChange, ...props }: SessionProps) {
   const state = useStaffBuilderLibrary(storage);
   const [filters, setFilters] = useState<LibraryFilters>({ search: "", sort: "recently-played" });
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importNotice, setImportNotice] = useState<{ message: string; failed: boolean } | null>(null);
-  const finishImport = useEffectEvent((result: Awaited<ReturnType<typeof readStaffBuilderPieceFile>>) => {
+  const finishImport = useEffectEvent(async (result: Awaited<ReturnType<typeof readStaffBuilderPieceFile>>, signal: AbortSignal) => {
     if (!result.ok) throw new Error(result.message);
-    const imported = state.importPiece(result.score);
+    const imported = await state.importPiece(result.score, undefined, { signal });
+    if (signal.aborted) return;
     setImportNotice({ failed: !imported.persisted, message: imported.persisted
       ? `Imported "${imported.score.title}".`
       : `Imported "${imported.score.title}" in memory, but it could not be saved in this browser.` });
   });
   useLayoutEffect(() => {
     if (!importFile) return;
-    let owned = true;
+    const controller = new AbortController();
     async function read(file: File) {
       try {
         const result = await readStaffBuilderPieceFile(file);
-        if (owned) finishImport(result);
+        if (!controller.signal.aborted) await finishImport(result, controller.signal);
       } catch (error) {
-        if (owned) setImportNotice({ failed: true, message: error instanceof Error ? error.message : "Prelude could not import that piece. Try selecting the file again." });
+        if (!controller.signal.aborted) setImportNotice({ failed: true, message: error instanceof Error ? error.message : "Prelude could not import that piece. Try selecting the file again." });
       } finally {
-        if (owned) setImportFile(null);
+        if (!controller.signal.aborted) setImportFile(null);
       }
     }
     void read(importFile);
-    return () => { owned = false; };
+    return () => controller.abort();
   }, [importFile]);
   const editFromLibraryRef = useRef<string | null>(null);
   const viewGuard = useRef<((proceed?: () => void) => boolean) | null>(null);
   const registerGuard = useCallback((guard: typeof viewGuard.current) => { viewGuard.current = guard; }, []);
+  const isPending = state.isPending;
   const memoryOnly = state.libraryWriteFailed || Boolean(state.activeScore && state.issues.some(issue => issue.area === "draft"));
   useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (memoryOnly) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
     onAudioGuardChange?.((proceed, leavingScores) => {
-      if (leavingScores && importFile) return false;
-      if (leavingScores && memoryOnly && !window.confirm("Some score changes are only in memory. Leave and lose unsaved changes?")) return false;
+      if (isPending() || (leavingScores && importFile)) return false;
+      if (leavingScores && memoryOnly && !window.confirm("Some changes have not been saved to the piece library. Download any local work you need before leaving. Leave the score workspaces?")) return false;
       return viewGuard.current?.(proceed) ?? true;
     });
-    return () => onAudioGuardChange?.(null);
-  }, [onAudioGuardChange, memoryOnly, importFile]);
+    return () => { window.removeEventListener("beforeunload", warn); onAudioGuardChange?.(null); };
+  }, [onAudioGuardChange, memoryOnly, importFile, isPending]);
   return <>
+    {state.recencyWarning && <p role="status">{state.recencyWarning}</p>}
+    {state.pending && <p role="status">Saving library changes…</p>}
     {importFile && <div className="staff-builder-storage-notice"><span role="status">Reading {importFile.name}. Cancel the import to leave the score workspaces now.</span>{" "}
       <button type="button" className="staff-builder-secondary-button" onClick={() => setImportFile(null)}>Cancel import</button></div>}
     {importNotice && <div className="staff-builder-storage-notice"><span role={importNotice.failed ? "alert" : "status"}>{importNotice.message}</span>{" "}
       <button type="button" className="staff-builder-secondary-button" aria-label="Dismiss import message" onClick={() => setImportNotice(null)}>Dismiss</button></div>}
-    <ScoreWorkspace importPending={!!importFile} onImportFile={file => { setImportNotice(null); setImportFile(file); }} key={`${destination}-${visit}`} {...props} onAudioGuardChange={registerGuard} allowViewExit={() => viewGuard.current?.() ?? true} storage={storage} destination={destination} state={state} filters={filters} onFiltersChange={setFilters} editFromLibraryRef={editFromLibraryRef} />
+    <ScoreWorkspace importPending={!!importFile} onImportFile={file => { setImportNotice(null); setImportFile(file); }} key={`${destination}-${visit}`} {...props} onAudioGuardChange={registerGuard} allowViewExit={() => !state.isPending() && (viewGuard.current?.() ?? true)} storage={storage} destination={destination} state={state} filters={filters} onFiltersChange={setFilters} editFromLibraryRef={editFromLibraryRef} />
   </>;
 }
 
@@ -100,14 +114,15 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
     }
   };
   const allowEditorReplacement = () => {
+    if (state.isPending()) return false;
     if (state.recoveryDraft) {
-      if (!window.confirm("Replace the recoverable Staff Builder draft? Cancel to keep it.")) return false;
-      state.declineDraft();
+      if (!window.confirm("Open another piece and keep the recoverable Staff Builder draft?")) return false;
+      state.keepRecoveryDraft();
     } else if (state.activeScore) {
-      const saved = state.library.pieces.find(piece => piece.id === state.activeSavedPieceId);
-      const unsaved = JSON.stringify(saved) !== JSON.stringify(state.activeScore);
+      const saved = state.storedLibrary.pieces.find(piece => piece.id === state.activeSavedPieceId);
+      const unsaved = !sameLibraryValue(saved, state.activeScore);
       if ((unsaved || state.libraryWriteFailed || state.issues.some(issue => issue.area === "draft"))
-        && !window.confirm("Replace the current Staff Builder draft? Cancel to keep it.")) return false;
+        && !window.confirm("Leave this editor? Download any unsaved work you want to keep. Recoverable drafts stay available.")) return false;
     }
     return true;
   };
@@ -151,7 +166,7 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
     });
   };
   if (rolodex || destination === "piano-rolodex") return <RolodexLibrary direct={destination === "piano-rolodex"} practiceAvailable={microphoneAvailable}
-    sourcesUnavailable={state.issues.some(issue => issue.area === "library")} sources={state.library.pieces} initialDraft={rolodex?.draft ?? passageDraft}
+    sourcesUnavailable={state.issues.some(issue => issue.area === "library")} sources={state.storedLibrary.pieces} initialDraft={rolodex?.draft ?? passageDraft}
     onExit={() => { if (destination === "piano-rolodex") { onNavigate?.("piece-library"); requestAnimationFrame(() => document.getElementById("score-workspace-title")?.focus()); } else if (allowViewExit()) { setRolodex(null); restoreFocus(); } }} onGuardChange={onAudioGuardChange} />;
   if (practicePiece) {
     return <PiecePracticeSession microphoneAvailable={microphoneAvailable} onAudioGuardChange={onAudioGuardChange} key={openedRun?.runId ?? practiceSourceScore?.id ?? practicePiece.sourceScoreId} onExit={() => { setPracticePiece(null); setOpenedRun(null); refreshRuns(); restoreFocus(); }} piece={practicePiece} recoveredRun={openedRun ?? undefined} sourceScore={practiceSourceScore ?? undefined} />;
@@ -171,15 +186,16 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
     setPracticePiece(projection.piece);
   };
   const openSavedStudyView = (pieceId: string, opener: HTMLButtonElement) => {
-    const result = readStaffBuilderLibrary(storage);
-    const piece = result.ok ? result.value.pieces.find(({ id }) => id === pieceId) : null;
-    if (!piece || (!directLibrary && state.activeScore)) {
-      setPieceFileStatus({ kind: "error", message: !result.ok ? result.message : !piece ? "That saved piece is no longer available. It may have been deleted." : "Return to the Piece Library before studying a saved piece." });
-      return;
-    }
-    studyOpenerRef.current = opener;
-    setStudyLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS));
-    setStudyPiece(piece);
+    void state.readSavedLibrary(result => {
+      const piece = result.ok ? result.value.pieces.find(({ id }) => id === pieceId) : null;
+      if (!piece || (!directLibrary && state.activeScore)) {
+        setPieceFileStatus({ kind: "error", message: !result.ok ? result.message : !piece ? "That saved piece is no longer available. It may have been deleted." : "Return to the Piece Library before studying a saved piece." });
+        return;
+      }
+      studyOpenerRef.current = opener;
+      setStudyLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS));
+      setStudyPiece(piece);
+    });
   };
   const savedPieces = <StaffBuilderLibrary direct={directLibrary} unavailable={state.issues.some(issue => issue.area === "library")} practiceAvailable={microphoneAvailable} filters={filters} onFiltersChange={onFiltersChange}
     activePieceId={state.activeSavedPieceId} onSavePassage={score => {
@@ -197,12 +213,12 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
     } catch {
       setPieceFileStatus({ kind: "error", message: "Prelude could not download that piece. Try again." });
     }
-  }} onDuplicate={(id, mode) => { if (allowViewExit() && allowEditorReplacement()) { const copy = state.duplicatePiece(id, mode); if (copy) enterEditor(id); } }} importPending={importPending} onImportFile={onImportFile} onOpen={id => {
+  }} onDuplicate={(id, mode) => { if (allowViewExit() && allowEditorReplacement()) { state.duplicatePiece(id, mode, undefined, () => enterEditor(id)); } }} importPending={importPending} onImportFile={onImportFile} onOpen={id => {
     if (!allowViewExit()) return;
     if (state.recoveryDraft?.score.id === id) state.restoreDraft();
-    else if (state.activeScore?.id !== id) { if (!allowEditorReplacement()) return; state.openPiece(id); }
+    else if (state.activeScore?.id !== id) { if (!allowEditorReplacement()) return; state.openPiece(id, () => enterEditor(id)); return; }
     enterEditor(id);
-  }} onStudy={openSavedStudyView} onPractice={launchPiecePractice} onPrint={setPrintPiece} onRename={state.renamePiece} pieces={state.library.pieces} practiceMetadataByPieceId={state.library.practiceMetadataByPieceId} />;
+  }} onStudy={openSavedStudyView} onPractice={launchPiecePractice} onPrint={setPrintPiece} onRename={state.renamePiece} localPieceIds={state.localPieceIds} pieces={state.library.pieces} practiceMetadataByPieceId={state.library.practiceMetadataByPieceId} />;
   return (
     <><div className="staff-builder-shell" hidden={studyPiece !== null} style={studyPiece ? { display: "none" } : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -252,6 +268,18 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
         </div>)}
       </div>
 
+      {(state.libraryWriteFailed || state.issues.some(issue => issue.area === "draft")) && <button type="button" disabled={state.pending} onClick={() => {
+        if (window.confirm("Download any local pieces you want to keep first. Reopen the saved library and replace this working view?")) state.reopenSavedLibrary();
+      }}>Reopen saved library</button>}
+      {state.draftReadError && <p role="alert">{state.draftReadError}</p>}
+      {!directLibrary && state.draftCopies.length > 0 && <section className="staff-builder-recovery" aria-label="Recoverable draft copies">
+        <h3>Recoverable drafts</h3>{state.draftCopies.map(copy => <div key={copy.slot}>
+          <span>{copy.draft.score.title} · <time dateTime={copy.draft.updatedAt}>{new Date(copy.draft.updatedAt).toLocaleString()}</time> </span>
+          <button type="button" disabled={state.pending} onClick={() => { if (allowViewExit() && allowEditorReplacement()) state.restoreCopy(copy); }}>Open draft</button>{" "}
+          <button type="button" onClick={() => setDownload(createStaffBuilderPieceDownload(copy.draft.score))}>Download draft</button>{" "}
+          <button type="button" disabled={state.pending} onClick={() => { if (window.confirm("Discard this saved draft copy?")) state.discardCopy(copy); }}>Discard draft</button>
+        </div>)}</section>}
+      {(state.libraryWriteFailed || state.issues.some(issue => issue.area === "draft")) && state.activeScore && <button type="button" onClick={() => setDownload(createStaffBuilderPieceDownload(state.activeScore!))}>Download local piece</button>}
       {!directLibrary && state.recoveryDraft && <section className="staff-builder-recovery" role="alert">
         <strong>A newer Staff Builder draft is available.</strong>
         <div className="flex gap-2"><button className="staff-builder-secondary-button" onClick={state.restoreDraft} type="button">Restore Draft</button><button className="staff-builder-secondary-button" onClick={state.declineDraft} type="button">Use Saved Version</button></div>
@@ -263,8 +291,8 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
               initialCaptureState={state.activeCaptureState}
               initialEditorPass={state.activeEditorPass}
               initialRhythmState={state.activeRhythmState}
-              key={state.activeScore.id}
-              onClose={() => { const opener = editFromLibraryRef.current;
+              key={`${state.activeScore.id}:${state.editorVisit}`}
+              onClose={() => { if (state.isPending() || !allowEditorReplacement()) return; const opener = editFromLibraryRef.current;
                 if (opener && onNavigate) {
                   onNavigate("piece-library");
                   requestAnimationFrame(() => {
@@ -276,7 +304,7 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
               onDraftChange={state.updateActiveDraft}
               onPracticePiece={launchPiecePractice}
               onValidatedSave={state.validateAndSave}
-              savingAvailable={!state.issues.some(({ area }) => area === "library" || area === "draft")}
+              savePending={state.pending} savingAvailable={!state.issues.some(({ area }) => area === "library" || area === "draft")}
               score={state.activeScore}
               sustainPedalLocksInput={sustainPedalLocksInput}
               onSustainPedalLocksInputChange={(enabled) => {
@@ -288,7 +316,7 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
             /></div>
         : !directLibrary && <div className="staff-builder-columns">
             {savedPieces}
-            {microphoneAvailable && <StaffBuilderPieceSetup onCreate={state.createPiece} onGuardChange={onAudioGuardChange} />}
+            {microphoneAvailable && <StaffBuilderPieceSetup onCreate={input => { if (!state.isPending() && allowEditorReplacement()) state.createPiece(input); }} onGuardChange={onAudioGuardChange} />}
           </div>}
       {!directLibrary && state.introductionOpen && <StaffBuilderIntroduction onClose={state.closeIntroduction} returnFocusRef={introductionOpenerRef} />}
       {printPiece && <StaffBuilderPrintFlow onClose={() => setPrintPiece(null)} score={printPiece} />}

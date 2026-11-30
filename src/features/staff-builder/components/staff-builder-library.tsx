@@ -6,8 +6,8 @@ import type { StaffBuilderScore } from "../staff-builder-types";
 import { validateStaffBuilderScore } from "../staff-builder-validation";
 
 export type LibraryFilters = { search: string; sort: StaffBuilderLibrarySort };
-export function StaffBuilderLibrary({ direct = false, importPending = false, unavailable = false, practiceAvailable = true, filters, onFiltersChange, activePieceId, pieces, practiceMetadataByPieceId, onDelete, onDownload, onDuplicate, onImportFile, onOpen, onStudy, onPractice, onPrint, onRename, onSavePassage }: Readonly<{
-  direct?: boolean; importPending?: boolean; unavailable?: boolean; practiceAvailable?: boolean; filters?: LibraryFilters; onFiltersChange?: (filters: LibraryFilters) => void;
+export function StaffBuilderLibrary({ direct = false, importPending = false, unavailable = false, practiceAvailable = true, localPieceIds = [], filters, onFiltersChange, activePieceId, pieces, practiceMetadataByPieceId, onDelete, onDownload, onDuplicate, onImportFile, onOpen, onStudy, onPractice, onPrint, onRename, onSavePassage }: Readonly<{
+  direct?: boolean; localPieceIds?: readonly string[]; importPending?: boolean; unavailable?: boolean; practiceAvailable?: boolean; filters?: LibraryFilters; onFiltersChange?: (filters: LibraryFilters) => void;
   activePieceId: string | null;
   pieces: readonly StaffBuilderScore[];
   practiceMetadataByPieceId: Readonly<Record<string, StaffBuilderPiecePracticeMetadata>>;
@@ -81,10 +81,12 @@ export function StaffBuilderLibrary({ direct = false, importPending = false, una
         visiblePieces.length === 0 ? <p>No matching pieces. Try another title or clear the search.</p> :
         <ul className="staff-builder-library-list">
           {visiblePieces.map((piece) => {
-            const practiceEligible = validateStaffBuilderScore(piece).length === 0;
+            const localOnly = localPieceIds.includes(piece.id);
+            const practiceEligible = !localOnly && validateStaffBuilderScore(piece).length === 0;
+            const practiceReason = localOnly ? "Save this local version before practicing it." : "Complete structural validation before practicing this piece.";
             const practiceReasonId = `staff-builder-practice-reason-${piece.id}`;
             const editButton = <button id={`edit-piece-${piece.id}`} aria-label={direct ? `Edit ${piece.title} in Staff Builder` : `Open ${piece.title}`} className="staff-builder-secondary-button" disabled={!practiceAvailable} onClick={() => onOpen(piece.id)} type="button">{direct ? "Edit in Staff Builder" : "Open"}</button>;
-            const practiceButton = <button aria-describedby={!practiceEligible ? practiceReasonId : undefined} aria-label={`Practice ${piece.title}`} className={direct ? "staff-builder-primary-button min-h-11" : "staff-builder-secondary-button"} id={`practice-piece-${piece.id}`} disabled={!practiceEligible || !practiceAvailable} onClick={() => onPractice(piece)} title={!practiceEligible ? "Complete structural validation before practicing this piece." : undefined} type="button">Practice</button>;
+            const practiceButton = <button aria-describedby={!practiceEligible ? practiceReasonId : undefined} aria-label={`Practice ${piece.title}`} className={direct ? "staff-builder-primary-button min-h-11" : "staff-builder-secondary-button"} id={`practice-piece-${piece.id}`} disabled={!practiceEligible || !practiceAvailable} onClick={() => onPractice(piece)} title={!practiceEligible ? practiceReason : undefined} type="button">Practice</button>;
             const management = <>
                   <button aria-label={`Download ${piece.title}`} className="staff-builder-secondary-button" onClick={() => onDownload(piece)} type="button">Download</button>
                   <button aria-label={`Print / PDF ${piece.title}`} className="staff-builder-secondary-button" onClick={() => onPrint(piece)} type="button">Print / PDF</button>
@@ -115,7 +117,7 @@ export function StaffBuilderLibrary({ direct = false, importPending = false, una
             </>;
             return (
               <li className="staff-builder-library-item" key={piece.id}>
-                <div><strong>{piece.title}</strong>{activePieceId === piece.id && <span className="ml-2 text-sky-300">Current piece</span>}<span className={practiceEligible ? "ml-2 text-emerald-300" : "ml-2 text-amber-300"}>{practiceEligible ? "Validated" : "Needs validation"}</span><div className="text-sm text-zinc-400">Updated {new Date(piece.updatedAt).toLocaleString()}</div>{!practiceEligible && <div className="text-sm text-amber-200" id={practiceReasonId}>Complete structural validation before practicing this piece.</div>}</div>
+                <div><strong>{piece.title}</strong>{activePieceId === piece.id && <span className="ml-2 text-sky-300">Current piece</span>}<span className={practiceEligible ? "ml-2 text-emerald-300" : "ml-2 text-amber-300"}>{localOnly ? "Local version · Unsaved" : practiceEligible ? "Validated" : "Needs validation"}</span><div className="text-sm text-zinc-400">Updated {new Date(piece.updatedAt).toLocaleString()}</div>{!practiceEligible && <div className="text-sm text-amber-200" id={practiceReasonId}>{practiceReason}</div>}</div>
                 <div className="flex flex-wrap gap-2">
                   {direct ? practiceButton : editButton}
                   <button aria-label={`Study View ${piece.title}`} className="staff-builder-secondary-button min-h-11" onClick={(event) => onStudy(piece.id, event.currentTarget)} type="button">Study View</button>

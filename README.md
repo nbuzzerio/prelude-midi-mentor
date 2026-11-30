@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.33 release candidate
+## Current Status — v2.9.34 release candidate
 
-The application version is **2.9.33**, derived from `package.json`. What's New entry 28 announces competing-tab protection for pitch-first Piece Practice. If a final save fails during Exit or Return to Targeted Practice, you can download temporary audio from the open run and retry the save. Physical MIDI acceptance is pending.
+The application version is **2.9.34**, derived from `package.json`. What’s New entry 29 announces cross-tab protection for pieces, recovery drafts and legacy practice presets. The production concurrency and offline recovery gates passed. Close older Prelude tabs before updating so all editors use the migrated library. Owner Human QA and Git integration are pending. [Migration and rollback](./docs/LIBRARY_MIGRATION.md) · [A4 validation](./docs/audits/2026-11-06-application-audit.md#a4--p1-whole-library-snapshots-can-overwrite-unrelated-changes)
+
+Version 2.9.33 introduced competing-tab protection for pitch-first Piece Practice. If a final save fails during Exit or Return to Targeted Practice, you can download temporary audio from the open run and retry the save. Physical MIDI acceptance is pending.
 
 Version 2.9.32 added remembered standalone practice settings and a safe startup destination, including offline. Settings explains how to reset these choices. An open exercise continues with its current setup, and reopening the mode applies defaults.
 

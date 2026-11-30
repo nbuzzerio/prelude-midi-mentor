@@ -11,6 +11,8 @@ import PracticeSessionExerciseEditor from "./practice-session-exercise-editor";
 
 function PresetNameInput({ name, onRename }: Readonly<{ name: string; onRename: (name: string) => void }>) {
   const [text, setText] = useState(name);
+  const [previousName, setPreviousName] = useState(name);
+  if (name !== previousName) { setPreviousName(name); setText(name); }
   return <label className="min-w-56 flex-1 font-semibold">Preset name<input className="mt-1 block w-full rounded border border-white/20 bg-zinc-900 p-2" value={text} onBlur={() => { if (!text.trim()) setText(name); }} onChange={(event) => { setText(event.target.value); if (event.target.value.trim()) onRename(event.target.value); }} /></label>;
 }
 

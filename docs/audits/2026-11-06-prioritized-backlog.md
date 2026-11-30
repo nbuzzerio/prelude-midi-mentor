@@ -13,7 +13,7 @@ Start here for the proposed work order. The [application audit](2026-11-06-appli
 | Improv summary, E9 | Valid 64,000-event missing-release fixture: median 7,391 ms summary versus 134 ms paired-input summary, executed in Node; summary runs synchronously in the review component | Highest measured performance priority; retain abnormal-input caveat |
 | Improv listing, E8 | Actual list APIs read 11,000 metadata rows to return 1,000, separately for collections and selected takes | Fix read amplification when touching library performance; latency remains unmeasured |
 | Score timing, E3 | Actual 512-measure resolver: median 0.443 ms per call on this desktop | Lower urgency to P3 pending device/end-to-end profiling |
-| Legacy import, U14 | Current component loses newer edited text when an older read resolves; oversized-file rejection clears the prior draft | Add a small, high-value draft-preservation fix |
+| Legacy import, U14 | The November 6 probe lost newer text when an older read resolved and cleared the draft on oversized input | U14 was corrected before the A4 baseline. Keep its read-generation and draft-preservation tests |
 | Rolodex focus, U16 | Pausing the focused Active row removes it and leaves focus on BODY in jsdom | Add mutation focus/announcement acceptance, beyond dialogs |
 | Melody evidence, A10/E10 | MIDI source time is dropped; synthetic delayed preparation input is admitted; high-rate input has no per-attempt evidence cap | Separate timing/provenance decision from input-budget resilience work |
 | Melody wording, U17 | Pitch 100% / Timing 0% can intentionally earn “mastered” | Clarify pitch-only scope without silently changing grading |
@@ -29,7 +29,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | --- | --- | --- | --- | --- |
 | 1 | Protect pitch-first history from failed saves and competing writers | P1; M then L | A2 delivered in 2.9.26. A3 corrected and browser-verified, owner QA pending | Retention, conflict, ownership, terminal-state policy |
 | 2 | Make every selectable arpeggio configuration safe | P1; S/M | A1: implemented, owner QA pending | Preserve theory spelling and unsupported-double-accidental boundary |
-| 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4/U14: executed store/component probes | Immediate stale-read fencing can be separate; durable concurrency needs a storage plan |
+| 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4 transactional correction verified in 2.9.34, awaiting owner QA and integration. U14 delivered earlier | Production two-tab and offline draft regression |
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
 | 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 executed; A8 source-confirmed | Separate preference fallback from feature-boundary design |
 | 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
@@ -44,7 +44,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 
 **A2 delivered in 2.9.26. A3 corrections are in the 2.9.33 candidate, awaiting owner QA and integration.** Pitch-first saves now check the exact predecessor and terminal state in the same IndexedDB transaction as the write and retention. A competing writer keeps its unsaved work in memory and can copy or print a local report. Fresh starts preserve unrelated active runs. Restart, recovery-card discard and intentional departure use the same evidence protections.
 
-The A3 follow-up records the before-and-after Chromium reproduction. Run the two-tab browser regression against a production build and confirm the report and offline recovery workflow during Human QA. Whole-library concurrency stays open under A4. [Application audit](2026-11-06-application-audit.md#a3--p1-competing-pitch-first-run-writers-can-resurrect-completed-runs)
+The A3 follow-up records the before-and-after Chromium reproduction. Run the two-tab browser regression against a production build and confirm the report and offline recovery workflow during Human QA. The separately verified 2.9.34 library correction is recorded under A4. [Application audit](2026-11-06-application-audit.md#a3--p1-competing-pitch-first-run-writers-can-resurrect-completed-runs)
 
 ### 2. Make selectable generators safe
 
@@ -56,9 +56,7 @@ Acceptance: every supported root/quality/direction/clef combination produces val
 
 ### 3. Preserve libraries and source drafts
 
-Source clusters: Staff Builder's `hooks/use-staff-builder-library.ts` and `components/staff-builder-session.tsx`; Practice Session's `practice-session-library.ts`, `components/practice-session-builder.tsx`, and `components/weekly-practice-import-dialog.tsx`. Split the small importer repair from the larger durable-library design.
-
-Acceptance: two tabs saving unrelated edits retain both; conflicting edits remain recoverable; a delayed import cannot replace newer library work; a failed/oversized file read leaves pasted text intact; edits after read start invalidate that read's result. Decide draft guarantees before coalescing writes or moving storage. Pair A4 with E2 so a faster save does not preserve the same data-loss mechanism.
+**A4 corrected and verified in the 2.9.34 candidate.** The Web Lock candidate lost an acknowledged addition. IndexedDB transactions now own the affected libraries and drafts. Five production profiles preserved all 400 acknowledged preset additions, independent score edits and competing drafts through offline restart. Migration and failure gates passed. Owner QA and integration remain pending. E2 editor performance remains separate. [Application audit and changed files](2026-11-06-application-audit.md#a4--p1-whole-library-snapshots-can-overwrite-unrelated-changes)
 
 ### 4. Reconcile notation and grading
 

@@ -301,6 +301,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Piece Practice now protects saved results when the same run is open in two tabs. If another tab saves first, you can still copy or print your practice report.",
   ],
+}, {
+  id: "2026-11-30-library-draft-protection",
+  sequence: 29,
+  title: "What's New in Prelude v2.9.34",
+  date: "2026-11-30",
+  version: "2.9.34",
+  changes: [
+    "You can save different pieces and practice presets from two tabs. If both tabs edit the same score, Prelude keeps the saved version and lets you recover or download your draft.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

@@ -1,3 +1,4 @@
+import { LIBRARY_KEYS } from "@/lib/storage/library-database";
 import {
   parseStaffBuilderDraft,
   parseStaffBuilderLibrary,
@@ -7,8 +8,8 @@ import {
 } from "./staff-builder-schema";
 
 export const STAFF_BUILDER_STORAGE_KEYS = {
-  library: "prelude-staff-builder-library-v1",
-  draft: "prelude-staff-builder-draft-v1",
+  library: LIBRARY_KEYS.pieces,
+  draft: LIBRARY_KEYS.primary,
   lastPieceId: "prelude-staff-builder-last-piece-id",
   introductionDismissed: "prelude-staff-builder-introduction-dismissed",
   sustainPedalLocksInput: "prelude-staff-builder-sustain-pedal-locks-input",
@@ -76,4 +77,15 @@ export function writeStaffBuilderValue(storage: StaffBuilderStorage, key: keyof 
 export function removeStaffBuilderValue(storage: StaffBuilderStorage, key: keyof typeof STAFF_BUILDER_STORAGE_KEYS): StaffBuilderStorageResult<null> {
   try { storage.removeItem(STAFF_BUILDER_STORAGE_KEYS[key]); return { ok: true, value: null }; }
   catch { return { ok: false, reason: "write-failed", message: "Stored Staff Builder data could not be cleared." }; }
+}
+
+/** The caller is inside the library read/write transaction and has validated this document and the affected predecessor. */
+export function writeStaffBuilderLibraryMutation(storage: StaffBuilderStorage, next: StaffBuilderLibrary, changedScoreId?: string) {
+  const raw = storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library);
+  const previous = raw === null ? null : JSON.parse(raw);
+  const originals = new Map<string, unknown>((previous?.pieces ?? []).map((piece: { id: string }) => [piece.id, piece]));
+  const pieces = next.pieces.map(piece => piece.id === changedScoreId ? piece : originals.get(piece.id) ?? piece);
+  const practiceMetadataByPieceId = Object.fromEntries(Object.entries(next.practiceMetadataByPieceId).map(([id, metadata]) =>
+    [id, { ...previous?.practiceMetadataByPieceId?.[id], ...metadata }]));
+  return writeStaffBuilderValue(storage, "library", { ...previous, ...next, pieces, practiceMetadataByPieceId });
 }

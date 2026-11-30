@@ -29,16 +29,17 @@ import { StaffBuilderLyricCuesPass } from "./staff-builder-lyric-cues-pass";
 
 const StaffBuilderStudyView = lazy(() => import("./staff-builder-study-view").then((module) => ({ default: module.StaffBuilderStudyView })));
 
-export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, initialEditorPass, initialRhythmState, onDraftChange, onValidatedSave, onClose, onGuardChange, onPracticePiece, savingAvailable, sustainPedalLocksInput, onSustainPedalLocksInputChange, validatedSavedSnapshot }: Readonly<{
+export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, initialEditorPass, initialRhythmState, onDraftChange, onValidatedSave, onClose, onGuardChange, onPracticePiece, savePending = false, savingAvailable, sustainPedalLocksInput, onSustainPedalLocksInputChange, validatedSavedSnapshot }: Readonly<{
   onGuardChange?: (guard: (() => boolean) | null) => void;
   score: StaffBuilderScore;
   initialCaptureState: StaffBuilderCaptureState;
   initialEditorPass: StaffBuilderEditorPass;
   initialRhythmState: StaffBuilderRhythmState;
   onDraftChange: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => unknown;
-  onValidatedSave: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => Readonly<{ ok: boolean }>;
+  onValidatedSave: (score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => Readonly<{ ok: boolean; draftSynchronized?: boolean }> | Promise<Readonly<{ ok: boolean; draftSynchronized?: boolean }>>;
   onClose: () => void;
   onPracticePiece: (score: StaffBuilderScore) => void;
+  savePending?: boolean;
   savingAvailable: boolean;
   sustainPedalLocksInput: boolean;
   onSustainPedalLocksInputChange: (enabled: boolean) => void;
@@ -101,7 +102,7 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
   const playFromHere = () => playback.playFromHere(fromHerePosition);
   const rhythmSelectionId = !editor.validation.active && editor.editorPass === "rhythm" ? editor.rhythm.selection?.eventId ?? null : null;
   const selectedAnnotationEventId = rhythmSelectionId && editor.score.measures[visibleMeasureIndex]?.events.some((event) => event.id === rhythmSelectionId) ? rhythmSelectionId : null;
-  const practiceReadiness = getStaffBuilderEditorPracticeReadiness({
+  const practiceReadiness = savePending ? { ready: false, reason: "Saving changes before practice." } : getStaffBuilderEditorPracticeReadiness({
     score: editor.score,
     validatedSavedSnapshot,
     issueCount: editor.validation.issues.length,
@@ -136,7 +137,7 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
   if (studyViewOpen) return <Suspense fallback={<p role="status">Opening Study View...</p>}><StaffBuilderStudyView onExit={() => setStudyViewOpen(false)} onHideAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set())} onLayerVisibilityChange={setAnnotationLayerVisibility} onShowAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} score={editor.score} visibleAnnotationLayers={visibleAnnotationLayers} /></Suspense>;
 
   return <section className={`staff-builder-panel${showMobileKeyboard ? " staff-builder-mobile-keyboard-open" : ""}`} aria-labelledby="staff-builder-workspace-title">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold" id="staff-builder-workspace-title" ref={workspaceHeadingRef} tabIndex={-1}>{editor.score.title}</h2><p className={savingAvailable ? "text-sky-300" : "text-amber-300"}>{savingAvailable ? `${editor.validation.issues.length === 0 ? "Ready to save" : "Needs validation"} · Draft saved automatically.` : "In memory · Local saving unavailable"}</p></div><div className="flex flex-wrap items-start gap-2"><div><button aria-describedby={!practiceReadiness.ready ? practiceReasonId : undefined} className="staff-builder-primary-button" disabled={!practiceReadiness.ready} onClick={() => onPracticePiece(editor.score)} type="button">Practice Piece</button>{!practiceReadiness.ready ? <p className="mt-1 max-w-xs text-sm text-amber-200" id={practiceReasonId}>{practiceReadiness.reason}</p> : null}</div><StaffBuilderCopyScore score={editor.score} /><StaffBuilderGuideHelp /><button className="staff-builder-secondary-button" onClick={onClose} type="button">Piece Library</button></div></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold" id="staff-builder-workspace-title" ref={workspaceHeadingRef} tabIndex={-1}>{editor.score.title}</h2><p className={savingAvailable ? "text-sky-300" : "text-amber-300"}>{savePending ? "Saving draft…" : savingAvailable ? `${editor.validation.issues.length === 0 ? "Ready to save" : "Needs validation"} · Draft saved automatically.` : "In memory · Local saving unavailable"}</p></div><div className="flex flex-wrap items-start gap-2"><div><button aria-describedby={!practiceReadiness.ready ? practiceReasonId : undefined} className="staff-builder-primary-button" disabled={!practiceReadiness.ready} onClick={() => onPracticePiece(editor.score)} type="button">Practice Piece</button>{!practiceReadiness.ready ? <p className="mt-1 max-w-xs text-sm text-amber-200" id={practiceReasonId}>{practiceReadiness.reason}</p> : null}</div><StaffBuilderCopyScore score={editor.score} /><StaffBuilderGuideHelp /><button className="staff-builder-secondary-button" onClick={onClose} type="button">Piece Library</button></div></div>
     <StaffBuilderClefControls disabled={editor.editingLocked || editor.validation.active} measureIndex={visibleMeasureIndex} onChange={editor.setMeasureClef} score={editor.score} />
     <div className="staff-builder-primary-editor-bar">
       <div className="staff-builder-primary-editor-main">
