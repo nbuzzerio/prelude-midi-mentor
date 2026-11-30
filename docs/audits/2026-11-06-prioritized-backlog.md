@@ -38,6 +38,8 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 9 | Clarify and protect Melody performance evidence | P2; M, separate behavior decisions | A10/E10/U17 executed synthetic cases | Timestamp clock mapping, uncertainty, accepted-evidence budget; grading unchanged unless approved |
 | 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | U12 direct entries implemented, pending owner acceptance. U13 starter program remains open. |
 
+**U11 follow-up:** The 2.9.32 release candidate includes standalone setup, safe destination restoration, storage feedback and reset protection for open exercises. Hosted MIDI choices stay local to the lesson. The UX audit records validation and remaining owner device acceptance. URL routing and browser history remain separate.
+
 ### 1. Protect pitch-first history
 
 Source cluster: `src/features/piece-practice/persistence/piece-practice-runs.ts`, its tests, and the owning save/resume callers identified in the scoped plan. Keep this work within the pitch-first domain; newer continuous/weekly stores provide design precedents without requiring engine consolidation.

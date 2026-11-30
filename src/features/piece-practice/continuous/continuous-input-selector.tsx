@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
+import { preferenceGeneration } from "@/lib/practice-preferences";
 import type { MidiInputInfo } from "@/lib/midi/midi-transport";
 import { loadContinuousInputPreference, resolveContinuousInput, saveContinuousInputPreference } from "./continuous-input-preference";
 
-export function ContinuousInputSelector({ inputs, onSelection, disabled = false }: Readonly<{
-  inputs: readonly MidiInputInfo[]; onSelection: (input: MidiInputInfo | null) => void; disabled?: boolean;
+export function ContinuousInputSelector({ inputs, onSelection, disabled = false, hosted = false }: Readonly<{
+  inputs: readonly MidiInputInfo[]; onSelection: (input: MidiInputInfo | null) => void; disabled?: boolean; hosted?: boolean;
 }>) {
-  const [preference, setPreference] = useState(() => loadContinuousInputPreference());
+  const [generation] = useState(() => preferenceGeneration("midi-input"));
+  const [preference, setPreference] = useState<Readonly<{ input: MidiInputInfo | null; message: string }>>(loadContinuousInputPreference);
   const selected = resolveContinuousInput(preference.input, inputs);
   useEffect(() => { onSelection(selected); }, [selected, onSelection]);
   return <div className="grid min-w-0 max-w-xl gap-2">
     <label className="grid gap-1">Physical MIDI Input<select className="min-h-11 w-full min-w-0 rounded border border-zinc-500 bg-zinc-950 p-2"
       value={selected?.id ?? ""} disabled={disabled} onChange={e => {
         const input = inputs.find(i => i.id === e.target.value) ?? null;
-        setPreference(saveContinuousInputPreference(input));
+        if (hosted) setPreference({ input, message: "This MIDI choice applies to this lesson." });
+        else if (generation !== preferenceGeneration("midi-input")) {
+          setPreference({ input, message: "This MIDI choice applies only to this visit. Reopen the mode to remember a device after reset." });
+        } else setPreference(saveContinuousInputPreference(input));
         onSelection(input); // Keep Prepare in the same commit as an explicit device change.
       }}>
       <option value="">Select a physical MIDI input</option>

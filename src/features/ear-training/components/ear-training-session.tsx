@@ -26,7 +26,7 @@ export default function EarTrainingSession({ initialConfig, onPracticeUnitComple
   /** Opt-in first prompt after the host has durably acknowledged Start. */
   hostedStart?: boolean;
 }> = {}) {
-  const settings = useEarTrainingSettings(initialConfig);
+  const settings = useEarTrainingSettings(initialConfig, !practiceSessionMode);
   const targetOptions = useMemo(() => ({ enabledDirections: settings.enabledDirections, enabledIntervals: settings.enabledIntervals }), [settings.enabledDirections, settings.enabledIntervals]);
   const {
     generateNextTarget,

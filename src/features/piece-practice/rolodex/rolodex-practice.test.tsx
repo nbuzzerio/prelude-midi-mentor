@@ -1,3 +1,5 @@
+import { StandalonePreferences } from "@/hooks/use-practice-preference";
+import { CONTINUOUS_INPUT_PREFERENCE_KEY } from "../continuous/continuous-input-preference";
 import type { ContinuousView } from "../continuous/continuous-session";
 import { assessContinuous } from "../continuous/continuous-assessment";
 import { useEffect } from "react";
@@ -44,6 +46,10 @@ describe("Rolodex A1 execution adapter", () => {
     fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "physical" } });
     v.unmount(); const next = render(tree(true));
     expect((screen.getByLabelText("Physical MIDI Input") as HTMLSelectElement).value).toBe("physical");
+    const saved = localStorage.getItem(CONTINUOUS_INPUT_PREFERENCE_KEY);
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: first.id } });
+    expect((screen.getByLabelText("Physical MIDI Input") as HTMLSelectElement).value).toBe(first.id);
+    expect(localStorage.getItem(CONTINUOUS_INPUT_PREFERENCE_KEY)).toBe(saved);
     expect(screen.queryByText("Native A1 boundary")).toBeNull(); fireEvent.click(screen.getByText("Prepare Saved Passage"));
     expect(screen.getByText("Native A1 boundary")).toBeTruthy(); next.unmount();
     render(<AppMidiContext.Provider value={{ ...value, connectedInputs: [first, { ...second, id: "new" }] }}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={host} /></AppMidiContext.Provider>);
@@ -98,10 +104,13 @@ describe("Rolodex A1 execution adapter", () => {
   });
   it("passes frozen music, range, BPM and exact policy without current-library lookup", () => {
     const { entry, store } = setup();
-    render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider>);
+    const conflicting = JSON.stringify({ schemaVersion: 1, entries: [{ pieceId: entry.score.id, first: entry.score.measures[1]!.id, last: entry.score.measures[1]!.id, bpm: 110 }] });
+    localStorage.setItem("prelude-practice-setup-continuous-passages", conflicting);
+    render(<StandalonePreferences.Provider value={true}><AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider></StandalonePreferences.Provider>);
     fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     expect(capture.passage).toMatchObject({ score: entry.score, start: 0, end: 1, bpm: 77, policy: entry.policy });
+    expect(localStorage.getItem("prelude-practice-setup-continuous-passages")).toBe(conflicting);
     expect(store.acknowledge).not.toHaveBeenCalled();
   });
   it("does not replace a running lesson target with concurrently edited progress settings", async () => {

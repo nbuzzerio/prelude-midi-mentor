@@ -1,3 +1,5 @@
+import { usePracticePreference, useRememberChanges } from "@/hooks/use-practice-preference";
+import { parsePieceSetup, usePassagePreference } from "../piece-practice-preferences";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import MidiStatus from "@/components/midi/midi-status";
 import PianoKeyboard from "@/components/notation/piano-keyboard";
@@ -85,12 +87,20 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   microphoneAvailable?: boolean;
   onAudioGuardChange?: (guard: ((proceed?: () => void) => boolean) | null) => void;
 }>) {
-  const [practiceMode, setPracticeMode] = useState<"pitch-first" | "continuous">("pitch-first");
-  const [selectedInput, setSelectedInput] = useState<PiecePracticeInputConfiguration>(DEFAULT_PIECE_PRACTICE_INPUT);
-  const [tolerancePreset, setTolerancePreset] = useState("Normal");
-  const [selectedStartMeasure, setSelectedStartMeasure] = useState(0);
-  const [selectedEndMeasure, setSelectedEndMeasure] = useState<number | null>(null);
-  const [selectedAssessmentFocus, setSelectedAssessmentFocus] = useState<PiecePracticeAssessmentFocus>("both");
+  const setup = usePracticePreference("piece", parsePieceSetup, !recoveredRun);
+  const measureIds = useMemo(() => piece.measures.map(measure => measure.sourceMeasureId), [piece.measures]);
+  const passage = usePassagePreference("pitch-passages", piece.sourceScoreId, measureIds, !recoveredRun);
+  // A projection without a source score can only show pitch-first. Keep the user's mode choice for scores that support both.
+  const [practiceMode, setPracticeMode] = useState<"pitch-first" | "continuous">(setup.saved?.mode ?? "pitch-first");
+  const [selectedInput, setSelectedInput] = useState<PiecePracticeInputConfiguration>(setup.saved?.input ?? DEFAULT_PIECE_PRACTICE_INPUT);
+  const [tolerancePreset, setTolerancePreset] = useState(setup.saved?.preset ?? "Normal");
+  const [selectedStartMeasure, setSelectedStartMeasure] = useState(passage.saved?.start ?? 0);
+  const [selectedEndMeasure, setSelectedEndMeasure] = useState<number | null>(passage.saved?.end ?? null);
+  const [selectedAssessmentFocus, setSelectedAssessmentFocus] = useState<PiecePracticeAssessmentFocus>(setup.saved?.focus ?? "both");
+  const configuration = useMemo(() => ({
+    schemaVersion: 1 as const, mode: practiceMode, focus: selectedAssessmentFocus, input: selectedInput, preset: tolerancePreset,
+  }), [practiceMode, selectedAssessmentFocus, selectedInput, tolerancePreset]);
+  useRememberChanges(configuration, setup.remember);
   const [sessionState, setSessionState] = useState<PiecePracticeSessionState | null>(() => recoveredRun ? hydratePiecePracticeRun(recoveredRun, now()) : null);
   const sessionRef = useRef(sessionState);
   const audioGuardRef = useRef<(() => boolean) | null>(null);
@@ -385,13 +395,19 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
           <select className="rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2" id="piece-practice-start-measure" onChange={(event) => {
             const nextStart = Number(event.target.value);
             setSelectedStartMeasure(nextStart);
-            setSelectedEndMeasure((current) => current !== null && current < nextStart ? nextStart : current);
+            const nextEnd = selectedEndMeasure === null ? null : Math.max(nextStart, selectedEndMeasure);
+            setSelectedEndMeasure(nextEnd);
+            passage.remember(nextStart, nextEnd, null);
           }} value={selectedStartMeasure}>
             {piece.measures.map((_measure, index) => <option key={index} value={index}>Measure {index + 1}</option>)}
           </select>
         </label>
         <label className="grid max-w-xs gap-2 font-medium" htmlFor="piece-practice-end-measure">End Measure <span className="text-sm font-normal text-zinc-400">Optional, inclusive</span>
-          <select className="rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2" id="piece-practice-end-measure" onChange={(event) => setSelectedEndMeasure(event.target.value === "" ? null : Number(event.target.value))} value={selectedEndMeasure ?? ""}>
+          <select className="rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2" id="piece-practice-end-measure" onChange={(event) => {
+            const end = event.target.value === "" ? null : Number(event.target.value);
+            setSelectedEndMeasure(end);
+            passage.remember(selectedStartMeasure, end, null);
+          }} value={selectedEndMeasure ?? ""}>
             <option value="">Through end</option>
             {piece.measures.slice(selectedStartMeasure).map((_measure, offset) => {
               const index = selectedStartMeasure + offset;

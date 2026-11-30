@@ -33,6 +33,8 @@ it("traps keyboard focus, supports Escape, restores the opener and explains unsu
   const view=render(<ExportSettingsDialog onClose={close} preferences={store} />);
   await act(async()=>{await store.load();}); expect(screen.getByText(/unavailable in this browser/)).toBeTruthy();
   const button=screen.getByRole("button",{name:"Close Settings"}); expect(document.activeElement).toBe(button);
-  fireEvent.keyDown(button,{key:"Tab"});expect(document.activeElement).toBe(button);
+  const reset = screen.getByRole("button", { name: "Reset practice preferences" });
+  fireEvent.keyDown(button, { key: "Tab" }); expect(document.activeElement).toBe(reset);
+  fireEvent.keyDown(reset, { key: "Tab", shiftKey: true }); expect(document.activeElement).toBe(button);
   fireEvent.keyDown(button,{key:"Escape"});expect(close).toHaveBeenCalledOnce();view.unmount();expect(document.activeElement).toBe(opener);opener.remove();
 });

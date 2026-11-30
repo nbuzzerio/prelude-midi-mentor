@@ -1,3 +1,4 @@
+import { usePracticePreference } from "@/hooks/use-practice-preference";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import InstrumentVolumeControl from "@/components/audio/instrument-volume-control";
@@ -9,7 +10,7 @@ import PianoKeyboard from "@/components/notation/piano-keyboard";
 import { PIANO_NOTE_DURATION_MS } from "@/features/flashcards/flashcard-timing";
 import FreeplayControls from "@/features/freeplay/components/freeplay-controls";
 import {
-  DEFAULT_FREEPLAY_NOTATION_CONTEXT,
+  DEFAULT_FREEPLAY_NOTATION_CONTEXT, parseFreeplaySetup,
   spellFreeplayMidiNumbers,
   type FreeplayChromaticPreference,
   type FreeplayNotationContext,
@@ -29,10 +30,12 @@ export default function FreeplaySession({
   isFocusMode,
   onToggleFocusMode,
 }: FreeplaySessionProps) {
+  const preference = usePracticePreference("freeplay", parseFreeplaySetup);
+  const key = preference.saved?.key;
   const [notationContext, setNotationContext] =
-    useState<FreeplayNotationContext>(DEFAULT_FREEPLAY_NOTATION_CONTEXT);
+    useState<FreeplayNotationContext>(key && key !== "no-key" ? { type: "key", keyId: key } : DEFAULT_FREEPLAY_NOTATION_CONTEXT);
   const [chromaticPreference, setChromaticPreference] =
-    useState<FreeplayChromaticPreference>("automatic");
+    useState<FreeplayChromaticPreference>(preference.saved?.spelling ?? "automatic");
   const [pointerKeyboardEpoch, setPointerKeyboardEpoch] = useState(0);
   const [virtualHeldNotes, setVirtualHeldNotes] = useState<ReadonlySet<number>>(
     new Set(),
@@ -276,9 +279,15 @@ export default function FreeplaySession({
       >
         <FreeplayControls
           chromaticPreference={chromaticPreference}
-          onChromaticPreferenceChange={setChromaticPreference}
+          onChromaticPreferenceChange={spelling => {
+            setChromaticPreference(spelling);
+            preference.remember({ schemaVersion: 1, key: notationContext.type === "key" ? notationContext.keyId : "no-key", spelling });
+          }}
           notationContext={notationContext}
-          onNotationContextChange={setNotationContext}
+          onNotationContextChange={context => {
+            setNotationContext(context);
+            preference.remember({ schemaVersion: 1, key: context.type === "key" ? context.keyId : "no-key", spelling: chromaticPreference });
+          }}
         />
 
         <div className="w-full">

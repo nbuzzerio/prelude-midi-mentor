@@ -89,6 +89,7 @@ export default function FlashcardSession({
   const showVirtualKeyboard = hostedPracticePresentation?.showVirtualKeyboard ?? !isFocusMode;
   // Practice configuration
   const {
+    hasSavedConfig,
     enabledExerciseTypes,
     enabledNoteCategories,
     enabledTriadPositions,
@@ -103,7 +104,7 @@ export default function FlashcardSession({
     toggleNoteCategory,
     toggleTriadPosition,
     toggleTriadQuality,
-  } = useFlashcardSettings(initialConfig);
+  } = useFlashcardSettings(initialConfig, !practiceSessionMode);
 
   const generationSettingsRef = useRef({
     enabledExerciseTypes,
@@ -122,7 +123,7 @@ export default function FlashcardSession({
     practiceTarget,
     startedAt,
   } = useFlashcardTarget({
-    generateOnMount: initialConfig !== undefined,
+    generateOnMount: initialConfig !== undefined || hasSavedConfig,
     enabledExerciseTypes,
     enabledNoteCategories,
     enabledTriadPositions,

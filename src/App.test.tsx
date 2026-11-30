@@ -1,3 +1,4 @@
+import { resetPracticePreferences } from "./lib/practice-preferences";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -21,6 +22,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetPracticePreferences();
   localStorage.removeItem(APP_UPDATE_STORAGE_KEY);
   Reflect.deleteProperty(navigator, "requestMIDIAccess");
 });
@@ -89,6 +91,45 @@ vi.mock("./components/midi/midi-diagnostic", () => ({
   default: () => <div>MIDI Diagnostic viewer</div>,
 }));
 
+describe("Remembered startup destination", () => {
+  it("shows a quiet storage notice after a guarded preference write and clears it on reset", () => {
+    localStorage.setItem("prelude-practice-setup-destination", "unreadable");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Melody" }));
+    const status = screen.getByRole("status", { name: "Practice preference storage" });
+    expect(status.textContent).toContain("Reset practice preferences in Settings");
+    expect(screen.getByText("Melody session")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset practice preferences" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+    expect(status.textContent).toBe("");
+    expect(screen.getByText("Melody session")).toBeTruthy();
+  });
+  it.each([["Flashcards", "Flashcard session"], ["Sequences", "Sequence session"]])("waits for Start before mounting restored %s", (label, session) => {
+    const first = render(<App />);
+    expect(screen.getByText("Free Play session")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(screen.getByText(session)).toBeTruthy();
+    first.unmount();
+    render(<App />);
+    expect(screen.getByRole("heading", { name: label })).toBeTruthy();
+    expect(screen.queryByText(session)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Start ${label}` }));
+    expect(screen.getByText(session)).toBeTruthy();
+  });
+
+  it("preserves guarded navigation and reopens the library after editing", () => {
+    const first = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sequences" }));
+    first.unmount();
+    render(<App />);
+    expect(screen.getByText("Saved pieces workspace")).toBeTruthy();
+    expect(screen.queryByText("Staff Builder Study View")).toBeNull();
+  });
+});
+
 describe("App focus mode", () => {
   it.each([["Piece Library", "Saved pieces workspace"], ["Piano Rolodex", "Saved passages workspace"]])("opens %s directly and honors its departure guard", (label, content) => {
     render(<App />);
@@ -106,7 +147,7 @@ describe("App focus mode", () => {
   it("opens Exports settings without remounting the feature or retained builder, preserving recording guard ownership", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    fireEvent.keyDown(screen.getByRole("dialog", { name: "Settings → Exports" }), { key: "f" });
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Settings" }), { key: "f" });
     expect(screen.getByRole("navigation", { name: "Prelude modes" }).hidden).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
@@ -115,7 +156,7 @@ describe("App focus mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
     const host=screen.getByText("Staff Builder Study View").closest("div");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(await screen.findByRole("dialog", { name: "Settings → Exports" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(screen.getByText("Staff Builder Study View").closest("div")).toBe(host);
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     expect(screen.getByText("Unsaved edit retained")).toBeTruthy();

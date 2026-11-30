@@ -1,3 +1,5 @@
+import { StandalonePreferences } from "@/hooks/use-practice-preference";
+import { resetPracticePreferences } from "@/lib/practice-preferences";
 import { resolveStaffBuilderMeasureContext } from "@/features/staff-builder/staff-builder-score";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
@@ -329,6 +331,41 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("Standalone Piece Practice settings", () => {
+  afterEach(() => { resetPracticePreferences(); });
+  it("keeps the preferred Continuous mode when a projection only supports pitch-first", () => {
+    const key = "prelude-practice-setup-piece";
+    localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, mode: "continuous", input: { mode: "keyboard" }, focus: "both", preset: "Normal" }));
+    render(<StandalonePreferences.Provider value={true}><PiecePracticeSession piece={piece()} onExit={vi.fn()} runStore={runStore()} /></StandalonePreferences.Provider>);
+    expect(screen.queryByLabelText("Continuous tempo")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Upper Staff"));
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ mode: "continuous", focus: "upper" });
+  });
+  it("restores input, tolerance and assessment without activating capture, and scopes measure endpoints to the piece", () => {
+    const open = (sourceScoreId: string) => render(<StandalonePreferences.Provider value={true}><PiecePracticeSession piece={{ ...piece(), sourceScoreId }} onExit={vi.fn()} runStore={runStore()} /></StandalonePreferences.Provider>);
+    const edit = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const selected = (label: string | RegExp) => (screen.getByLabelText(label) as HTMLSelectElement).value;
+    const first = open("one");
+    edit("Input", "microphone"); edit("Instrument", "ocarina"); edit("Pitch tolerance", "Tight");
+    fireEvent.click(screen.getByLabelText("Upper Staff"));
+    edit("Start Measure", "1"); edit(/^End Measure/, "1");
+    first.unmount();
+    const second = open("two");
+    expect(selected("Start Measure")).toBe("0");
+    expect(selected(/^End Measure/)).toBe("");
+    expect(selected("Instrument")).toBe("ocarina");
+    second.unmount();
+    open("one");
+    expect(selected("Start Measure")).toBe("1");
+    expect(selected(/^End Measure/)).toBe("1");
+    expect(selected("Pitch tolerance")).toBe("Tight");
+    expect((screen.getByLabelText("Upper Staff") as HTMLInputElement).checked).toBe(true);
+    expect(microphone.sessions).toHaveLength(0);
+    edit("Instrument", "violin"); edit("Input", "keyboard");
+    expect(screen.queryByLabelText("Instrument")).toBeNull();
+  });
 });
 
 describe("PiecePracticeSession", () => {
@@ -1230,9 +1267,12 @@ describe("PiecePracticeSession", () => {
     const projected = projectStaffBuilderPieceForPractice(score);
     if (!projected.ok) throw new Error("Invalid fixture");
     const store = runStore();
-    render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={projected.piece} runStore={store} sourceScore={score} />);
+    render(<StandalonePreferences.Provider value={true}><PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={projected.piece} runStore={store} sourceScore={score} /></StandalonePreferences.Provider>);
     fireEvent.click(screen.getByLabelText("Lower Staff"));
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
+    expect(localStorage.getItem("prelude-practice-setup-piece")).toContain('"lower"');
+    act(() => { resetPracticePreferences(); });
+    expect(mocks.inputOptions!.sessionState.assessmentFocus).toBe("lower");
     completeBySkipping();
     await screen.findByText("Completed practice saved.");
     const original = store.records.at(-1)!;
@@ -1241,6 +1281,8 @@ describe("PiecePracticeSession", () => {
     const focused = store.records.at(-1)!;
     expect(focused.runId).not.toBe(original.runId);
     expect(focused.configuration).toEqual({ startMeasureIndex: 1, endMeasureIndex: 1, assessmentFocus: "lower", inputConfiguration: { mode: "keyboard" } });
+    expect(localStorage.getItem("prelude-practice-setup-pitch-passages")).toBeNull();
+    expect(localStorage.getItem("prelude-practice-setup-piece")).toBeNull();
     expect(focused.sourceScore).toEqual(original.sourceScore);
     expect(focused.checkpoint.skipEvidence).toEqual([]);
     expect(focused.checkpoint.mistakeEvidence).toEqual([]);
@@ -1506,7 +1548,12 @@ describe("PiecePracticeSession", () => {
     const created = createPiecePracticeSession(focused, { startMeasureIndex: 0, startedAtMs: 100 });
     if (!created.ok) throw new Error("Expected session.");
     const recoveredRun = createPiecePracticeRun(score, created.state, 100);
-    render(<PiecePracticeSession now={() => 50_000} onExit={vi.fn()} piece={projected.piece} recoveredRun={recoveredRun} runStore={runStore()} sourceScore={score} />);
+    const remembered = JSON.stringify({ schemaVersion: 1, mode: "continuous", focus: "upper", input: { mode: "microphone", instrument: "ocarina", pitchToleranceCents: 25 }, preset: "Normal" });
+    localStorage.setItem("prelude-practice-setup-piece", remembered);
+    render(<StandalonePreferences.Provider value={true}><PiecePracticeSession now={() => 50_000} onExit={vi.fn()} piece={projected.piece} recoveredRun={recoveredRun} runStore={runStore()} sourceScore={score} /></StandalonePreferences.Provider>);
+    expect(localStorage.getItem("prelude-practice-setup-piece")).toBe(remembered);
+    expect(microphone.sessions).toHaveLength(0);
+    resetPracticePreferences();
     expect(screen.getByText("Recovered practice session")).toBeTruthy();
     expect(screen.getByText("Assessing: Lower Staff")).toBeTruthy();
     expect(mocks.inputOptions?.sessionState.clockPaused).toBe(true);

@@ -1,3 +1,4 @@
+import { StandalonePreferences } from "@/hooks/use-practice-preference";
 import { createRef, StrictMode, useState } from "react";
 import * as melodyGenerator from "../melody-generator";
 import { DEFAULT_MELODY_CONFIG, melodyConfigToSettings, type MelodyConfig } from "../melody-config";
@@ -60,6 +61,24 @@ describe("MelodySession", () => {
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
     Object.assign(globalThis, { runMelodyFrame: () => frame?.(0) });
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  });
+
+  it("restores timed setup after a restart and waits for a deliberate count-in", () => {
+    const factory = vi.fn(() => fakeAudio().context);
+    const open = () => render(<StandalonePreferences.Provider value={true}><MelodySession createAudioContext={factory} /></StandalonePreferences.Provider>);
+    const first = open();
+    fireEvent.change(screen.getByLabelText("Staff"), { target: { value: "bass" } });
+    fireEvent.change(screen.getByLabelText("Tempo"), { target: { value: "80" } });
+    fireEvent.click(screen.getByLabelText("Continuous Practice"));
+    fireEvent.change(screen.getByLabelText("Session duration"), { target: { value: "3" } });
+    first.unmount();
+    open();
+    expect((screen.getByLabelText("Staff") as HTMLSelectElement).value).toBe("bass");
+    expect((screen.getByLabelText("Tempo") as HTMLSelectElement).value).toBe("80");
+    expect((screen.getByLabelText("Session duration") as HTMLSelectElement).value).toBe("3");
+    expect(screen.getByRole("button", { name: /Begin Count-in/ })).toBeTruthy();
+    expect(factory).not.toHaveBeenCalled();
+    localStorage.removeItem("prelude-practice-setup-melody");
   });
 
   const timedConfig: MelodyConfig = { ...DEFAULT_MELODY_CONFIG, continuousPractice: true, continuousDurationMinutes: 1 };

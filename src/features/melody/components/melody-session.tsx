@@ -1,4 +1,5 @@
-import { DEFAULT_MELODY_CONFIG, melodyConfigToSettings, parseMelodyConfig, type MelodyConfig } from "../melody-config";
+import { usePracticePreference } from "@/hooks/use-practice-preference";
+import { DEFAULT_MELODY_CONFIG, melodyConfigToSettings, melodySettingsToConfig, parseMelodyConfig, type MelodyConfig } from "../melody-config";
 import { requireConfig } from "@/lib/config-validation";
 import { MelodySettingsControls, MelodyPracticeOptions } from "./melody-settings-controls";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
@@ -68,7 +69,7 @@ export type MelodySessionHandle = Readonly<{
 }>;
 
 export default function MelodySession({
-  initialConfig = DEFAULT_MELODY_CONFIG, onPracticeTargetReached, onPracticeResultChange, onPracticeActivityChange, ref,
+  initialConfig, onPracticeTargetReached, onPracticeResultChange, onPracticeActivityChange, ref,
   practiceSessionMode = false,
   hostedStart = false,
   hostedPracticePresentation,
@@ -88,7 +89,8 @@ export default function MelodySession({
   createAudioContext?: MelodyAudioFactory;
   nowMs?: () => number;
 }>) {
-  const [mountConfig] = useState(() => requireConfig(parseMelodyConfig(initialConfig)));
+  const preference = usePracticePreference("melody", parseMelodyConfig, !practiceSessionMode && initialConfig === undefined);
+  const [mountConfig] = useState(() => requireConfig(parseMelodyConfig(initialConfig ?? preference.saved ?? DEFAULT_MELODY_CONFIG)));
   const [settings, setSettings] = useState<MelodySettings>(() => melodyConfigToSettings(mountConfig));
   const [exercise, setExercise] = useState<MelodyExercise>(() => generateMelodyExercise(settings, seedFactory()));
   const [presentation, setPresentation] = useState<MelodyPresentationState>("setup");
@@ -569,7 +571,11 @@ export default function MelodySession({
     setContinuousInterrupted(false);
     resetReviewPresentation();
   };
-  const changeSetting = <K extends keyof MelodySettings>(key: K, value: MelodySettings[K]) => replaceExercise({ ...settings, [key]: value }, seedFactory());
+  const changeSetting = <K extends keyof MelodySettings>(key: K, value: MelodySettings[K]) => {
+    const next = { ...settings, [key]: value };
+    preference.remember(melodySettingsToConfig(next, { continuousPractice, continuousDurationMinutes }));
+    replaceExercise(next, seedFactory());
+  };
   const retrySame = () => {
     if (continuousSessionActiveRef.current) {
       prepareAttempt({ kind: "diagnostic" });
@@ -720,7 +726,13 @@ export default function MelodySession({
     {isMobilePlayMode ? <><p className="melody-mobile-play-context">Melody · {settings.tempoBpm} BPM · {settings.measureCount} {settings.measureCount === 1 ? "measure" : "measures"}</p>{!isHostedPresentation && <button className="mobile-play-exit rounded-lg border border-sky-400/60 bg-zinc-950/95 px-3 py-2 text-sm font-semibold text-sky-100 shadow-lg" onClick={handleExitMobilePlay} type="button">Exit Mobile Play</button>}</> : null}
     <p aria-live="polite" className="sr-only">{statusMessage}</p>
     {presentation === "setup" && !practiceSessionMode && <MelodySettingsControls settings={settings} onChange={changeSetting}>
-      <MelodyPracticeOptions continuousPractice={continuousPractice} continuousDurationMinutes={continuousDurationMinutes} onContinuousPracticeChange={setContinuousPractice} onDurationChange={setContinuousDurationMinutes} />
+      <MelodyPracticeOptions continuousPractice={continuousPractice} continuousDurationMinutes={continuousDurationMinutes} onContinuousPracticeChange={value => {
+        setContinuousPractice(value);
+        preference.remember(melodySettingsToConfig(settings, { continuousPractice: value, continuousDurationMinutes }));
+      }} onDurationChange={value => {
+        setContinuousDurationMinutes(value);
+        preference.remember(melodySettingsToConfig(settings, { continuousPractice, continuousDurationMinutes: value }));
+      }} />
     </MelodySettingsControls>}
     {presentation !== "results" && presentation !== "review" && <div className="melody-practice" data-keyboard-visible={showVirtualKeyboard}>
       <div className="melody-reading-controls">

@@ -113,6 +113,24 @@ Top-level location is React state defaulting to Free Play (`App.tsx:25–40`). M
 
 **Acceptance:** configure a task, visit Tuner, return; reload a bookmarked destination; Back/Forward during active/unsaved work; focus lands at the destination's meaningful heading. Keep performance evidence distinct from navigation preferences.
 
+**Implementation status (U11):** The 2.9.32 candidate remembers standalone setup and the safe startup destination. Flashcards and Sequences require Start on a cold launch. Staff Builder returns to Piece Library on restart. Browser history and bookmark routing remain separate navigation work.
+
+| Standalone mode | Choices restored |
+| --- | --- |
+| Flashcards | Clef, note categories, notes/triads, qualities, inversions, target names and virtual chord replay |
+| Sequences | Clef, exercise, roots, intervals, scales, arpeggios and directions, scale repertoire/order, progression keys/templates, target names and whole-sequence display |
+| Ear Training | Selected intervals and directions |
+| Melody | Staff, key, measure count, tempo, supported difficulty, continuous practice and its duration |
+| Free Play | Notation key and chromatic spelling |
+| Piece Practice | Practice mode, assessed staff, keyboard/acoustic input, instrument, tolerance and pitch-first passage |
+| Continuous Tempo | Passage and quarter-note BPM per piece. The existing physical input preference requires a matching connected port. |
+
+Settings includes **Reset practice preferences**. Each mode validates its local record. The two passage lists each retain up to 16 piece IDs and resolve endpoints by measure ID. Instruments, setup and display choices can be restored without retaining an input consumer. Feedback and instrument volumes already have shared stores. Export location, lesson/repertoire selections, instrument calibration tolerance and acoustic diagnostics keep their existing owners. Targets, timing, calibration observations, recording consent, temporary keyboard visibility and fullscreen views belong to the current interaction. Saved run configurations and frozen prescriptions belong to their evidence stores.
+
+Reset keeps the open exercise and its evidence intact. Edits in a setup that was open during reset apply to the current visit. Reopening loads defaults and enables saving again. A successful write clears the warning for that preference. Denied storage, failed writes and incompatible records have distinct feedback. Reset is the explicit way to replace an unreadable record. A hosted lesson can use a previously selected, connected MIDI port and choose another for that lesson. Its choice does not replace the standalone device hint.
+
+**Final verification for 2.9.32.** All 351 focused tests in 15 files and all 5,009 tests in 327 files passed. Eight Chrome scenarios passed on the production build, including reset during an open exercise, recovery from failed writes, preservation of incompatible records, reopening a retained early-stop report and relaunching the installed PWA offline. Browser checks used synthetic MIDI. Physical-device acceptance remains with the owner.
+
 ### U12 — Enhancement: Practicing saved music should not require finding authoring tools
 
 Piece Library, Study View, Piece Practice, and Practice Rolodex are entered through Staff Builder (`staff-builder-session.tsx:99`, `staff-builder-library.tsx:62–70`). “Staff Builder” communicates creation, not playing existing repertoire.

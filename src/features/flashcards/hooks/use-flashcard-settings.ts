@@ -1,5 +1,6 @@
-import { DEFAULT_FLASHCARD_CONFIG, flashcardConfigToSettings, type FlashcardConfig } from "../flashcard-config";
-import { useCallback, useState } from "react";
+import { usePracticePreference, useRememberChanges } from "@/hooks/use-practice-preference";
+import { DEFAULT_FLASHCARD_CONFIG, flashcardConfigToSettings, flashcardSettingsToConfig, parseFlashcardConfig, type FlashcardConfig } from "../flashcard-config";
+import { useCallback, useMemo, useState } from "react";
 import type {
   PracticeClefMode,
   PracticeExerciseType,
@@ -9,8 +10,9 @@ import type {
 } from "@/types/practice";
 import { toggleRequiredSetValue } from "@/lib/toggle-required-set-value";
 
-export function useFlashcardSettings(initialConfig: FlashcardConfig = DEFAULT_FLASHCARD_CONFIG) {
-  const [initial] = useState(() => flashcardConfigToSettings(initialConfig));
+export function useFlashcardSettings(initialConfig?: FlashcardConfig, standalone = true) {
+  const preference = usePracticePreference("flashcards", parseFlashcardConfig, standalone && initialConfig === undefined);
+  const [initial] = useState(() => flashcardConfigToSettings(initialConfig ?? preference.saved ?? DEFAULT_FLASHCARD_CONFIG));
   const [mode, setMode] = useState<PracticeClefMode>(initial.mode);
   const [showTargetName, setShowTargetName] = useState(initial.showTargetName);
 
@@ -60,7 +62,17 @@ export function useFlashcardSettings(initialConfig: FlashcardConfig = DEFAULT_FL
     );
   }, []);
 
+  const config = useMemo(() => flashcardSettingsToConfig({
+    mode, showTargetName, replayCorrectVirtualChords, enabledExerciseTypes,
+    enabledNoteCategories, enabledTriadPositions, enabledTriadQualities,
+  }), [
+    mode, showTargetName, replayCorrectVirtualChords, enabledExerciseTypes,
+    enabledNoteCategories, enabledTriadPositions, enabledTriadQualities,
+  ]);
+  useRememberChanges(config, preference.remember);
+
   return {
+    hasSavedConfig: preference.saved !== undefined,
     enabledExerciseTypes,
     enabledNoteCategories,
     enabledTriadPositions,

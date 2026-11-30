@@ -130,3 +130,9 @@ export function hasCompatibleProgressionSelection(
   );
 }
 
+
+export function parseSequenceDisplay(value: unknown) {
+  return parseConfig<{ schemaVersion: 1; wholeSequence: boolean }>(value, {
+    schemaVersion: enumField([1]), wholeSequence: booleanField,
+  });
+}

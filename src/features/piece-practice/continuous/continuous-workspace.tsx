@@ -1,3 +1,4 @@
+import { usePassagePreference } from "../piece-practice-preferences";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
 import MidiStatus from "@/components/midi/midi-status";
@@ -28,9 +29,12 @@ export function ContinuousWorkspace({ score, onExit, onPitchFirst, onGuardChange
   onGuardChange?: (guard: (() => boolean) | null) => void; store?: ContinuousStore;
 }>) {
   const midi = useContext(AppMidiContext);
-  const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(Math.min(1, score.measures.length - 1));
-  const [bpm, setBpm] = useState(Math.max(40, Math.min(120, score.tempoBpm)));
+  const measureIds = useMemo(() => score.measures.map(measure => measure.id), [score.measures]);
+  const passage = usePassagePreference("continuous-passages", score.id, measureIds);
+  const [start, setStart] = useState(passage.saved?.start ?? 0);
+  const [end, setEnd] = useState(passage.saved?.end ?? Math.min(1, score.measures.length - 1));
+  const [bpm, setBpm] = useState(passage.saved?.bpm ?? Math.max(40, Math.min(120, score.tempoBpm)));
+  const changeEnd = (next: number) => { setEnd(next); passage.remember(start, next, bpm); };
   const [inputChoice, setSelectedInput] = useState<MidiInputInfo | null>(null);
   const [frozenInput, setFrozenInput] = useState<MidiInputInfo | null>(null);
   const [frozen, setFrozen] = useState<ContinuousPassage | null>(null);
@@ -50,14 +54,18 @@ export function ContinuousWorkspace({ score, onExit, onPitchFirst, onGuardChange
     <div className="flex flex-wrap gap-3"><button className={button} onClick={onPitchFirst} type="button">Pitch-first</button><strong className="self-center">Continuous tempo selected</strong></div>
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="grid gap-1">Start measure<select className={field} value={start} onChange={(e) => {
-        setStart(Number(e.target.value));
+        const next = Number(e.target.value);
+        setStart(next); passage.remember(next, end, bpm);
       }}>{score.measures.map((m, i) => <option value={i} key={m.id}>{i + 1}</option>)}</select></label>
-      <label className="grid gap-1">End measure (inclusive)<select className={field} value={end} onChange={(e) => setEnd(Number(e.target.value))}>
+      <label className="grid gap-1">End measure (inclusive)<select className={field} value={end} onChange={(e) => changeEnd(Number(e.target.value))}>
         {score.measures.map((m, i) => <option value={i} disabled={i < start || i - start >= CONTINUOUS_MAX_MEASURES} key={m.id}>{i + 1}</option>)}</select></label>
-      <label className="grid gap-1">Quarter-note BPM (40–120)<input className={field} type="number" min={40} max={120} step={1} value={bpm} onChange={(e) => setBpm(Number(e.target.value))} /></label>
+      <label className="grid gap-1">Quarter-note BPM (40–120)<input className={field} type="number" min={40} max={120} step={1} value={bpm} onChange={(e) => {
+        const next = Number(e.target.value);
+        setBpm(next); passage.remember(start, end, next);
+      }} /></label>
     </div>
     <div className="flex flex-wrap items-center gap-2" aria-label="Passage length shortcuts"><span>From selected start:</span>{[4, 8, 16].map(length =>
-      <button className={button} type="button" key={length} disabled={start + length > score.measures.length} onClick={() => setEnd(start + length - 1)}>{length} measures</button>)}</div>
+      <button className={button} type="button" key={length} disabled={start + length > score.measures.length} onClick={() => changeEnd(start + length - 1)}>{length} measures</button>)}</div>
     {!validRange && <p role="alert">Choose an end at or after the start, within 16 complete measures. Your selected endpoints have not been shortened.</p>}
     <p>3/4: three quarter pulses. 4/4: four quarter pulses. 6/8: two dotted-quarter pulses; at {bpm} quarter BPM, dotted-quarter tempo is {Number((bpm / 1.5).toFixed(1))}.</p>
     {midi && <MidiStatus deviceName={selectedInput?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { void midi.connectMidi(); }} />}

@@ -1,3 +1,5 @@
+import { StandalonePreferences } from "@/hooks/use-practice-preference";
+import { ExportSettingsDialog } from "@/components/export-settings-dialog";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,6 +133,41 @@ function renderInteractiveSession() {
 }
 
 describe("FreeplaySession notation settings", () => {
+  it("keeps playing with the open setup after Reset and remembers new edits only after reopening", () => {
+    const open = () => render(<StandalonePreferences.Provider value={true}><FreeplaySession isFocusMode={false} onToggleFocusMode={vi.fn()} /></StandalonePreferences.Provider>);
+    const edit = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const first = open();
+    edit("Key", "f-major");
+    edit("Chromatic spelling preference", "prefer-flats");
+    const dialog = render(<ExportSettingsDialog onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reset practice preferences" }));
+    dialog.unmount();
+    expect(screen.getByTestId("staff-signature").textContent).toBe("f-major");
+    edit("Key", "g-major");
+    expect(screen.getByTestId("staff-signature").textContent).toBe("g-major");
+    expect(localStorage.getItem("prelude-practice-setup-freeplay")).toBeNull();
+    first.unmount();
+    open();
+    expect((screen.getByLabelText("Key") as HTMLSelectElement).value).toBe("no-key");
+    expect((screen.getByLabelText("Chromatic spelling preference") as HTMLSelectElement).value).toBe("automatic");
+    edit("Key", "d-major");
+    expect(JSON.parse(localStorage.getItem("prelude-practice-setup-freeplay")!)).toMatchObject({ key: "d-major", spelling: "automatic" });
+    localStorage.removeItem("prelude-practice-setup-freeplay");
+  });
+  it("restores independent spelling and key choices with an empty silent keyboard", () => {
+    const open = () => render(<StandalonePreferences.Provider value={true}><FreeplaySession isFocusMode={false} onToggleFocusMode={vi.fn()} /></StandalonePreferences.Provider>);
+    const first = open();
+    fireEvent.change(screen.getByLabelText("Key"), { target: { value: "f-major" } });
+    fireEvent.change(screen.getByLabelText("Chromatic spelling preference"), { target: { value: "prefer-flats" } });
+    first.unmount();
+    open();
+    expect(screen.getByTestId("staff-signature").textContent).toBe("f-major");
+    expect((screen.getByLabelText("Chromatic spelling preference") as HTMLSelectElement).value).toBe("prefer-flats");
+    expect(screen.getByTestId("staff-notes").textContent).toBe("");
+    expect(mocks.playGrandPianoNote).not.toHaveBeenCalled();
+    localStorage.removeItem("prelude-practice-setup-freeplay");
+  });
+
   it("starts with No Key and Automatic", () => {
     renderSession();
 

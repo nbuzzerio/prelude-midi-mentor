@@ -1,3 +1,5 @@
+import { usePracticePreference } from "@/hooks/use-practice-preference";
+import { parseSequenceDisplay } from "../sequence-config";
 import type { SequenceConfig } from "../sequence-config";
 import { PlayingViewDetails } from "@/components/playing-view-details";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -90,6 +92,7 @@ export default function SequenceSession({
   const showVirtualKeyboard = hostedPracticePresentation?.showVirtualKeyboard ?? !isFocusMode;
   // Sequence configuration
   const {
+    hasSavedConfig,
     scalePracticeMode,
     scaleRepertoire,
     enabledArpeggios,
@@ -118,7 +121,7 @@ export default function SequenceSession({
     toggleScaleDirection,
     setScalePracticeMode,
     changeScaleRepertoire,
-  } = useSequenceSettings(initialConfig);
+  } = useSequenceSettings(initialConfig, !practiceSessionMode);
 
   const generationSettingsRef = useRef({
     scalePracticeMode,
@@ -147,7 +150,7 @@ export default function SequenceSession({
     completeRepertoireTarget,
     repertoireTraversal,
   } = useSequenceTarget({
-    generateOnMount: initialConfig !== undefined,
+    generateOnMount: initialConfig !== undefined || hasSavedConfig,
     scalePracticeMode,
     scaleRepertoire,
     enabledArpeggios,
@@ -206,7 +209,8 @@ export default function SequenceSession({
     practiceResultRef.current = result;
     onPracticeResultChange?.(result);
   }, [onPracticeResultChange]);
-  const [showWholeSequence, setShowWholeSequence] = useState(false);
+  const display = usePracticePreference("sequence-display", parseSequenceDisplay, !practiceSessionMode && initialConfig === undefined);
+  const [showWholeSequence, setShowWholeSequence] = useState(display.saved?.wholeSequence ?? false);
 
   const midiHeldNotesRef = useRef<ReadonlySet<number>>(new Set());
   const virtualHeldNotesRef = useRef<ReadonlySet<number>>(new Set());
@@ -842,7 +846,7 @@ export default function SequenceSession({
           onCorrect={handleSimulateCorrect}
           onIncorrect={handleSimulateIncorrect}
           onToggleFocusMode={handleToggleFocusMode}
-          onShowWholeSequenceChange={setShowWholeSequence}
+          onShowWholeSequenceChange={wholeSequence => { setShowWholeSequence(wholeSequence); display.remember({ schemaVersion: 1, wholeSequence }); }}
           sequenceTarget={sequenceTarget}
           showWholeSequence={showWholeSequence}
           showTargetName={showTargetName}

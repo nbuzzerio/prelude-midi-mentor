@@ -1,28 +1,39 @@
 import type { MidiInputInfo } from "@/lib/midi/midi-transport";
+import { CONTINUOUS_INPUT_PREFERENCE_KEY } from "@/lib/practice-preferences";
 
-export const CONTINUOUS_INPUT_PREFERENCE_KEY = "prelude-continuous-midi-input-v1";
+export { CONTINUOUS_INPUT_PREFERENCE_KEY };
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
-type Preference = Readonly<{ input: MidiInputInfo | null; message: string }>;
+type Preference = Readonly<{ input: MidiInputInfo | null; message: string; status: "ready" | "saved" | "incompatible" | "unavailable" | "write-failed" }>;
 const browserStorage = () => window.localStorage;
+const maxStoredLength = 4_096;
 
 /** A selection hint, never proof of connection, activity or physical timing acceptance. */
 export function loadContinuousInputPreference(storage: () => Storage = browserStorage): Preference {
+  let text: string | null;
+  try { text = storage().getItem(CONTINUOUS_INPUT_PREFERENCE_KEY); }
+  catch { return { input: null, status: "unavailable", message: "The remembered MIDI input could not be loaded. Allow site storage to remember a device." }; }
+  if (text === null) return { input: null, status: "ready", message: "" };
   try {
-    const text = storage().getItem(CONTINUOUS_INPUT_PREFERENCE_KEY);
-    if (text === null) return { input: null, message: "" };
+    if (text.length > maxStoredLength) throw Error("Oversized preference");
     const record = JSON.parse(text);
-    if (record?.version !== 1 || !(record.input === null || (typeof record.input?.id === "string" && record.input.id.length > 0
+    if (record?.version !== 1 || Object.keys(record).length !== 2 || !(record.input === null || (typeof record.input?.id === "string" && record.input.id.length > 0 && Object.keys(record.input).length === 2
       && (record.input.name === null || typeof record.input.name === "string")))) throw Error("Invalid preference");
-    return { input: record.input === null ? null : { id: record.input.id, name: record.input.name }, message: "" };
-  } catch { return { input: null, message: "The remembered MIDI input could not be loaded. Select your physical input explicitly." }; }
+    return { input: record.input === null ? null : { id: record.input.id, name: record.input.name }, status: "ready", message: "" };
+  } catch { return { input: null, status: "incompatible", message: "The saved MIDI preference was preserved. Choose Reset practice preferences in Settings, then reopen the mode to remember a new device." }; }
 }
 
 export function saveContinuousInputPreference(input: MidiInputInfo | null, storage: () => Storage = browserStorage): Preference {
   if (input && !input.id) throw Error("Select an input with a usable browser identity.");
+  const current = loadContinuousInputPreference(storage);
+  if (current.status === "incompatible" || current.status === "unavailable") {
+    return { input, status: current.status, message: `This choice applies only to this tab. ${current.message}` };
+  }
   try {
-    storage().setItem(CONTINUOUS_INPUT_PREFERENCE_KEY, JSON.stringify({ version: 1, input }));
-    return { input, message: "" };
-  } catch { return { input, message: "This input is selected for this tab, but could not be remembered. Select it again after reloading." }; }
+    const encoded = JSON.stringify({ version: 1, input: input && { id: input.id, name: input.name } });
+    if (encoded.length > maxStoredLength) return { input, status: "write-failed", message: "This port identity is too long to remember. It is selected for this tab." };
+    storage().setItem(CONTINUOUS_INPUT_PREFERENCE_KEY, encoded);
+    return { input, status: "saved", message: "" };
+  } catch { return { input, status: "write-failed", message: "The MIDI input choice applies only to this tab. Check available storage and select the device again." }; }
 }
 
 /** Never infer identity from enumeration order or a matching name after an ID change. */

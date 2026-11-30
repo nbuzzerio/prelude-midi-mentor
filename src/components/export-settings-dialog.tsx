@@ -1,10 +1,12 @@
-import { useId, useLayoutEffect, useRef } from "react";
+import { resetPracticePreferences } from "@/lib/practice-preferences";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useExportPreferences } from "@/hooks/use-export-preferences";
 import { exportNativeApi } from "@/lib/files/native-save";
 import type { ExportPreferences } from "@/lib/files/export-preferences";
 
 export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClose: () => void; preferences?: ExportPreferences }>) {
   const { state, store } = useExportPreferences(preferences);
+  const [resetMessage, setResetMessage] = useState("");
   const supported = Boolean(exportNativeApi()), id = useId(), dialog = useRef<HTMLDialogElement>(null), close = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -24,7 +26,8 @@ export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClos
       else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }} tabIndex={-1}>
-      <h2 id={`${id}-title`} className="text-xl font-bold">Settings → Exports</h2>
+      <h2 id={`${id}-title`} className="text-xl font-bold">Settings</h2>
+      <h3 className="font-semibold">Exports</h3>
       <p id={`${id}-help`}>The preferred folder suggests where Save As starts. It does not save automatically or change Chrome’s global download location. This preference is local to this browser/device and may need renewed permission.</p>
       {!supported && <p>Preferred folders are unavailable in this browser or context. Normal browser downloads remain available.</p>}
       <p className="break-all">Current folder: {state.loaded ? state.directory?.name ?? "None selected" : "Loading…"}</p>
@@ -34,6 +37,13 @@ export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClos
         <button className={button} type="button" disabled={!supported || state.busy || !state.loaded} onClick={() => { void store.choose(); }}>Choose Preferred Folder</button>
         <button className={button} type="button" disabled={!supported || !state.directory || state.busy} onClick={() => { void store.renew(); }}>Check/Renew Access</button>
         <button className={button} type="button" disabled={(!state.directory && !state.message) || state.busy} onClick={() => { void store.forget(); }}>Forget Folder</button>
+      </div>
+      <h3 className="font-semibold">Remembered practice settings</h3>
+      <p>Reset standalone settings, remembered measure ranges, MIDI input choice and startup destination. Your current exercise continues. Edits in the open setup apply only to this visit. Reopen the mode to start from defaults and remember new choices. Your pieces, recordings, reports and progress stay available.</p>
+      <button className={button} type="button" onClick={() => setResetMessage(resetPracticePreferences()
+        ? "Practice preferences reset." : "Storage is unavailable. Some preferences could not be reset.")}>Reset practice preferences</button>
+      {resetMessage && <p role="status">{resetMessage}</p>}
+      <div>
         <button ref={close} className={button} type="button" disabled={state.busy} onClick={onClose}>Close Settings</button>
       </div>
   </dialog>;

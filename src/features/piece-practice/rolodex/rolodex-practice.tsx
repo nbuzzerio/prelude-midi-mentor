@@ -117,7 +117,7 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
     {!input && !lessonHost?.finished && <>
       <p>Measures {entry.start + 1}–{entry.end + 1} · {entry.bpm} quarter BPM · Piano Continuous Tempo. Music comes from the saved snapshot.</p>
       {midi && <MidiStatus deviceName={selected?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { void midi.connectMidi(); }} />}
-      <ContinuousInputSelector inputs={inputs} onSelection={setSelected} disabled={lessonHost?.active === false} />
+      <ContinuousInputSelector inputs={inputs} onSelection={setSelected} hosted={Boolean(lessonHost)} disabled={lessonHost?.active === false} />
       <p>Connect a physical MIDI piano and allow MIDI access. Virtual keys and microphones cannot start this profile.</p>
       <button className={rolodexButton} type="button" disabled={Boolean(unavailable) || !selected || midi?.status !== "connected" || lessonHost?.active === false} onClick={() => { if (selected && !playability(entry)) setInput({ ...selected }); }}>Prepare Saved Passage</button>
       <button className={rolodexButton} onClick={exit} type="button" disabled={pending > 0}>{lessonHost ? lessonHost.finishLabel ?? "Finish Lesson" : "Return to Rolodex"}</button>

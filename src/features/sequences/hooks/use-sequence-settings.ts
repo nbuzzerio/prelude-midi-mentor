@@ -1,6 +1,7 @@
+import { usePracticePreference, useRememberChanges } from "@/hooks/use-practice-preference";
 import { isSelectableRepertoire, type ScalePracticeMode, type ScaleRepertoireId } from "../scale-repertoire";
-import { DEFAULT_SEQUENCE_CONFIG, sequenceConfigToSettings, type SequenceConfig, hasCompatibleProgressionSelection } from "../sequence-config";
-import { useCallback, useState } from "react";
+import { DEFAULT_SEQUENCE_CONFIG, sequenceConfigToSettings, sequenceSettingsToConfig, parseSequenceConfig, type SequenceConfig, hasCompatibleProgressionSelection } from "../sequence-config";
+import { useCallback, useMemo, useState } from "react";
 
 import { toggleRequiredSetValue } from "@/lib/toggle-required-set-value";
 import type {
@@ -21,8 +22,9 @@ import type {
 } from "@/types/practice";
 
 
-export function useSequenceSettings(initialConfig: SequenceConfig = DEFAULT_SEQUENCE_CONFIG) {
-  const [initial] = useState(() => sequenceConfigToSettings(initialConfig));
+export function useSequenceSettings(initialConfig?: SequenceConfig, standalone = true) {
+  const preference = usePracticePreference("sequence", parseSequenceConfig, standalone && initialConfig === undefined);
+  const [initial] = useState(() => sequenceConfigToSettings(initialConfig ?? preference.saved ?? DEFAULT_SEQUENCE_CONFIG));
   const [exerciseType, setExerciseType] =
     useState<SequenceExerciseType>(initial.exerciseType);
 
@@ -173,7 +175,21 @@ export function useSequenceSettings(initialConfig: SequenceConfig = DEFAULT_SEQU
     [enabledChordProgressionKeyIds],
   );
 
+  const config = useMemo(() => sequenceSettingsToConfig({
+    exerciseType, mode, scalePracticeMode, scaleRepertoire, showTargetName, enabledDirections,
+    enabledIntervals, enabledNoteCategories, enabledScales, enabledScaleDirections,
+    enabledArpeggios, enabledArpeggioDirections, enabledChordProgressionKeyIds,
+    enabledChordProgressionTemplateIds,
+  }), [
+    exerciseType, mode, scalePracticeMode, scaleRepertoire, showTargetName, enabledDirections,
+    enabledIntervals, enabledNoteCategories, enabledScales, enabledScaleDirections,
+    enabledArpeggios, enabledArpeggioDirections, enabledChordProgressionKeyIds,
+    enabledChordProgressionTemplateIds,
+  ]);
+  useRememberChanges(config, preference.remember);
+
   return {
+    hasSavedConfig: preference.saved !== undefined,
     scalePracticeMode,
     setScalePracticeMode,
     scaleRepertoire,

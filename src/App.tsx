@@ -1,4 +1,6 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { StandalonePreferences } from "./hooks/use-practice-preference";
+import { preferenceNotice, readPracticeDestination, rememberPracticeDestination, subscribePreferenceNotice } from "./lib/practice-preferences";
+import { lazy, Suspense, useCallback, useRef, useState, useSyncExternalStore } from "react";
 
 import FlashcardSession from "./features/flashcards/components/flashcard-session";
 import SequenceSession from "./features/sequences/components/sequence-session";
@@ -22,9 +24,15 @@ import { ExportSettingsDialog } from "./components/export-settings-dialog";
 type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
 const ImprovWorkspace = lazy(() => import("./features/improv/components/improv-workspace"));
 
+function PracticePreferenceStatus() {
+  const message = useSyncExternalStore(subscribePreferenceNotice, preferenceNotice);
+  return <div role="status" aria-label="Practice preference storage" className="mx-auto mb-2 max-w-7xl text-sm text-amber-200 empty:sr-only">{message}</div>;
+}
+
 export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateController }> = {}) {
   const [practiceSection, setPracticeSection] =
-    useState<PracticeSection>("freeplay");
+    useState<PracticeSection>(readPracticeDestination);
+  const [awaitingStart, setAwaitingStart] = useState(practiceSection === "flashcards" || practiceSection === "sequence");
   const [practiceRunActive, setPracticeRunActive] = useState(false);
   const [scoreVisit, setScoreVisit] = useState(0);
   const [passageDraft, setPassageDraft] = useState<RolodexEntry>();
@@ -35,8 +43,15 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
   const registerImprovGuard = useCallback((guard: ImprovDepartureGuard | null) => { improvDepartureGuard.current = guard; }, []);
   const scoreWorkspace = practiceSection === "staff-builder" || practiceSection === "piece-library" || practiceSection === "piano-rolodex";
   const changeSection = (next: PracticeSection, draft?: RolodexEntry) => {
-    if (next === practiceSection && next !== "piece-library" && next !== "piano-rolodex") return;
-    const proceed = () => { exitFocusMode(); setPassageDraft(draft); if (next === practiceSection) setScoreVisit(visit => visit + 1); setPracticeSection(next); };
+    if (!awaitingStart && next === practiceSection && next !== "piece-library" && next !== "piano-rolodex") return;
+    const proceed = () => {
+      rememberPracticeDestination(next);
+      setAwaitingStart(false);
+      exitFocusMode();
+      setPassageDraft(draft);
+      if (next === practiceSection) setScoreVisit(visit => visit + 1);
+      setPracticeSection(next);
+    };
     const leavingScores = next !== "staff-builder" && next !== "piece-library" && next !== "piano-rolodex";
     if (scoreWorkspace && audioDepartureGuard.current && !audioDepartureGuard.current(proceed, leavingScores)) return;
     if (practiceSection === "improv" && improvDepartureGuard.current) {
@@ -45,7 +60,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
     proceed();
   };
   const { exitFocusMode, isFocusMode, toggleFocusMode } = useFocusMode(
-    practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
+    !awaitingStart && practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
   );
 
   let content;
@@ -257,10 +272,18 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         </details>
       </nav>
 
+      <PracticePreferenceStatus />
       <div hidden={practiceSection !== "practice-session"}>
         <PracticeSessionBuilder active={practiceSection === "practice-session"} onActiveRunChange={setPracticeRunActive} />
       </div>
-      {content}
+      <StandalonePreferences.Provider value={true}>
+        {awaitingStart ? <section className="mx-auto grid max-w-xl gap-4 rounded-xl bg-zinc-900 p-5 text-white">
+          <h1 className="text-2xl font-bold">{practiceSection === "flashcards" ? "Flashcards" : "Sequences"}</h1>
+          <button className="min-h-11 rounded bg-sky-700 px-4 font-semibold" type="button" onClick={() => changeSection(practiceSection)}>
+            Start {practiceSection === "flashcards" ? "Flashcards" : "Sequences"}
+          </button>
+        </section> : content}
+      </StandalonePreferences.Provider>
       <AppUpdateNotices controller={pwaUpdate} />
       {exportsOpen && <ExportSettingsDialog onClose={() => setExportsOpen(false)} />}
     </main></MidiProvider>

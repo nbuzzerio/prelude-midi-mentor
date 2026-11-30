@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.31 release candidate
+## Current Status — v2.9.32 release candidate
 
-The application version is **2.9.31**, derived from `package.json`. What's New entry 26 introduces Piece Library and Piano Rolodex in the main navigation. Open a saved score to study, practice, revisit a report, or edit it in Staff Builder. Rolodex practice returns to the selected passage. Owner device acceptance is pending.
+The application version is **2.9.32**, derived from `package.json`. What's New entry 27 introduces remembered standalone practice settings and a safe startup destination, including offline. Settings explains how to reset these choices. An open exercise continues with its current setup, and reopening the mode applies defaults. Owner device acceptance is pending.
+
+Version 2.9.31 added Piece Library and Piano Rolodex to the main navigation. Open a saved score to study, practice, revisit a report, or edit it in Staff Builder. Rolodex practice returns to the selected passage.
 
 Version 2.9.29 improved review of long Improv recordings, especially repeated notes with missing releases. You can switch takes while the summary and staff are loading, or retry if preparation fails. [Improv review measurements](./docs/audits/2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic)
 

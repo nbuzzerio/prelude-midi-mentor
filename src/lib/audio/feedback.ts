@@ -1,3 +1,5 @@
+import { readVolume, rememberVolume } from "./volume-storage";
+
 const DEFAULT_FEEDBACK_VOLUME = 0.25;
 const FEEDBACK_VOLUME_STORAGE_KEY = "prelude-feedback-volume";
 
@@ -8,28 +10,8 @@ function clampVolume(volume: number): number {
   return Math.min(1, Math.max(0, volume));
 }
 
-function loadStoredVolume(): number {
-  if (typeof window === "undefined") {
-    return DEFAULT_FEEDBACK_VOLUME;
-  }
-
-  const storedVolume = window.localStorage.getItem(FEEDBACK_VOLUME_STORAGE_KEY);
-
-  if (storedVolume === null) {
-    return DEFAULT_FEEDBACK_VOLUME;
-  }
-
-  const parsedVolume = Number(storedVolume);
-
-  if (!Number.isFinite(parsedVolume)) {
-    return DEFAULT_FEEDBACK_VOLUME;
-  }
-
-  return clampVolume(parsedVolume);
-}
-
 export function getFeedbackVolume(): number {
-  feedbackVolume ??= loadStoredVolume();
+  feedbackVolume ??= readVolume(FEEDBACK_VOLUME_STORAGE_KEY, DEFAULT_FEEDBACK_VOLUME);
 
   return feedbackVolume;
 }
@@ -37,12 +19,7 @@ export function getFeedbackVolume(): number {
 export function setFeedbackVolume(volume: number): void {
   feedbackVolume = clampVolume(volume);
 
-  if (typeof window !== "undefined") {
-    window.localStorage.setItem(
-      FEEDBACK_VOLUME_STORAGE_KEY,
-      String(feedbackVolume),
-    );
-  }
+  rememberVolume(FEEDBACK_VOLUME_STORAGE_KEY, feedbackVolume);
 }
 
 function getAudioContext(): AudioContext | null {
