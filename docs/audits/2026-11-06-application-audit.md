@@ -220,6 +220,31 @@ Recommendation: use actual indexed/cursor pages, or take one verified snapshot p
 
 Acceptance: unchanged ordering/results at 0/99/100/101/1,000 rows; operation counts proportional to records actually needed; stale refresh stops promptly; malformed records still surface correctly. Prioritize against observed library sizes and E9.
 
+**E8 implemented November 29, 2026. Owner device QA pending.** The 2.9.29 baseline at `36c3285` also reread the selected collection once per take page. Including those 11 parent reads, the original 1,000-tombstone probe used 33 requests and retrieved and validated 22,011 metadata rows. The candidate used two requests and validated 2,000 rows. Both made zero event-chunk requests.
+
+The workspace now reads the collection catalog and selected history in one readonly transaction. Each bounded request includes one extra slot to detect a library over its limit. Collection IDs arrive in primary-key order. The take membership index includes rows with a missing number, so the validator can report corruption. Validated take numbers determine consecutive output positions, including deletion markers. The complete history and original First-Take identity are checked before serving any page. Paging the resulting snapshot incurs zero further database requests.
+
+#### E8 browser measurements
+
+Headless Chrome 158.0.8127.88 on Windows, native IndexedDB, five trials per size per build, with the production PWA already cached and the browser offline. Each fixture contains the indicated number of collections and as many numbered takes in the measured collection. A second collection contains one take for switching. Histories include completed, interrupted, recovered, recording, and deleted records with tied catalog timestamps. Arrows compare committed 2.9.29 with the E8 candidate. Times are medians in milliseconds.
+
+| Collections / selected takes | Initial requests | Initial rows | Selected traversal requests | Selected rows retrieved and validated | Initial UI load | Complete paginated traversal | Database callback JS | UI switch to selected history |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 / 10 | 1 → 1 | 10 → 10 | 3 → 2 | 21 → 20 | 10.4 → 10.4 | 0.7 → 0.5 | 0.2 → 0.2 | 5.6 → 6.3 |
+| 100 / 100 | 2 → 1 | 200 → 100 | 6 → 2 | 402 → 200 | 9.7 → 11.4 | 3.4 → 1.6 | 1.0 → 0.4 | 5.5 → 5.5 |
+| 500 / 500 | 6 → 1 | 3,000 → 500 | 18 → 2 | 6,006 → 1,000 | 21.2 → 9.5 | 39.3 → 7.3 | 6.5 → 1.4 | 53.5 → 13.0 |
+| 1,000 / 1,000 | 11 → 1 | 11,000 → 1,000 | 33 → 2 | 22,011 → 2,000 | 52.2 → 16.4 | 190.5 → 17.8 | 40.1 → 2.7 | 217.0 → 23.2 |
+
+Counts cover metadata requests, returned rows and top-level validator calls. Callback time covers synchronous request-success and transaction-completion work during traversal. Initial UI load measures opening Improv through availability of the collection selector and Create control. The switching measurement ends when the selected history is rendered. At the largest size the median longest gap between samples of a 5 ms timer during switching fell from 31.5 to 7.1 ms. Library size, metadata depth and rendering all affect latency.
+
+In size order, one post-GC retained-heap sample per fixture was 9 → 11, 89 → 125, 450 → 583 and 893 → 896 KiB. These samples include the retained traversal result and browser noise. Peak allocation was not measured. The workspace still renders all options and history rows, and each fresh selection validates the bounded catalog and selected history.
+
+Rapid selection, repeated refresh and unmount abandon superseded reads. A local mutation refreshes the current selection after commit. A concurrent writer in a second offline browser tab left the first snapshot internally consistent, and the next refresh observed the newly committed take. Both adapters could read the same version-1 database. A malformed take number produced an explicit corruption error. Cancellation after the collection read issued no take request, and retry returned the complete repaired history.
+
+Production UI acceptance also switched collections four times in quick succession, surfaced a corrupt history and recovered through Refresh library after fixture repair. Reloading the PWA while offline reopened the persisted 101-take history with Take 1 still marked deleted.
+
+**2.9.30 presentation correction.** Four new workspace regressions reproduced a zero count before verification and enabled actions after read failures. The corrected history heading distinguishes unloaded, loading, empty, populated, failed, and stale results. Counts and original First-Take status require a verified snapshot for the selection. A refreshed deletion or changed take revision also invalidates review actions. The retrieval transaction and schema are unchanged by this correction.
+
 ### E9 — P2, highest measured performance priority: Overlap-heavy Improv evidence makes summary work quadratic
 
 **Executed against valid repository-generated takes.** `improv-performance.ts:136` marks every queued attack ambiguous on each overlapping note-on for the same channel/pitch. Repeated attacks whose releases are missing therefore repeatedly scan a growing queue. This is legal raw evidence, not a rejected schema. `components/improv-take-review.tsx:44–45` computes the summary synchronously in `useMemo` when displaying a take, before the separate worker-based insights can help.

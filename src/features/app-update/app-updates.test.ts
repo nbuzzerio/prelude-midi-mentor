@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(24);
+    expect(APP_UPDATES).toHaveLength(25);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -168,13 +168,22 @@ describe("curated product updates", () => {
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 22), release)).toEqual([]);
   });
   it("offers only the Improv review announcement after 2.9.28", () => {
-    const release = APP_UPDATES.at(-1)!;
+    const catalog = APP_UPDATES.slice(0, 24), release = catalog[23]!;
     expect(release).toMatchObject({ id: "2026-11-29-improv-review-performance", sequence: 24, date: "2026-11-29",
-      version, title: `What's New in Prelude v${version}` });
+      version: "2.9.29", title: "What's New in Prelude v2.9.29" });
     expect(release.changes).toEqual(["Long Improv recordings open faster for review, especially when a keyboard sends repeated notes without releases. You can switch takes while the staff and performance summary are loading."]);
-    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[22]!)).toEqual([release]);
-    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(catalog, APP_UPDATES[22]!)).toEqual([release]);
+    expect(unseenAppUpdates(catalog, release)).toEqual([]);
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 23), release)).toEqual([]);
+  });
+  it("offers only the Improv library announcement after 2.9.29", () => {
+    const release = APP_UPDATES.at(-1)!;
+    expect(release).toMatchObject({ id: "2026-11-29-improv-library-history", sequence: 25, date: "2026-11-29",
+      version, title: `What's New in Prelude v${version}` });
+    expect(release.changes.join(" ")).toMatch(/switch collections.*take counts.*first-take.*verified/i);
+    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[23]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 24), release)).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

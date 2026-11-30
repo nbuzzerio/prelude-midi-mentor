@@ -47,7 +47,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
   }); const catalog = useImprovLibrary(library);
   useEffect(() => { terminal.current = () => audio.controller.observeTerminal(capture.session.metadata()?.terminal?.boundary.observation ?? null); }, [audio.controller, capture.session]);
   const [roomRequested, setRoomRequested] = useState(false);
-  const stopReplay = replay.stop; const refreshLibrary = catalog.refresh;
+  const stopReplay = replay.stop; const refreshLibrary = catalog.refresh; const invalidateHistory = catalog.invalidateHistory;
   const [activity, setActivity] = useState<ImprovCollection["activity"]>("first-take-sight-reading");
   const [title, setTitle] = useState(""); const [context, setContext] = useState<FreeplayNotationContext>({ type: "no-key" });
   const [take, setTake] = useState<ImprovLoadedTake | null>(null); const [message, setMessage] = useState(""); const [error, setError] = useState("");
@@ -58,15 +58,40 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
   const save = capture.display.save; const unsafe = capture.session.needsGuard(); const recording = save.captureStatus === "recording";
   const phase = capture.display.phase;
   const selected = catalog.selected;
+  const history = catalog.history;
+  const verified = "takes" in history && history.collection.collectionId === catalog.selectedId ? history : null;
+  const reviewedRow = take && verified?.takes[take.record.number - 1];
+  const reviewVerified = reviewedRow?.kind === "take" && reviewedRow.takeId === take?.record.takeId
+    && reviewedRow.revision === take.record.revision && reviewedRow.collectionId === take.record.collectionId;
+  const reviewObsolete = take !== null && (take.record.collectionId !== catalog.selectedId || (verified !== null && !catalog.writing && !reviewVerified));
   const audioStarting = ["preparing", "starting"].includes(audio.state.phase);
   const audioProtected = audio.state.segment !== null || audio.state.phase === "finalizing";
   const busy = unsafe || catalog.busy || leavingSave || audioStarting;
-  const review = useCallback(async (id: string) => {
+  const navigationDisabled = unsafe || leavingSave || audioStarting || catalog.writing || audioProtected || audio.state.phase === "ready";
+  const review = useCallback(async (id: string, expected?: { row: ImprovStoredTake; signal: AbortSignal }) => {
+    if (expected?.signal.aborted) return;
     const token = ++reviewGeneration.current; stopReplay(); setTake(null); setError("");
-    try { const loaded = await library.loadTake(id); if (mounted.current && token === reviewGeneration.current) setTake(loaded); }
-    catch (failure) { if (mounted.current && token === reviewGeneration.current) setError(improvErrorMessage(failure)); }
-  }, [library, stopReplay]);
+    const current = () => mounted.current && token === reviewGeneration.current && !expected?.signal.aborted;
+    try {
+      const loaded = await library.loadTake(id);
+      if (!current()) return;
+      if (expected && (loaded.record.collectionId !== expected.row.collectionId || loaded.record.revision !== expected.row.revision)) {
+        invalidateHistory(); return;
+      }
+      setTake(loaded);
+    } catch (failure) {
+      if (!current()) return;
+      if (expected && failure instanceof ImprovLibraryError && (failure.reason === "not-found" || failure.reason === "corrupt")) invalidateHistory();
+      setError(improvErrorMessage(failure));
+    }
+  }, [library, stopReplay, invalidateHistory]);
   useEffect(() => { const requests = reviewGeneration; mounted.current = true; return () => { mounted.current = false; requests.current++; }; }, []);
+  useEffect(() => {
+    if (!reviewObsolete) return;
+    stopReplay();
+    // A refresh can discover an external deletion or a newer committed prefix.
+    queueMicrotask(() => { if (mounted.current) setTake(current => current === take ? null : current); });
+  }, [reviewObsolete, take, stopReplay]);
   useEffect(() => {
     let active = true; const id = save.takeId;
     queueMicrotask(() => { if (active && save.storageStatus === "saved" && id) { void refreshLibrary(); void review(id); } });
@@ -91,37 +116,43 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
   };
   const startTake = async () => {
     const currentAudio = audio.controller.snapshot();
-    if (!selected || capture.session.needsGuard() || currentAudio.segment || ["preparing", "starting", "recording", "finalizing"].includes(currentAudio.phase)) return;
+    if (!verified || verified.signal.aborted || capture.session.needsGuard() || currentAudio.segment || ["preparing", "starting", "recording", "finalizing"].includes(currentAudio.phase)) return;
     try {
       clearReview(); replay.stop();
-      if (roomRequested) await audio.controller.start(() => { capture.start(selected); const metadata = capture.session.metadata()!;
+      const start = () => {
+        if (verified.signal.aborted) throw new Error("Refresh the collection history before starting a take.");
+        capture.start(verified.collection); catalog.invalidateHistory();
+      };
+      if (roomRequested) await audio.controller.start(() => { start(); const metadata = capture.session.metadata()!;
         return { takeId: metadata.takeId, observation: metadata.start.observation }; });
-      else capture.start(selected);
+      else start();
     } catch (failure) { if (mounted.current) setError(improvErrorMessage(failure)); }
     finally { if (mounted.current) setRoomRequested(false); }
   };
   const backup = async () => {
-    if (!selected || preparingBackup.current || download) return;
-    const collection = selected; preparingBackup.current = true;
+    if (!verified || verified.signal.aborted || preparingBackup.current || download) return;
+    const collection = verified.collection; preparingBackup.current = true;
     try {
       const evidence = await library.exportCollection(collection.collectionId);
-      if (mounted.current) setDownload({ snapshot: Object.freeze({ blob: improvBackupBlob(evidence), name: collection.title,
+      if (!verified.signal.aborted) setDownload({ snapshot: Object.freeze({ blob: improvBackupBlob(evidence), name: collection.title,
         fallback: "improv_collection", extension: "json", format: "Improv collection JSON",
         detail: "Committed collection history. Pending in-memory events are not included." }),
         requested: (destination = "download-requested") => setMessage(`${destination === "saved" ? "Saved" : "Download requested"} for committed collection history. Pending in-memory events are not included.`) });
-    } catch (failure) { if (mounted.current) setError(improvErrorMessage(failure)); }
+    } catch (failure) { if (!verified.signal.aborted) setError(improvErrorMessage(failure)); }
     finally { preparingBackup.current = false; }
   };
   const restore = async (file: File) => {
     if (file.size > IMPROV_BACKUP_MAX_BYTES) { setError("This backup exceeds the 64 MiB limit. Nothing was imported."); return; }
     await catalog.act(async () => {
       const json = await file.text(); const restored = await restoreImprovBackup(library, json);
-      if (!mounted.current) return; clearReview(); catalog.select(restored.collectionId); setActivity(restored.activity);
+      if (!mounted.current) return restored;
+      clearReview(); setActivity(restored.activity);
       setMessage("Backup restored as a separate collection. Existing histories were not overwritten.");
-    });
+      return restored;
+    }, restored => restored.collectionId);
   };
   const downloadMidi = () => {
-    if (!take) return;
+    if (!take || !reviewVerified || verified?.signal.aborted) return;
     try { const { blob, report } = improvMidiBlob(take);
       setDownload({ snapshot: Object.freeze({ blob, name: selected?.title ?? "improv", fallback: "improv", extension: "mid", format: "MIDI file",
         detail: `Take ${take.record.number}. This MIDI projection is not the full raw evidence.` }),
@@ -139,7 +170,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
       requested: (destination = "download-requested") => { audio.controller.acknowledgeDownloadRequest(segment, destination); setMessage(destination === "saved" ? "Saved. Temporary audio remains until you explicitly discard it." : "Download requested. Verify the recording before explicitly discarding temporary audio."); } });
   };
   const deleteTake = (item: ImprovStoredTake) => {
-    if (!window.confirm(`Delete Take ${item.number} from "${selected?.title}"? Its MIDI evidence will be removed. Numbers and the original-first identity are not reused.`)) return;
+    if (!verified || verified.signal.aborted || !window.confirm(`Delete Take ${item.number} from "${verified.collection.title}"? Its MIDI evidence will be removed. Numbers and the original-first identity are not reused.`)) return;
     clearReview(); void catalog.act(() => library.deleteTake(item.takeId, { takeId: item.takeId, revision: item.revision, confirmed: true }));
   };
   const status = save.storageStatus === "saved" ? save.captureStatus === "interrupted" ? "Interrupted · captured prefix saved locally" : "Saved locally"
@@ -149,10 +180,10 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
   return <section className="improv-workspace mx-auto min-w-0 max-w-7xl text-white" aria-labelledby="improv-title">
     <header className="mb-3 flex flex-wrap items-center gap-2"><h1 className="mr-auto text-2xl font-bold" id="improv-title">Improv</h1>{!recording && <span className="text-sm text-zinc-400">Play first. Explore details second.</span>}</header>
     {recording ? <p className="mb-3 break-words text-sm text-zinc-300">{activity === "first-take-sight-reading" ? "First-Take Sight-Reading" : "Free Improvisation"} · {selected?.title}</p> : <div className="mb-3 grid min-w-0 gap-3 sm:grid-cols-2">
-      <label className="min-w-0 text-sm">Activity<select className={IMPROV_SELECT} value={activity} disabled={busy || audioProtected || audio.state.phase === "ready"} onChange={(e) => { setActivity(e.target.value as ImprovCollection["activity"]); selectCollection(""); }}>
+      <label className="min-w-0 text-sm">Activity<select className={IMPROV_SELECT} value={activity} disabled={navigationDisabled} onChange={(e) => { setActivity(e.target.value as ImprovCollection["activity"]); selectCollection(""); }}>
         <option value="first-take-sight-reading">First-Take Sight-Reading</option><option value="free-improvisation">Free Improvisation</option>
       </select></label>
-      <label className="min-w-0 text-sm">{activity === "first-take-sight-reading" ? "Piece" : "Improvisation session"}<select className={IMPROV_SELECT} value={catalog.selectedId} disabled={busy || audioProtected || audio.state.phase === "ready"} onChange={(e) => selectCollection(e.target.value)}>
+      <label className="min-w-0 text-sm">{activity === "first-take-sight-reading" ? "Piece" : "Improvisation session"}<select className={IMPROV_SELECT} value={catalog.selectedId} disabled={navigationDisabled} onChange={(e) => selectCollection(e.target.value)}>
         <option value="">Create or choose a collection</option>{catalog.collections.filter((c) => c.activity === activity).map((c) => <option key={c.collectionId} value={c.collectionId}>{c.title}</option>)}
       </select></label>
     </div>}
@@ -180,7 +211,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
             {phase === "paused" ? "Resume" : phase === "pausing" ? "Pausing…" : phase === "resuming" ? "Resuming…" : "Pause"}</button>
           <button className={`${IMPROV_BUTTON} min-w-0 flex-1 border-red-400 bg-red-700 text-lg`} onClick={() => void stop()}>Stop Take</button>
         </div>
-          : <button className={`${IMPROV_BUTTON} w-full border-sky-400 bg-sky-700 text-xl`} disabled={busy || audioProtected || !selected || !capture.selectedInput || !capture.ownerActive || replay.playing || (roomRequested && audio.state.phase !== "ready")} onClick={() => void startTake()}>Start Take</button>}
+          : <button className={`${IMPROV_BUTTON} w-full border-sky-400 bg-sky-700 text-xl`} disabled={busy || audioProtected || !verified || !capture.selectedInput || !capture.ownerActive || replay.playing || (roomRequested && audio.state.phase !== "ready")} onClick={() => void startTake()}>Start Take</button>}
         <p role="status" className="mt-3 font-semibold" aria-live="polite">{status}</p>
         {recording && <p className="mt-2 text-xs text-zinc-400">Pauses freeze musical time. Paused MIDI stays in JSON evidence, outside the staff and replay. Resume keeps this take.</p>}
         {recording && audio.controller.active() && !audio.controller.canPause() && <p className="mt-2 text-amber-200">This browser recorder does not support coordinated Pause/Resume. Stop Take remains available.</p>}
@@ -196,7 +227,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
       <label className="flex items-center gap-2"><input type="checkbox" checked={roomRequested} disabled={unsafe || audioStarting || replay.playing} onChange={e => { setRoomRequested(e.target.checked); if (!e.target.checked) audio.controller.discard(); }} />Record room audio with this take</label>
       {roomRequested && <div className="mt-2">
         <p>Records sound from your microphone. Audio is temporary until downloaded and is not included in the MIDI or JSON backup.</p>
-        <button className={`${IMPROV_BUTTON} mt-2`} disabled={audioStarting || audio.state.phase === "ready" || !selected || !capture.selectedInput || !capture.ownerActive || replay.playing} onClick={() => void audio.controller.prepare()}>Prepare room microphone</button>
+        <button className={`${IMPROV_BUTTON} mt-2`} disabled={audioStarting || audio.state.phase === "ready" || !verified || !capture.selectedInput || !capture.ownerActive || replay.playing} onClick={() => void audio.controller.prepare()}>Prepare room microphone</button>
         <button className={`${IMPROV_BUTTON} ml-2 mt-2`} onClick={() => { audio.controller.discard(); setRoomRequested(false); }}>Use MIDI only / Cancel audio</button>
       </div>}
     </div>}
@@ -207,11 +238,12 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
     {(error || catalog.error) && <p role="alert" className="my-3 rounded-lg bg-red-950 p-3 text-red-100">{error || catalog.error}</p>}
     {message && <p role="status" className="my-3 text-sm text-zinc-300">{message}</p>}
     <div className="mt-4 grid min-w-0 gap-3 lg:grid-cols-2">
-      <ImprovTakeReview take={take} context={context} playing={replay.playing} transport={replay.transport} disabled={recording || busy || audio.controller.needsGuard()} error={replay.error} onPlay={(range) => { if (take && !audio.controller.needsGuard()) replay.play(take, range); }} onStop={replay.stop} onMidi={downloadMidi} />
-      <ImprovLibraryView collection={selected} takes={catalog.takes} disabled={busy || audioProtected || audio.state.phase === "ready"} onReview={(item) => void review(item.takeId)} onRefresh={() => void catalog.refresh()}
-        onRecover={(item) => void catalog.act(async () => { await library.recoverTake(item.takeId); await review(item.takeId); })}
-        onRename={(value) => { if (selected) void catalog.act(() => library.renameCollection(selected.collectionId, value.trim(), selected.revision)); }} onDeleteTake={deleteTake}
-        onDeleteCollection={() => { if (!selected || !window.confirm(`Delete collection "${selected.title}" and all its takes? This removes their MIDI evidence from this browser.`)) return; clearReview(); void catalog.act(() => library.deleteCollection(selected.collectionId, { collectionId: selected.collectionId, revision: selected.revision, confirmed: true })); }} />
+      <ImprovTakeReview take={reviewObsolete ? null : take} context={context} playing={replay.playing} transport={replay.transport} disabled={!reviewVerified || recording || busy || audio.controller.needsGuard()} error={replay.error} onPlay={(range) => { if (take && reviewVerified && !verified?.signal.aborted && !audio.controller.needsGuard()) replay.play(take, range); }} onStop={replay.stop} onMidi={downloadMidi} />
+      <ImprovLibraryView history={history} selected={selected} refreshDisabled={navigationDisabled} disabled={busy || audioProtected || audio.state.phase === "ready"}
+        onReview={(item) => { if (verified) void review(item.takeId, { row: item, signal: verified.signal }); }} onRefresh={() => void catalog.refresh()}
+        onRecover={(item) => { if (verified && !verified.signal.aborted) void catalog.act(async () => { await library.recoverTake(item.takeId); await review(item.takeId); }); }}
+        onRename={(value) => { if (verified && !verified.signal.aborted) void catalog.act(() => library.renameCollection(verified.collection.collectionId, value.trim(), verified.collection.revision)); }} onDeleteTake={deleteTake}
+        onDeleteCollection={() => { if (!verified || verified.signal.aborted || !window.confirm(`Delete collection "${verified.collection.title}" and all its takes? This removes their MIDI evidence from this browser.`)) return; clearReview(); void catalog.act(() => library.deleteCollection(verified.collection.collectionId, { collectionId: verified.collection.collectionId, revision: verified.collection.revision, confirmed: true })); }} />
       <details className="rounded-xl border border-white/10 bg-white/5 p-3"><summary className="cursor-pointer py-2 font-semibold">Notation context</summary>
         <label className="mt-3 block text-sm">Display key<select className={IMPROV_SELECT} value={context.type === "key" ? context.keyId : "no-key"} onChange={(e) => setContext(e.target.value === "no-key" ? { type: "no-key" } : { type: "key", keyId: e.target.value as MusicKeyId })}>
           <option value="no-key">No key</option>{MUSIC_KEYS.map((key) => <option key={key.id} value={key.id}>{key.name}</option>)}
@@ -219,7 +251,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
       </details>
       <details className="rounded-xl border border-white/10 bg-white/5 p-3"><summary className="cursor-pointer py-2 font-semibold">JSON backup and restore</summary>
         <p className="mt-2 text-sm text-zinc-300">JSON keeps committed collection evidence, original numbering and deleted-take history. It does not include a pending unsaved suffix. Restore creates a separate collection.</p>
-        <button className={`${IMPROV_BUTTON} my-3`} disabled={!selected || busy} onClick={() => void backup()}>Download JSON backup</button>
+        <button className={`${IMPROV_BUTTON} my-3`} disabled={!verified || busy} onClick={() => void backup()}>Download JSON backup</button>
         <label className="block text-sm">Restore JSON backup<input className="mt-2 block w-full min-w-0 text-sm" type="file" accept=".json,application/json" disabled={busy || audioProtected || audio.state.phase === "ready"} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void restore(file); }} /></label>
       </details>
     </div>

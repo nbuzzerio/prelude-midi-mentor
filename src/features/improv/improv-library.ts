@@ -77,11 +77,13 @@ export function libraryError(error: unknown): ImprovLibraryError {
 }
 export interface ImprovLibrary {
   createCollection(collectionId: string, title: string, activity: ImprovCollection["activity"]): Promise<ImprovCollection>;
+  /** Independent current-state page. Use readMetadata and collectionPage for a multi-page traversal. */
   listCollections(afterId?: string, limit?: number): Promise<readonly ImprovCollection[]>;
   renameCollection(collectionId: string, title: string, expectedRevision: number): Promise<ImprovCollection>;
   allocateTake(collectionId: string, capture: ImprovTakeMetadata, writerToken: string): Promise<ImprovStoredTake>;
   checkpoint(value: ImprovCheckpoint): Promise<ImprovStoredTake>;
   loadTake(takeId: string): Promise<ImprovLoadedTake>;
+  /** Independent current-state page. Use readMetadata and takePage to traverse one consistent history. */
   listTakes(collectionId: string, afterNumber?: number, limit?: number): Promise<readonly (ImprovStoredTake | ImprovDeletedTake)[]>;
   recoverTake(takeId: string): Promise<ImprovStoredTake>;
   deleteTake(takeId: string, confirmation: Readonly<{ takeId: string; revision: number; confirmed: true }>): Promise<void>;
@@ -89,13 +91,48 @@ export interface ImprovLibrary {
   close(): void;
 }
 export interface ImprovArchiveLibrary extends ImprovLibrary {
+  /** A fresh, validated metadata snapshot. A missing or deleted selection yields an empty history. */
+  readMetadata(selectedId?: string, signal?: AbortSignal): Promise<ImprovLibraryMetadata>;
   exportCollection(collectionId: string): Promise<ImprovCollectionEvidence>;
   importCollection(evidence: ImprovCollectionEvidence, createId?: () => string): Promise<ImprovCollection>;
 }
 
+export type ImprovLibraryMetadata = Readonly<{
+  collections: readonly ImprovCollection[];
+  selectedId: string;
+  takes: readonly (ImprovStoredTake | ImprovDeletedTake)[];
+}>;
+
+/** Page a validated snapshot. Collection IDs follow IndexedDB string-key order. */
+export function collectionPage(collections: ImprovLibraryMetadata["collections"], afterId = "", limit = 50) {
+  requirePageLimit(limit);
+  let lo = 0, hi = collections.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (collections[mid].collectionId <= afterId) lo = mid + 1;
+    else hi = mid;
+  }
+  return Object.freeze(collections.slice(lo, lo + limit));
+}
+
+export function takePage(takes: ImprovLibraryMetadata["takes"], afterNumber = 0, limit = 50) {
+  requirePageLimit(limit);
+  if (!Number.isSafeInteger(afterNumber) || afterNumber < 0) throw new ImprovLibraryError("limit");
+  // Validation guarantees consecutive numbers from 1, including tombstones.
+  return Object.freeze(takes.slice(afterNumber, afterNumber + limit));
+}
+
+function requirePageLimit(limit: number) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > IMPROV_LIBRARY_LIMITS.pageSize) throw new ImprovLibraryError("limit");
+}
+
 /** IndexedDB uses structured clone, not JSON. Copies also fence caller mutation before async writes. */
 export function immutableCopy<T>(value: T): T {
-  const copy: T = structuredClone(value);
+  return freezeImprovResult(structuredClone(value));
+}
+
+/** Only for owned values, including records already cloned by IndexedDB. */
+export function freezeImprovResult<T>(value: T): T {
   const seen = new WeakSet<object>();
   const freeze = (item: unknown) => {
     if (item === null || typeof item !== "object") return;
@@ -104,8 +141,8 @@ export function immutableCopy<T>(value: T): T {
     Object.values(item).forEach(freeze);
     Object.freeze(item);
   };
-  freeze(copy);
-  return copy;
+  freeze(value);
+  return value;
 }
 export function sameEvidence(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;

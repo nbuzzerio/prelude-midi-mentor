@@ -8,7 +8,7 @@ import { useAppMidiInput } from "@/hooks/use-app-midi-input";
 import type { useMidi } from "@/hooks/use-midi";
 import { IndexedDbImprovLibrary } from "../persistence/improv-indexeddb";
 import { FakeImprovIndexedDb } from "../persistence/improv-indexeddb-fake";
-import type { ImprovArchiveLibrary } from "../improv-library";
+import type { ImprovArchiveLibrary, ImprovLibraryMetadata } from "../improv-library";
 import { performanceFixture } from "../improv-test-fixture";
 import { encodeImprovBackup } from "../improv-backup";
 import { improvMidiBlob } from "../improv-midi-export";
@@ -103,6 +103,135 @@ async function prepareRoom() {
   fireEvent.click(screen.getByRole("button", { name: "Prepare room microphone" }));
   await screen.findByText("Microphone ready. Press Start Take.");
 }
+
+describe("selected take history", () => {
+  const heading = () => screen.getByText(/^Take history and library/);
+  const choose = (value: string) => fireEvent.change(screen.getByLabelText("Piece"), { target: { value } });
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+
+  it("offers a collection choice before reporting a take count", async () => {
+    await library.createCollection("empty", "Empty book", "first-take-sight-reading");
+    mount(); await screen.findByRole("option", { name: "Empty book" });
+    fireEvent.click(heading());
+    expect(heading().textContent).not.toMatch(/\(\d+\)/);
+    expect(screen.getByText(/choose a collection to see its take history/i)).toBeTruthy();
+    choose("empty"); await screen.findByText(/No takes yet/);
+    expect(heading().textContent).toMatch(/\(0\)/);
+  });
+
+  it("waits for the selected history before reporting a count or the original first take's deletion", async () => {
+    const f = await performanceFixture([]);
+    await f.lib.deleteTake("take-1", { takeId: "take-1", revision: f.loaded.record.revision, confirmed: true });
+    const deleted = await f.lib.readMetadata("book");
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Disney book" });
+    fireEvent.click(heading());
+    let finish!: (value: ImprovLibraryMetadata) => void;
+    vi.spyOn(f.lib, "readMetadata").mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    choose("book");
+    expect(heading().textContent).not.toMatch(/\(\d+\)/);
+    expect(screen.queryByText(/Original first take:|No takes yet/)).toBeNull();
+    expect(screen.getByText(/loading take history/i)).toBeTruthy();
+    await act(async () => finish(deleted));
+    expect(heading().textContent).toMatch(/\(1\)/);
+    expect(screen.getByText(/Original first take: Take 1 \(deleted\)/)).toBeTruthy();
+  });
+
+  it("keeps a failed first read distinct from empty and ignores a superseded retry", async () => {
+    const f = await performanceFixture([]);
+    await f.lib.createCollection("empty", "Empty book", "first-take-sight-reading");
+    const obsolete = await f.lib.readMetadata("book");
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Empty book" });
+    fireEvent.click(heading()); fireEvent.click(screen.getByText("JSON backup and restore"));
+    fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "piano" } });
+    f.fake.requestError = { store: "takes", method: "getAll", name: "UnknownError" };
+    choose("book"); await screen.findByText(/The library could not be read/);
+    expect(button("Start Take").disabled).toBe(true);
+    expect(button("Download JSON backup").disabled).toBe(true);
+    expect(screen.getByText(/take history could not be loaded/i)).toBeTruthy();
+    expect(heading().textContent).not.toMatch(/\(\d+\)/);
+    let finish!: (value: ImprovLibraryMetadata) => void;
+    const read = vi.spyOn(f.lib, "readMetadata").mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(button("Refresh library")); choose("empty");
+    expect(read.mock.calls[0][1]?.aborted).toBe(true);
+    await screen.findByText(/No takes yet/);
+    await act(async () => finish(obsolete));
+    expect(heading().textContent).toMatch(/\(0\)/);
+    expect(button("Start Take").disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Review Take 1" })).toBeNull();
+  });
+
+  it("marks a failed refresh stale and refuses actions on a reviewed take deleted in another tab", async () => {
+    const f = await performanceFixture([{}]);
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Disney book" });
+    choose("book"); fireEvent.click(heading()); fireEvent.click(await screen.findByRole("button", { name: "Review Take 1" }));
+    await screen.findByRole("button", { name: "Download MIDI" }); fireEvent.click(screen.getByText("JSON backup and restore"));
+    fireEvent.change(screen.getByLabelText("Collection title"), { target: { value: "Draft title" } });
+    await f.lib.deleteTake("take-1", { takeId: "take-1", revision: f.loaded.record.revision, confirmed: true });
+    f.fake.requestError = { store: "takes", method: "getAll", name: "UnknownError" };
+    fireEvent.click(button("Refresh library")); await screen.findByText(/The library could not be read/);
+    expect(button("Download JSON backup").disabled).toBe(true);
+    expect(button("Rename collection").disabled).toBe(true);
+    expect(heading().textContent).not.toMatch(/\(\d+\)/);
+    expect(screen.queryByText(/Original first take:|No takes yet/)).toBeNull();
+    expect(screen.getByText(/take history is out of date/i)).toBeTruthy();
+    for (const name of ["Review Take 1", "Delete Take 1", "Delete collection", "Replay take", "Download MIDI"]) {
+      expect(screen.queryByRole<HTMLButtonElement>("button", { name })?.disabled ?? true).toBe(true);
+    }
+    fireEvent.click(button("Refresh library")); await screen.findByText(/Original first take: Take 1 \(deleted\)/);
+    expect(screen.queryByRole("button", { name: "Download MIDI" })).toBeNull();
+    expect(button("Download JSON backup").disabled).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("Collection title").value).toBe("Draft title");
+  });
+
+  it("requires a refresh if a listed unfinished take was recovered elsewhere before review", async () => {
+    const f = await performanceFixture([], { mode: "recording" });
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Disney book" });
+    choose("book"); fireEvent.click(heading()); await screen.findByRole("button", { name: "Recover saved prefix" });
+    const otherTab = new IndexedDbImprovLibrary({ factory: f.fake.factory, now: () => 40_000 });
+    await otherTab.recoverTake("take-1"); otherTab.close();
+    fireEvent.click(button("Review Take 1")); await screen.findByText(/take history is out of date/i);
+    expect(screen.queryByRole("button", { name: "Replay take" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Recover saved prefix" })).toBeNull();
+    fireEvent.click(button("Refresh library")); fireEvent.click(await screen.findByRole("button", { name: "Review Take 1" }));
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Replay take" })).disabled).toBe(false);
+  });
+
+  it("never presents a snapshot belonging to a different selection", async () => {
+    const f = await performanceFixture([]);
+    await f.lib.createCollection("empty", "Empty book", "first-take-sight-reading");
+    const other = await f.lib.readMetadata("book");
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Empty book" });
+    vi.spyOn(f.lib, "readMetadata").mockResolvedValueOnce(other);
+    choose("empty"); await screen.findByText(/take history could not be loaded/i);
+    expect(screen.getByLabelText<HTMLSelectElement>("Piece").value).toBe("empty");
+    expect(heading().textContent).not.toMatch(/\(\d+\)/);
+    expect(screen.queryByText(/Original first take:|No takes yet/)).toBeNull();
+    fireEvent.click(heading()); fireEvent.click(button("Refresh library"));
+    await screen.findByText(/No takes yet/);
+  });
+
+  it("drops a pending backup dialog when the user switches collections", async () => {
+    const f = await performanceFixture([]);
+    await f.lib.createCollection("empty", "Empty book", "first-take-sight-reading");
+    mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Disney book" });
+    choose("book"); await screen.findByText(/Original first take: Take 1/);
+    fireEvent.click(screen.getByText("JSON backup and restore"));
+    let finish!: (value: typeof f.evidence) => void;
+    const pending = vi.spyOn(f.lib, "exportCollection").mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(button("Download JSON backup")); expect(pending).toHaveBeenCalledWith("book");
+    choose("empty"); await screen.findByText(/No takes yet/);
+    await act(async () => finish(f.evidence));
+    expect(screen.queryByRole("dialog", { name: "Download file" })).toBeNull();
+  });
+
+  it("withdraws a verified empty count while recording the first take", async () => {
+    mount(); await setup(); await start();
+    expect(heading().textContent).not.toMatch(/\(0\)/);
+    expect(screen.queryByText(/No takes yet/)).toBeNull();
+    await stop(); await screen.findByText("Original first take: Take 1.");
+    expect(heading().textContent).toMatch(/\(1\)/);
+  });
+});
 
 describe("playing-first Improv workspace", () => {
   it.each(["first-take-sight-reading", "free-improvisation"])("Pause/Resume preserves the same %s take and excludes paused notes", async activity => {
@@ -334,7 +463,7 @@ describe("playing-first Improv workspace", () => {
   });
   it("does not register a competing consumer or open storage when hosted practice excludes Improv", () => {
     const heldOwner = vi.fn(); function HostedConsumer() { useAppMidiInput({ onNotePlayed: heldOwner }); return <p>Hosted capture</p>; }
-    const list = vi.spyOn(library, "listCollections"); render(<MidiProvider><HostedConsumer /><ImprovWorkspace library={library} available={false} /></MidiProvider>);
+    const list = vi.spyOn(library, "readMetadata"); render(<MidiProvider><HostedConsumer /><ImprovWorkspace library={library} available={false} /></MidiProvider>);
     expect(screen.getByText(/Finish or end the active Practice Session/)).toBeTruthy(); expect(list).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Start Take" })).toBeNull();
     act(() => midi.options?.onNotePlayed(60, 80)); expect(heldOwner).toHaveBeenCalledWith(60, 80);

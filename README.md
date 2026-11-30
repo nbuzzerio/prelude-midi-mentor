@@ -505,9 +505,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.29 release candidate
+## Current Status — v2.9.30 release candidate
 
-The application version is **2.9.29**, derived from `package.json`. What's New entry 24 covers faster review of long Improv recordings, especially repeated notes with missing releases. You can switch takes while the summary and staff are loading, or retry if preparation fails. Physical-device acceptance is pending. [Improv audit and measurements](./docs/audits/2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic)
+The application version is **2.9.30**, derived from `package.json`. What's New entry 25 covers faster Improv library loading. You can switch collections during a read. Take counts, original First-Take deletion status, and history actions become available once the selected history is verified. If a refresh fails, use **Refresh library** to retry. Owner device acceptance is pending. [Improv library measurements](./docs/audits/2026-11-06-application-audit.md#e8-browser-measurements)
+
+Version 2.9.29 improved review of long Improv recordings, especially repeated notes with missing releases. You can switch takes while the summary and staff are loading, or retry if preparation fails. [Improv review measurements](./docs/audits/2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic)
 
 Version 2.9.28 improved Sequence practice. Random intervals, scales and arpeggios use roots that fit the clef and can be spelled throughout the exercise. Arpeggio settings explain why B augmented requires an unsupported double sharp. [Sequence audit and validation](./docs/audits/2026-11-06-application-audit.md#a1--p1-b-augmented-arpeggios-can-crash-generation)
 

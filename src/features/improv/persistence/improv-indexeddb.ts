@@ -1,7 +1,7 @@
 import { improvControlAccountedBytes, type ImprovTakeMetadata } from "../improv-take";
-import { IMPROV_LIBRARY_LIMITS as L, ImprovLibraryError, immutableCopy, libraryError, sameEvidence,
+import { IMPROV_LIBRARY_LIMITS as L, ImprovLibraryError, collectionPage, freezeImprovResult, immutableCopy, libraryError, sameEvidence, takePage,
   type ImprovCheckpoint, type ImprovCollection, type ImprovDeletedTake, type ImprovEventChunk,
-  type ImprovArchiveLibrary, type ImprovLoadedTake, type ImprovStoredTake, type ImprovCollectionEvidence } from "../improv-library";
+  type ImprovArchiveLibrary, type ImprovLibraryMetadata, type ImprovLoadedTake, type ImprovStoredTake, type ImprovCollectionEvidence } from "../improv-library";
 import { IMPROV_BACKUP_MAX_BYTES, requireImprovCollectionEvidence } from "../improv-backup";
 import { chunkAccountedBytes, connectionAccountedBytes, EMPTY_IMPROV_CONTINUITY, initialAccountedBytes,
   integer, requireChunk, requireCollection, requireConnections, requireControls, requireMetadata, requireTake, requireLoadedTake,
@@ -59,19 +59,36 @@ export class IndexedDbImprovLibrary implements ImprovArchiveLibrary {
     }).catch((error: unknown) => { this.opening = null; throw error instanceof ImprovLibraryError ? error : new ImprovLibraryError("unavailable"); });
     return this.opening;
   }
-  private async transaction<T>(mode: IDBTransactionMode, work: TransactionWork<T>): Promise<T> {
+  private async transaction<T>(mode: IDBTransactionMode, work: TransactionWork<T>,
+    { stores = STORES, signal, finish = immutableCopy }: { stores?: string[]; signal?: AbortSignal; finish?: (value: T) => T } = {}): Promise<T> {
+    signal?.throwIfAborted();
     const db = await this.open();
+    signal?.throwIfAborted();
     if (this.closed) throw new ImprovLibraryError("closed");
     return new Promise<T>((resolve, reject) => {
       let tx: IDBTransaction;
-      try { tx = db.transaction(STORES, mode); } catch (error) { reject(libraryError(error)); return; }
+      try { tx = db.transaction(stores, mode); } catch (error) { reject(libraryError(error)); return; }
       let value: T; let ready = false; let failure: unknown;
+      const abort = () => {
+        // A transaction already committing can only be abandoned at oncomplete.
+        try { tx.abort(); } catch (error) { if (!(error instanceof DOMException && error.name === "InvalidStateError")) throw error; }
+      };
+      signal?.addEventListener("abort", abort, { once: true });
       const guard = (callback: () => void) => {
+        if (signal?.aborted) return;
         try { callback(); } catch (error) { failure = error; tx.abort(); }
       };
       const read: Read = (request, next) => { request.onsuccess = () => guard(() => next(request.result)); };
-      tx.oncomplete = () => ready ? resolve(immutableCopy(value)) : reject(new ImprovLibraryError("corrupt"));
-      tx.onabort = () => reject(libraryError(failure ?? tx.error));
+      tx.oncomplete = () => {
+        signal?.removeEventListener("abort", abort);
+        if (signal?.aborted) reject(signal.reason);
+        else if (!ready) reject(new ImprovLibraryError("corrupt"));
+        else { try { resolve(finish(value)); } catch (error) { reject(error); } }
+      };
+      tx.onabort = () => {
+        signal?.removeEventListener("abort", abort);
+        reject(signal?.aborted ? signal.reason : libraryError(failure ?? tx.error));
+      };
       tx.onerror = () => { /* Abort is the authoritative failure; no request-success save acknowledgment. */ };
       guard(() => work(tx, read, (result) => { value = result; ready = true; }));
     });
@@ -111,14 +128,40 @@ export class IndexedDbImprovLibrary implements ImprovArchiveLibrary {
       });
     });
   }
+  private readCollections(tx: IDBTransaction, read: Read, done: (rows: ImprovCollection[]) => void) {
+    read(tx.objectStore("collections").getAll(undefined, L.collections + 1), (values: unknown[]) => {
+      if (values.length > L.collections) throw new ImprovLibraryError("limit");
+      const visible: ImprovCollection[] = [];
+      for (const row of values) { requireCollection(row); if (row.deletedAtMs === null) visible.push(row); }
+      done(visible); // Object-store getAll returns collectionId primary-key order.
+    });
+  }
+  private readTakes(tx: IDBTransaction, read: Read, collection: ImprovCollection, done: (rows: ImprovLibraryMetadata["takes"]) => void) {
+    // The membership index also returns corrupt rows lacking a valid number.
+    read(tx.objectStore("takes").index("collectionId").getAll(collection.collectionId, L.takesPerCollection + 1), (values: unknown[]) => {
+      if (values.length > L.takesPerCollection) throw new ImprovLibraryError("limit");
+      const ordered = new Array<ImprovStoredTake | ImprovDeletedTake>(values.length);
+      for (const row of values) {
+        requireTake(row);
+        if (row.collectionId !== collection.collectionId || row.number > values.length || ordered[row.number - 1]) throw new ImprovLibraryError("corrupt");
+        ordered[row.number - 1] = row;
+      }
+      if (ordered.length !== collection.nextTakeNumber - 1 || (ordered.length && ordered[0].takeId !== collection.firstTakeId)) throw new ImprovLibraryError("corrupt");
+      done(ordered);
+    });
+  }
+  readMetadata(selectedId = "", signal?: AbortSignal): Promise<ImprovLibraryMetadata> {
+    const stores = selectedId ? ["collections", "takes"] : ["collections"];
+    return this.transaction<ImprovLibraryMetadata>("readonly", (tx, read, result) => this.readCollections(tx, read, collections => {
+      const collection = selectedId && collections.find(row => row.collectionId === selectedId);
+      if (!collection) { result({ collections, selectedId: "", takes: [] }); return; }
+      this.readTakes(tx, read, collection, takes => result({ collections, selectedId, takes }));
+    }), { stores, signal, finish: freezeImprovResult });
+  }
   async listCollections(afterId = "", limit = 50): Promise<readonly ImprovCollection[]> {
     this.page(0, limit);
-    return this.transaction("readonly", (tx, read, result) => read(tx.objectStore("collections").getAll(undefined, L.collections + 1), (values: unknown[]) => {
-      if (values.length > L.collections) throw new ImprovLibraryError("limit");
-      values.forEach(requireCollection);
-      result((values as ImprovCollection[]).filter((c) => c.deletedAtMs === null && c.collectionId > afterId)
-        .sort((a, b) => a.collectionId < b.collectionId ? -1 : a.collectionId > b.collectionId ? 1 : 0).slice(0, limit));
-    }));
+    return this.transaction<readonly ImprovCollection[]>("readonly", (tx, read, result) => this.readCollections(tx, read,
+      rows => result(collectionPage(rows, afterId, limit))), { stores: ["collections"], finish: freezeImprovResult });
   }
   renameCollection(collectionId: string, title: string, expectedRevision: number): Promise<ImprovCollection> {
     return this.transaction("readwrite", (tx, read, result) => read(tx.objectStore("collections").get(collectionId), (value) => {
@@ -321,17 +364,9 @@ export class IndexedDbImprovLibrary implements ImprovArchiveLibrary {
   }
   async listTakes(collectionId: string, afterNumber = 0, limit = 50): Promise<readonly (ImprovStoredTake | ImprovDeletedTake)[]> {
     this.page(afterNumber, limit);
-    return this.transaction("readonly", (tx, read, result) => read(tx.objectStore("collections").get(collectionId), (raw) => {
-      const collection = this.collection(raw);
-      read(tx.objectStore("takes").index("collectionId").getAll(collectionId, L.takesPerCollection + 1), (values: unknown[]) => {
-        if (values.length > L.takesPerCollection) throw new ImprovLibraryError("limit");
-        values.forEach(requireTake);
-        const ordered = (values as (ImprovStoredTake | ImprovDeletedTake)[]).sort((a, b) => a.number - b.number);
-        if (ordered.length !== collection.nextTakeNumber - 1 || ordered.some((t, i) => t.collectionId !== collectionId || t.number !== i + 1)
-          || (ordered.length && ordered[0].takeId !== collection.firstTakeId)) throw new ImprovLibraryError("corrupt");
-        result((values as (ImprovStoredTake | ImprovDeletedTake)[]).filter((t) => t.number > afterNumber).sort((a, b) => a.number - b.number).slice(0, limit));
-      });
-    }));
+    return this.transaction<ImprovLibraryMetadata["takes"]>("readonly", (tx, read, result) => read(tx.objectStore("collections").get(collectionId), raw =>
+      this.readTakes(tx, read, this.collection(raw), rows => result(takePage(rows, afterNumber, limit)))),
+    { stores: ["collections", "takes"], finish: freezeImprovResult });
   }
   recoverTake(takeId: string): Promise<ImprovStoredTake> {
     return this.transaction("readwrite", (tx, read, result) => read(tx.objectStore("takes").get(takeId), (value) => {

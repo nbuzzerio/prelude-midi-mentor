@@ -265,6 +265,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Long Improv recordings open faster for review, especially when a keyboard sends repeated notes without releases. You can switch takes while the staff and performance summary are loading.",
   ],
+}, {
+  id: "2026-11-29-improv-library-history",
+  sequence: 25,
+  title: "What's New in Prelude v2.9.30",
+  date: "2026-11-29",
+  version: "2.9.30",
+  changes: [
+    "Large Improv libraries open faster. You can switch collections while take history loads. Take counts and the original First-Take status appear once the selected history is verified.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

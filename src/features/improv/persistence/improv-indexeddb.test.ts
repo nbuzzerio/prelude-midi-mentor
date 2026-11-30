@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createImprovTakeRecorder } from "../improv-take-recorder";
 import type { RawMidiMessage } from "@/lib/midi/midi-transport";
-import { IMPROV_LIBRARY_LIMITS as L, type ImprovCheckpoint, type ImprovStoredTake } from "../improv-library";
+import { collectionPage, takePage, IMPROV_LIBRARY_LIMITS as L, type ImprovCheckpoint, type ImprovStoredTake } from "../improv-library";
 import { IndexedDbImprovLibrary, IMPROV_DB_NAME } from "./improv-indexeddb";
 import { FakeImprovIndexedDb } from "./improv-indexeddb-fake";
 
@@ -20,6 +20,121 @@ async function fixture() {
   return { fake, lib, rec, take, open, setWall: (value: number) => { wall = value; } };
 }
 let operation = 0;
+
+describe("Improv metadata snapshots", () => {
+  it.each([0, 1, 99, 100, 101, 500, 1000])("reads and examines %i collections and their selected history once", async count => {
+    const fake = new FakeImprovIndexedDb(), lib = new IndexedDbImprovLibrary({ factory: fake.factory });
+    await lib.listCollections(); // Open the supported version-1 schema.
+    const id = (n: number) => String(n).padStart(4, "0");
+    for (let n = count; n > 0; n--) {
+      fake.set("collections", id(n), { schemaVersion: 1, collectionId: id(n), title: "Same title", activity: "first-take-sight-reading",
+        createdAtMs: 100, updatedAtMs: 100, deletedAtMs: null, revision: 1, nextTakeNumber: n === 1 ? count + 1 : 1,
+        firstTakeId: n === 1 ? id(count) : null });
+      const takeId = id(count - n + 1);
+      fake.set("takes", takeId, { schemaVersion: 1, kind: "deleted-take", takeId, collectionId: id(1), number: n, deletedAtMs: 100 });
+    }
+    const reads: [string, string, number][] = [];
+    fake.onRead = (...args) => reads.push(args);
+    const snapshot = await lib.readMetadata(id(1));
+    const expected = Array.from({ length: count }, (_, index) => index + 1);
+    const ids: string[] = [], numbers: number[] = [];
+    for (let offset = 0; offset <= count; offset += 100) {
+      ids.push(...collectionPage(snapshot.collections, ids.at(-1), 100).map(c => c.collectionId));
+      numbers.push(...takePage(snapshot.takes, numbers.at(-1), 100).map(t => t.number));
+    }
+    expect(ids).toEqual(expected.map(id)); expect(numbers).toEqual(expected);
+    expect(snapshot.selectedId).toBe(count ? id(1) : "");
+    expect(reads).toEqual(count ? [["collections", "getAll", count], ["takes", "getAll", count]] : [["collections", "getAll", 0]]);
+    if (count) {
+      expect(snapshot.takes[0]).toMatchObject({ kind: "deleted-take", takeId: snapshot.collections[0].firstTakeId });
+      expect(Object.isFrozen(snapshot.takes[0])).toBe(true);
+    }
+  });
+
+  it("includes incomplete takes, isolates collections, and keeps tombstones across an interleaved write", async () => {
+    const f = await fixture();
+    await f.lib.createCollection("other", "Other", "free-improvisation");
+    await f.lib.allocateTake("other", recorder("elsewhere").metadata()!, "other-writer");
+    f.setWall(1_000_000); await f.lib.recoverTake(f.take.takeId);
+    const second = f.open();
+    let allocation: Promise<ImprovStoredTake> | undefined;
+    f.fake.onRead = (store) => {
+      if (store === "collections" && !allocation) allocation = second.allocateTake("piece", recorder("later").metadata()!, "writer-2");
+    };
+    const before = await f.lib.readMetadata("piece");
+    expect(before.takes.map(t => t.takeId)).toEqual([f.take.takeId]);
+    expect(before.takes[0]).toMatchObject({ status: "incomplete" });
+    await allocation;
+    const after = await f.lib.readMetadata("piece");
+    expect(after.takes.map(t => t.takeId)).toEqual([f.take.takeId, "later"]);
+    expect(before.collections.find(c => c.collectionId === "piece")?.nextTakeNumber).toBe(2);
+    expect((await f.lib.readMetadata("other")).takes.map(t => t.takeId)).toEqual(["elsewhere"]);
+  });
+
+  it("surfaces corruption beyond a requested page and validates hidden collection tombstones", async () => {
+    const f = await fixture();
+    const second = await f.lib.allocateTake("piece", recorder("z").metadata()!, "writer-2");
+    f.fake.set("takes", second.takeId, { ...second, number: undefined });
+    await expect(f.lib.readMetadata("piece")).rejects.toMatchObject({ reason: "corrupt" });
+    await expect(f.lib.listTakes("piece", 0, 1)).rejects.toMatchObject({ reason: "corrupt" });
+    const [collection] = await f.lib.listCollections();
+    f.fake.set("collections", "z", { ...collection, collectionId: "z", title: "", deletedAtMs: 1000 });
+    await expect(f.lib.readMetadata()).rejects.toMatchObject({ reason: "corrupt" });
+  });
+
+  it("abandons a superseded read before issuing the history request and allows retry after a failed read", async () => {
+    const f = await fixture(), controller = new AbortController();
+    const stores: string[] = [];
+    f.fake.onRead = store => { stores.push(store); controller.abort(); };
+    await expect(f.lib.readMetadata("piece", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(stores).toEqual(["collections"]);
+    f.fake.onRead = undefined;
+    f.fake.requestError = { store: "takes", method: "getAll", name: "UnknownError" };
+    await expect(f.lib.readMetadata("piece")).rejects.toMatchObject({ reason: "write-failed" });
+    expect((await f.lib.readMetadata("piece")).takes[0].takeId).toBe(f.take.takeId);
+  });
+
+  it.each(["first identity", "missing number", "duplicate number"])("rejects a history with a %s inconsistency", async problem => {
+    const f = await fixture();
+    const second = await f.lib.allocateTake("piece", recorder("second").metadata()!, "second-writer");
+    const [collection] = await f.lib.listCollections();
+    if (problem === "first identity") f.fake.set("collections", "piece", { ...collection, firstTakeId: second.takeId });
+    else f.fake.set("takes", second.takeId, { ...second, number: problem === "duplicate number" ? 1 : 3 });
+    await expect(f.lib.readMetadata("piece")).rejects.toMatchObject({ reason: "corrupt" });
+  });
+
+  it("can cancel before opening storage or while queued behind a writer", async () => {
+    const fake = new FakeImprovIndexedDb(), lib = new IndexedDbImprovLibrary({ factory: fake.factory });
+    const canceled = new AbortController(); canceled.abort();
+    await expect(lib.readMetadata("", canceled.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fake.openedNames).toEqual([]);
+    const hold = fake.holdNextCommit();
+    const write = lib.createCollection("new", "New", "free-improvisation");
+    await vi.waitFor(() => expect(hold.ready()).toBe(true));
+    const pending = new AbortController(), read = lib.readMetadata("new", pending.signal);
+    await Promise.resolve(); pending.abort();
+    await expect(read).rejects.toMatchObject({ name: "AbortError" });
+    hold.release(); await write;
+    expect((await lib.readMetadata("new")).selectedId).toBe("new");
+  });
+
+  it("reopens an existing version-1 history offline with its original first take and saved evidence", async () => {
+    const f = await fixture();
+    f.rec.append(message(1), context); f.rec.stop(observation(200));
+    await f.lib.checkpoint(checkpoint(f.rec, f.take));
+    const saved = await f.lib.loadTake(f.take.takeId);
+    f.lib.close();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const reopened = f.open();
+    try {
+      const snapshot = await reopened.readMetadata("piece");
+      expect(snapshot.collections[0].firstTakeId).toBe(f.take.takeId);
+      expect(snapshot.takes).toEqual([saved.record]);
+      expect(await reopened.loadTake(f.take.takeId)).toEqual(saved);
+      expect(f.fake.databases.get(IMPROV_DB_NAME)?.version).toBe(1);
+    } finally { reopened.close(); online.mockRestore(); }
+  });
+});
 function checkpoint(rec: ReturnType<typeof recorder>, take: ImprovStoredTake, overrides: Partial<ImprovCheckpoint> = {}): ImprovCheckpoint {
   return { takeId: take.takeId, writerToken: take.writerToken, expectedRevision: take.revision, operationId: `operation-${++operation}`,
     capture: rec.metadata()!, events: rec.readEvents(take.committedEventWatermark, 256), connections: rec.readConnections(),

@@ -32,7 +32,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4/U14: executed store/component probes | Immediate stale-read fencing can be separate; durable concurrency needs a storage plan |
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
 | 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 executed; A8 source-confirmed | Separate preference fallback from feature-boundary design |
-| 6 | Remove expensive Improv summary and redundant library reads | P2; M, separate patches | E9 timings; E8 operation counts | Preserve raw evidence, pairing, integrity checks, and library limits |
+| 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
 | 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 source; U16 component probe | Nested Escape, initial heading focus, focus return, background inertness |
 | 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
 | 9 | Clarify and protect Melody performance evidence | P2; M, separate behavior decisions | A10/E10/U17 executed synthetic cases | Timestamp clock mapping, uncertainty, accepted-evidence budget; grading unchanged unless approved |
@@ -76,7 +76,9 @@ Acceptance: denied reads/writes do not remove usable volume controls; temporary 
 
 ### 6. Bound Improv derived work
 
-**E9 implemented, pending owner device QA.** The 64,000-event missing-release summary fell from 7,084 to 22.5 ms on the same desktop. Large reviews prepare the summary and staff in cancellable chunks. The [E9 follow-up](2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic) records the measurements and equivalence checks. E8 remains open for a separate IndexedDB history and pagination change.
+**E9 implemented, pending owner device QA.** The 64,000-event missing-release summary fell from 7,084 to 22.5 ms on the same desktop. Large reviews prepare the summary and staff in cancellable chunks. The [E9 follow-up](2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic) records the measurements and equivalence checks.
+
+**E8 implemented, pending owner device QA.** A refresh with 1,000 collections and 1,000 selected takes now issues two metadata requests and examines 2,000 rows. The 2.9.29 baseline issued 33 requests and examined 22,011 rows. Offline browser acceptance covered version-1 compatibility, overlapping cross-tab writes, corruption, cancellation and retry. Median collection switching at that size fell from 217.0 to 23.2 ms. [E8 measurements and scope](2026-11-06-application-audit.md#e8-browser-measurements)
 
 Source clusters: `src/features/improv/improv-performance.ts`, `components/improv-take-review.tsx`, and separately `hooks/use-improv-library.ts`/`persistence/improv-indexeddb.ts`.
 

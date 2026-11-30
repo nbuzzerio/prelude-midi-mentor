@@ -33,7 +33,11 @@ class FakeTransaction {
     const next = this.data.queue[0]; this.data.busy = true;
     next.working = structuredClone(next.data.tables); next.active = true; next.pump();
   }
-  private retire() { this.data.queue.shift(); this.data.busy = false; this.nextTransaction(); }
+  private retire() {
+    this.data.queue.splice(this.data.queue.indexOf(this), 1);
+    if (this.active) this.data.busy = false;
+    this.nextTransaction();
+  }
   abort() {
     if (this.ended) throw new DOMException("Inactive transaction", "InvalidStateError");
     this.ended = true; this.error ??= new DOMException("Aborted", "AbortError");
@@ -65,7 +69,10 @@ class FakeTransaction {
         if (this.factory.requestError?.store === store && this.factory.requestError.method === method) {
           const name = this.factory.requestError.name; this.factory.requestError = null; throw new DOMException("Injected request failure", name);
         }
-        req.result = structuredClone(action()); req.onsuccess?.();
+        req.result = structuredClone(action());
+        if (method === "getAll" || method === "get") this.factory.onRead?.(store, method,
+          Array.isArray(req.result) ? req.result.length : Number(req.result !== undefined));
+        req.onsuccess?.();
       } catch (error) {
         req.error = error instanceof DOMException ? error : new DOMException(String(error), "DataError");
         this.error = req.error; req.onerror?.(); this.onerror?.(); if (!this.ended) this.abort();
@@ -105,6 +112,7 @@ class FakeTransaction {
   }
 }
 export class FakeImprovIndexedDb {
+  onRead?: (store: string, method: string, rows: number) => void;
   databases = new Map<string, Data>();
   openedNames: string[] = [];
   commitError: string | null = null;

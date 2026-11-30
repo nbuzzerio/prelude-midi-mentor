@@ -1099,6 +1099,10 @@ The future lifecycle owner calls `interrupt` for consumer loss, hidden document,
 
 ### Improv persistent local library (committed 2.9.11)
 
+The library screen refreshes through `ImprovArchiveLibrary.readMetadata(selectedId, signal)`. It reads the catalog and, for a visible selection, its numbered history in one bounded readonly transaction. The existing `takes.collectionId` index retains visibility of rows with invalid take numbers. All selected metadata passes integrity checks before publication. Multi-page consumers can use `collectionPage` and `takePage` on that immutable snapshot. Each standalone `listCollections` or `listTakes` call still validates current storage independently. A replacement refresh or departure aborts the pending read. A local library mutation refreshes after commit, and Refresh library observes changes committed by other tabs.
+
+The history panel distinguishes no selection, loading, verified empty or populated history, a failed load, and a previously verified history that is now stale. Only the verified states carry a collection and numbered rows. A new read revokes actions tied to the previous snapshot. The original First-Take deletion label comes from its verified row. Replay and MIDI export require the reviewed take to match the selected row’s collection, identity, and revision.
+
 `improv-library.ts` defines the version-1 storage contracts, immutable structured-clone copies and typed failures. `improv-library-validation.ts` validates metadata, original boundary/clock uncertainty, raw event shape and derived flags, contiguous prefix/chunk structure, source identity and accounting. `persistence/improv-indexeddb.ts` implements `IndexedDbImprovLibrary`. It opens only on explicit operations, using a separate **`prelude-improv` database version 1**; no singleton is mounted and no existing database or retention policy changes.
 
 | Store / indexes | Contract |
