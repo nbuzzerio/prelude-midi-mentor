@@ -13,7 +13,7 @@ import StaffBuilderSession, { type ScoreDestination } from "./staff-builder-sess
 import { shouldSustainPedalLock } from "../staff-builder-capture";
 import { createPiecePracticeSession, endPiecePracticeEarly, submitPiecePracticeAttempt } from "@/features/piece-practice/piece-practice-session";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "@/features/piece-practice/piece-practice-projection";
-import { createPiecePracticeRun, type PiecePracticeRunRecordV2 } from "@/features/piece-practice/persistence/piece-practice-runs";
+import { createPiecePracticeRun, PiecePracticeRunConflict, piecePracticeRunStore, type PiecePracticeRunRecordV2 } from "@/features/piece-practice/persistence/piece-practice-runs";
 
 const { fileBoundary, midiBoundary, practiceBoundary, runBoundary } = vi.hoisted(() => ({
   fileBoundary: { download: vi.fn(), read: vi.fn() },
@@ -286,6 +286,27 @@ describe("Staff Builder recovery entry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Report" }));
     expect(practiceBoundary.recoveredRun).toEqual(completed);
     expect(practiceBoundary.sourceScore).toEqual(completed.sourceScore);
+  });
+
+  it("refreshes a stale Discard card and explains that the newer evidence was kept", async () => {
+    const storage = new MemoryStorage();
+    seedLibrary(storage, []);
+    const active = savedPracticeRun(savedValidScore("Unfinished"));
+    const completed = { ...savedPracticeRun(active.sourceScore, true), runId: active.runId, revision: active.revision + 1 };
+    runBoundary.records = [active];
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const discard = vi.spyOn(piecePracticeRunStore, "discard").mockRejectedValueOnce(new PiecePracticeRunConflict());
+    try {
+      render(<StaffBuilderSession storage={storage} />);
+      const card = await screen.findByRole("region", { name: "Recovered practice session" });
+      runBoundary.records = [completed];
+      fireEvent.click(within(card).getByRole("button", { name: "Discard" }));
+      await screen.findByText(/This run changed elsewhere/);
+      expect(discard).toHaveBeenCalledWith(active.runId, active);
+      expect(await screen.findByRole("region", { name: "Last completed practice" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Recovered practice session" })).toBeNull();
+      expect(runBoundary.records).toEqual([completed]);
+    } finally { discard.mockRestore(); }
   });
 
   it("discards only the selected run and keeps other saved runs", async () => {

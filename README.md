@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.32 release candidate
+## Current Status — v2.9.33 release candidate
 
-The application version is **2.9.32**, derived from `package.json`. What's New entry 27 introduces remembered standalone practice settings and a safe startup destination, including offline. Settings explains how to reset these choices. An open exercise continues with its current setup, and reopening the mode applies defaults. Owner device acceptance is pending.
+The application version is **2.9.33**, derived from `package.json`. What's New entry 28 announces competing-tab protection for pitch-first Piece Practice. If a final save fails during Exit or Return to Targeted Practice, you can download temporary audio from the open run and retry the save. Physical MIDI acceptance is pending.
+
+Version 2.9.32 added remembered standalone practice settings and a safe startup destination, including offline. Settings explains how to reset these choices. An open exercise continues with its current setup, and reopening the mode applies defaults.
 
 Version 2.9.31 added Piece Library and Piano Rolodex to the main navigation. Open a saved score to study, practice, revisit a report, or edit it in Staff Builder. Rolodex practice returns to the selected passage.
 
@@ -521,7 +523,7 @@ Version 2.9.29 improved review of long Improv recordings, especially repeated no
 
 Version 2.9.28 improved Sequence practice. Random intervals, scales and arpeggios use roots that fit the clef and can be spelled throughout the exercise. Arpeggio settings explain why B augmented requires an unsupported double sharp. [Sequence audit and validation](./docs/audits/2026-11-06-application-audit.md#a1--p1-b-augmented-arpeggios-can-crash-generation)
 
-Version 2.9.27 introduced **End Practice Early** in pitch-first Piece Practice. Results include completed measures and evidence from the stopping measure. Unattempted targets stay ungraded. Open a saved result under **Early-ended practice** in Staff Builder. Print / Save PDF adds `_early_stop_msgr_XX` to the usual filename, using the original piece’s measure number. The [recovery record](./docs/audits/2026-11-24-persistence-recovery.md) documents verification and remaining competing-writer/library risks. Embedded Git provenance appears under **Build details**. The owner controls review, staging, commits, pushes, tags and deployed-PWA verification. See [RELEASING.md](./docs/RELEASING.md).
+Version 2.9.27 introduced **End Practice Early** in pitch-first Piece Practice. Results include completed measures and evidence from the stopping measure. Unattempted targets stay ungraded. Open a saved result under **Early-ended practice** in Staff Builder. Print / Save PDF adds `_early_stop_msgr_XX` to the usual filename, using the original piece’s measure number. The [recovery record](./docs/audits/2026-11-24-persistence-recovery.md) documents the 2.9.26 retention changes. The [A3 follow-up](./docs/audits/2026-11-06-application-audit.md#a3--p1-competing-pitch-first-run-writers-can-resurrect-completed-runs) covers competing tabs, local report recovery and the separate open library-concurrency finding. Embedded Git provenance appears under **Build details**. The owner controls review, staging, commits, pushes, tags and deployed-PWA verification. See [RELEASING.md](./docs/RELEASING.md).
 
 Implementation and automated/browser validation are complete for A1–D. **Real MIDI-piano timing and piano-distance acceptance remain pending. Automatic Qualification defaults OFF** and requires deliberate owner acceptance for future compatible attempts; provisional results never qualify retroactively. See [TESTING.md](./docs/TESTING.md) for candidate validation and [RELEASING.md](./docs/RELEASING.md) for the remaining gates. Older checkpoint notes below describe their historical scope, not outstanding authorization or uncommitted feature work.
 

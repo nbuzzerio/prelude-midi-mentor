@@ -299,10 +299,60 @@ export function revisePiecePracticeRun(record: PiecePracticeRunRecordV2, state: 
     checkpoint: checkpointPiecePractice(state, atMs) };
 }
 
+export class PiecePracticeRunConflict extends Error {
+  override name = "PiecePracticeRunConflict";
+  constructor() { super("This practice run changed elsewhere."); }
+}
+
+type Predecessor = PiecePracticeRunRecordV2 | null;
+
+// Checkpoints are structured-cloned data. Compare keys independently of insertion order.
+function sameSnapshot(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+  } else if (!object(left) || !object(right) || Object.prototype.toString.call(left) !== "[object Object]"
+    || Object.prototype.toString.call(right) !== "[object Object]") return false;
+  // Compare own keys for arrays too. Array.every skips holes left by a removed event.
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && sameSnapshot(Reflect.get(left, key), Reflect.get(right, key)));
+}
+
+function comparableSnapshot(value: unknown): unknown {
+  if (object(value) && value.schemaVersion === 1) {
+    const parsed = parsePiecePracticeRun(value);
+    if (parsed.ok) return parsed.record;
+  }
+  return value;
+}
+
+/** A completed keyboard run may still collect physical releases for its final chord. */
+function permitsSuccessor(base: PiecePracticeRunRecordV2, next: PiecePracticeRunRecordV2): boolean {
+  if (next.revision <= base.revision) return false;
+  if (base.status === "active") {
+    return base.runId === next.runId && base.createdAt === next.createdAt && base.sourceScoreId === next.sourceScoreId
+      && base.sourceScoreUpdatedAt === next.sourceScoreUpdatedAt && sameSnapshot(base.sourceScore, next.sourceScore)
+      && sameSnapshot(base.configuration, next.configuration);
+  }
+  if (base.status !== "completed" || base.configuration.inputConfiguration.mode !== "keyboard") return false;
+  const before = base.checkpoint.releaseEvidence ?? [];
+  const after = next.checkpoint.releaseEvidence;
+  if (!Array.isArray(after) || after.length <= before.length) return false;
+  for (const [index, release] of after.entries()) {
+    if (!release || release.sequence !== index || (index < before.length && !sameSnapshot(before[index], release))) return false;
+  }
+  // Allowlist the three changed fields. Preserve even fields from historical snapshots
+  // that the current report does not display. The terminal parser validates the new releases.
+  return sameSnapshot(next, { ...base, revision: next.revision, updatedAt: next.updatedAt,
+    checkpoint: { ...base.checkpoint, releaseEvidence: after } });
+}
+
 export interface PiecePracticeRunStore {
   list(): Promise<unknown[]>;
-  save(record: PiecePracticeRunRecordV2): Promise<void>;
-  discard(runId: string): Promise<void>;
+  /** Omit the predecessor only when creating a new run. */
+  save(record: PiecePracticeRunRecordV2, expected?: Predecessor): Promise<void>;
+  discard(runId: string, expected: unknown): Promise<void>;
 }
 
 function request<T>(source: IDBRequest<T>): Promise<T> {
@@ -311,19 +361,21 @@ function request<T>(source: IDBRequest<T>): Promise<T> {
 
 export type PiecePracticeRunBackend = Readonly<{
   list(): Promise<unknown[]>;
-  put(record: PiecePracticeRunRecordV2): Promise<void>;
-  discard(runId: string): Promise<void>;
+  put(record: PiecePracticeRunRecordV2, expected: Predecessor): Promise<void>;
+  discard(runId: string, expected: unknown): Promise<void>;
 }>;
 
 type SaveWaiter = Readonly<{ resolve: () => void; reject: (error: unknown) => void }>;
 type PendingRunOperation =
-  | { kind: "save"; record: PiecePracticeRunRecordV2; waiters: SaveWaiter[] }
+  | { kind: "save"; record: PiecePracticeRunRecordV2; expected: Predecessor; waiters: SaveWaiter[] }
   | { kind: "list"; resolve: (records: unknown[]) => void; reject: (error: unknown) => void }
-  | { kind: "discard"; runId: string; resolve: () => void; reject: (error: unknown) => void };
+  | { kind: "discard"; runId: string; expected: unknown; resolve: () => void; reject: (error: unknown) => void };
 
 /** One backend operation at a time; only pending active checkpoints may be superseded. */
 export class PiecePracticeRunWriteCoordinator implements PiecePracticeRunStore {
   private readonly pending: PendingRunOperation[] = [];
+  // Only a descendant of this exact in-memory checkpoint can bridge its failed transaction.
+  private readonly failedBases = new WeakMap<PiecePracticeRunRecordV2, Predecessor>();
   private draining = false;
   constructor(private readonly backend: PiecePracticeRunBackend) {}
 
@@ -341,38 +393,46 @@ export class PiecePracticeRunWriteCoordinator implements PiecePracticeRunStore {
       const operation = this.pending.shift()!;
       try {
         if (operation.kind === "save") {
-          await this.backend.put(operation.record);
+          const { expected, record } = operation;
+          if (expected && this.failedBases.has(expected)) operation.expected = this.failedBases.get(expected)!;
+          await this.backend.put(record, operation.expected);
+          this.failedBases.delete(record);
           operation.waiters.forEach(({ resolve }) => resolve());
         } else if (operation.kind === "list") {
           operation.resolve(await this.backend.list());
         } else {
-          await this.backend.discard(operation.runId);
+          await this.backend.discard(operation.runId, operation.expected);
           operation.resolve();
         }
       } catch (error) {
-        if (operation.kind === "save") operation.waiters.forEach(({ reject }) => reject(error));
-        else operation.reject(error);
+        if (operation.kind === "save") {
+          if (error instanceof PiecePracticeRunConflict) this.failedBases.delete(operation.record);
+          else this.failedBases.set(operation.record, operation.expected);
+          operation.waiters.forEach(({ reject }) => reject(error));
+        } else operation.reject(error);
       }
     }
     this.draining = false;
   }
 
-  save(record: PiecePracticeRunRecordV2): Promise<void> {
+  save(record: PiecePracticeRunRecordV2, expected: Predecessor = null): Promise<void> {
+    if (expected === null && record.revision !== 1) return Promise.reject(new PiecePracticeRunConflict());
     return new Promise((resolve, reject) => {
       const last = this.pending.at(-1);
-      if (last?.kind === "save" && last.record.runId === record.runId && last.record.status === "active") {
-        if (record.status !== "active" || record.revision > last.record.revision) last.record = record;
+      if (last?.kind === "save" && last.record === expected && expected.runId === record.runId
+        && expected.status === "active" && record.revision > expected.revision) {
+        last.record = record;
         last.waiters.push({ resolve, reject });
       } else {
-        this.pending.push({ kind: "save", record, waiters: [{ resolve, reject }] });
+        this.pending.push({ kind: "save", record, expected, waiters: [{ resolve, reject }] });
       }
       void this.drain();
     });
   }
 
-  discard(runId: string): Promise<void> {
+  discard(runId: string, expected: unknown): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.pending.push({ kind: "discard", runId, resolve, reject });
+      this.pending.push({ kind: "discard", runId, expected, resolve, reject });
       void this.drain();
     });
   }
@@ -381,7 +441,7 @@ export class PiecePracticeRunWriteCoordinator implements PiecePracticeRunStore {
 export class IndexedDbPiecePracticeRunStore implements PiecePracticeRunStore {
   private database: Promise<IDBDatabase> | null = null;
   private readonly coordinator = new PiecePracticeRunWriteCoordinator({
-    list: () => this.listRaw(), put: (record) => this.putRaw(record), discard: (runId) => this.discardRaw(runId),
+    list: () => this.listRaw(), put: (record, expected) => this.putRaw(record, expected), discard: (runId, expected) => this.discardRaw(runId, expected),
   });
 
   private open(): Promise<IDBDatabase> {
@@ -406,7 +466,7 @@ export class IndexedDbPiecePracticeRunStore implements PiecePracticeRunStore {
     return request(database.transaction(PIECE_PRACTICE_STORE_NAME).objectStore(PIECE_PRACTICE_STORE_NAME).getAll());
   }
 
-  private async putRaw(record: PiecePracticeRunRecordV2): Promise<void> {
+  private async putRaw(record: PiecePracticeRunRecordV2, expected: Predecessor): Promise<void> {
     const database = await this.open();
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(PIECE_PRACTICE_STORE_NAME, "readwrite");
@@ -421,8 +481,13 @@ export class IndexedDbPiecePracticeRunStore implements PiecePracticeRunStore {
 
       const existing = store.get(record.runId);
       existing.onsuccess = () => {
-        if (integer(existing.result?.revision) && existing.result.revision >= record.revision) return;
         try {
+          const current = comparableSnapshot(existing.result);
+          if (sameSnapshot(current, record)) return;
+          if (expected === null ? current !== undefined : !sameSnapshot(current, expected) || !permitsSuccessor(expected, record)) {
+            abort(new PiecePracticeRunConflict());
+            return;
+          }
           store.put(record);
           if (record.status === "active") return;
 
@@ -450,20 +515,30 @@ export class IndexedDbPiecePracticeRunStore implements PiecePracticeRunStore {
     });
   }
 
-  private async discardRaw(runId: string): Promise<void> {
+  private async discardRaw(runId: string, expected: unknown): Promise<void> {
     const database = await this.open();
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(PIECE_PRACTICE_STORE_NAME, "readwrite");
-      transaction.objectStore(PIECE_PRACTICE_STORE_NAME).delete(runId);
+      const store = transaction.objectStore(PIECE_PRACTICE_STORE_NAME);
+      const read = store.get(runId);
+      let conflict = false;
+      read.onsuccess = () => {
+        if (read.result === undefined) return;
+        if (!sameSnapshot(comparableSnapshot(read.result), expected)) {
+          conflict = true;
+          transaction.abort();
+          return;
+        }
+        store.delete(runId);
+      };
       transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
+      transaction.onabort = () => reject(conflict ? new PiecePracticeRunConflict() : transaction.error);
     });
   }
 
   list(): Promise<unknown[]> { return this.coordinator.list(); }
-  save(record: PiecePracticeRunRecordV2): Promise<void> { return this.coordinator.save(record); }
-  discard(runId: string): Promise<void> { return this.coordinator.discard(runId); }
+  save(record: PiecePracticeRunRecordV2, expected: Predecessor = null): Promise<void> { return this.coordinator.save(record, expected); }
+  discard(runId: string, expected: unknown): Promise<void> { return this.coordinator.discard(runId, expected); }
 }
 
 export const piecePracticeRunStore = new IndexedDbPiecePracticeRunStore();

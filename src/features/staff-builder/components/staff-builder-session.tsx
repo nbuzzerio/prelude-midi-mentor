@@ -3,7 +3,7 @@ import { PiecePracticeSession } from "@/features/piece-practice/components/piece
 import { projectStaffBuilderPieceForPractice } from "@/features/piece-practice/piece-practice-projection";
 import type { PiecePracticePiece } from "@/features/piece-practice/piece-practice-types";
 import { piecePracticeAssessmentLabel } from "@/features/piece-practice/piece-practice-assessment";
-import { piecePracticeRunStore, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2 } from "@/features/piece-practice/persistence/piece-practice-runs";
+import { PiecePracticeRunConflict, piecePracticeRunStore, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2 } from "@/features/piece-practice/persistence/piece-practice-runs";
 import { StaffBuilderIntroduction } from "./staff-builder-introduction";
 import { StaffBuilderLibrary, type LibraryFilters } from "./staff-builder-library";
 import { StaffBuilderPieceSetup } from "./staff-builder-piece-setup";
@@ -116,6 +116,7 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
   const [practiceSourceScore, setPracticeSourceScore] = useState<StaffBuilderScore | null>(null);
   const [openedRun, setOpenedRun] = useState<PiecePracticeRunRecordV2 | null>(null);
   const [availableRuns, setAvailableRuns] = useState<unknown[]>([]);
+  const [discardConflict, setDiscardConflict] = useState(false);
   const [runStorageError, setRunStorageError] = useState(false);
   const [practiceLaunchError, setPracticeLaunchError] = useState<string | null>(null);
   const [pieceFileStatus, setPieceFileStatus] = useState<Readonly<{ kind: "error" | "success"; message: string }> | null>(null);
@@ -141,7 +142,13 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
   const discardStoredRun = (value: unknown) => {
     if (typeof value !== "object" || value === null || !("runId" in value) || typeof value.runId !== "string") return;
     if (!window.confirm(`Discard saved Piece Practice run ${value.runId}? This permanently removes its practice evidence.`)) return;
-    void piecePracticeRunStore.discard(value.runId).then(refreshRuns).catch(() => setRunStorageError(true));
+    setDiscardConflict(false);
+    void piecePracticeRunStore.discard(value.runId, value).then(refreshRuns).catch((error: unknown) => {
+      if (error instanceof PiecePracticeRunConflict) {
+        setDiscardConflict(true);
+        refreshRuns();
+      } else setRunStorageError(true);
+    });
   };
   if (rolodex || destination === "piano-rolodex") return <RolodexLibrary direct={destination === "piano-rolodex"} practiceAvailable={microphoneAvailable}
     sourcesUnavailable={state.issues.some(issue => issue.area === "library")} sources={state.library.pieces} initialDraft={rolodex?.draft ?? passageDraft}
@@ -209,11 +216,12 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
         <strong>Pieces are stored only in this browser and device.</strong> Clearing browser data may delete pieces. Pieces are not synced; download Prelude piece files to keep backups you can import later.
       </aside>
 
+      {discardConflict && <p role="alert">This run changed elsewhere. Its saved evidence was kept. Review the updated recovery list.</p>}
       {runStorageError && <p role="status">Saved Piece Practice runs are unavailable in this browser. Fresh practice can continue in memory.</p>}
       {latestActive ? <section aria-label="Recovered practice session" className="staff-builder-recovery">
           <strong>Recovered practice session</strong><p>{latestActive.record.sourceScore.title} · {piecePracticeAssessmentLabel(latestActive.record.configuration.assessmentFocus)} · Measures {latestActive.record.configuration.startMeasureIndex + 1}–{(latestActive.record.configuration.endMeasureIndex ?? latestActive.piece.measures.length - 1) + 1}</p>
           <p>Last saved {new Date(latestActive.record.updatedAt).toLocaleString()}</p>
-          <p>Starting fresh will end other active runs after the new run is saved; their evidence remains stored.</p>
+          <p>Starting fresh creates a separate run. You can resume this checkpoint later.</p>
           <button className="staff-builder-secondary-button" disabled={!microphoneAvailable} id={`open-run-${latestActive.record.runId}`} onClick={() => openStoredRun(latestActive)} type="button">Resume Practice</button>
         <button className="staff-builder-danger-button" onClick={() => discardStoredRun(latestActive.record)} type="button">Discard</button>
         {activeRuns.length > 1 && <details><summary>{activeRuns.length - 1} other active saved runs</summary><ul>{activeRuns.slice(1).map((parsed) =>

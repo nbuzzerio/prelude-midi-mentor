@@ -8,7 +8,7 @@ import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexe
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
 import { createPiecePracticeSession, getCurrentPiecePracticeTarget, restartCurrentPiecePracticeMeasure, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
-import { createPiecePracticeRun, IndexedDbPiecePracticeRunStore, parsePiecePracticeRun, PIECE_PRACTICE_DB_NAME, PIECE_PRACTICE_STORE_NAME, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
+import { createPiecePracticeRun, IndexedDbPiecePracticeRunStore, PiecePracticeRunConflict, parsePiecePracticeRun, PIECE_PRACTICE_DB_NAME, PIECE_PRACTICE_STORE_NAME, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
 import type { PiecePracticeInputFeedback } from "../hooks/use-piece-practice-input";
 import type { PiecePracticePiece, PiecePracticeTarget } from "../piece-practice-types";
 import { PiecePracticeSession } from "./piece-practice-session";
@@ -675,7 +675,7 @@ describe("PiecePracticeSession", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it.each(["pause", "Restart Measure", "Restart Piece", "exit", "unmount"])("clears acknowledgment on %s and cancels its timer", (action) => {
+  it.each(["pause", "Restart Measure", "Restart Piece", "exit", "unmount"])("clears acknowledgment on %s and cancels its timer", async (action) => {
     vi.useFakeTimers();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
@@ -683,7 +683,7 @@ describe("PiecePracticeSession", () => {
       expect(screen.getByLabelText("Accepted pitch/attack").textContent).toContain("accepted");
       if (action === "pause") act(() => mocks.inputOptions!.onSessionStateChange({ ...mocks.inputOptions!.sessionState, clockPaused: true }));
       else if (action === "unmount") view.unmount();
-      else fireEvent.click(screen.getByRole("button", { name: action === "exit" ? "Exit Piece Practice" : action }));
+      else await act(async () => { fireEvent.click(screen.getByRole("button", { name: action === "exit" ? "Exit Piece Practice" : action })); });
       expect(screen.queryByText(/✓ C4, E4 accepted/)).toBeNull();
       expect(vi.getTimerCount()).toBe(0);
     } finally { confirm.mockRestore(); vi.useRealTimers(); }
@@ -775,7 +775,7 @@ describe("PiecePracticeSession", () => {
     expect(mocks.inputMounts).toBe(0); expect(screen.queryByTestId("piano-keyboard")).toBeNull();
     expect(screen.getByRole("button", { name: "Start Listening" })).toBeTruthy();
   });
-  it("keeps an active recording and run untouched when Restart Piece discards are canceled", () => {
+  it("keeps an active recording and run untouched when Restart Piece discards are canceled", async () => {
     class NativeRecorder {
       static isTypeSupported = () => true;
       state: RecordingState = "inactive";
@@ -800,7 +800,7 @@ describe("PiecePracticeSession", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start Listening" }));
       const capture = microphone.sessions.at(-1)!;
       const stream = { getTracks: () => [] } as unknown as MediaStream;
-      act(() => capture.options.onStreamReady?.({ stream, generation: capture.epoch, atMs: 0 }));
+      await act(async () => { capture.options.onStreamReady?.({ stream, generation: capture.epoch, atMs: 0 }); });
       expect(screen.getByText("● Recording performance audio")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Discard this audio"));
@@ -837,12 +837,44 @@ describe("PiecePracticeSession", () => {
 
       confirm.mockReturnValue(true);
       fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
-      expect(capture.stop).toHaveBeenCalled();
+      await waitFor(() => expect(capture.stop).toHaveBeenCalled());
       expect(stopTrack).toHaveBeenCalledTimes(1);
       expect(recorder.state).toBe("inactive");
       expect(screen.getByText(/Original results restored/)).toBeTruthy();
       expect(screen.getByRole("region", { name: "Targeted Practice" })).toBeTruthy();
     } finally { confirm.mockRestore(); }
+  });
+
+  it("keeps a focused microphone recording through a conflicting return and a canceled discard", async () => {
+    const { NativeRecorder, revoke } = installRecordingHarness();
+    const { capture, store } = await startFocusedAcousticRun();
+    const focusedRun = store.records.at(-1)!;
+    fireEvent.click(screen.getByRole("checkbox", { name: "Record performance audio" }));
+    const { stopTrack } = deliverMockStream(capture);
+    const recorder = NativeRecorder.instances.at(-1)!;
+    const save = vi.spyOn(store, "save").mockRejectedValueOnce(new PiecePracticeRunConflict());
+    const confirm = vi.fn<typeof window.confirm>().mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    const returnButton = screen.getByRole("button", { name: "Return to Targeted Practice" });
+    await act(async () => { fireEvent.click(returnButton); });
+    expect(screen.getByRole("alert").textContent).toMatch(/changed elsewhere.*download your temporary audio/i);
+    expect(store.records.at(-1)).toBe(focusedRun);
+    expect(stopTrack).not.toHaveBeenCalled();
+    expect(recorder.state).toBe("recording");
+    fireEvent.click(screen.getByRole("button", { name: "Stop Listening" }));
+    act(() => recorder.finish());
+    fireEvent.click(screen.getByText("Performance Recordings (1)"));
+    expect(screen.getByLabelText("Play recording segment 1").getAttribute("src")).toBe("blob:focused-1");
+    expect(screen.getByRole("button", { name: "Download segment 1" })).toBeTruthy();
+    confirm.mockImplementation(message => !String(message).includes("Discard this audio"));
+    fireEvent.click(returnButton);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Original results restored/)).toBeNull();
+    confirm.mockReturnValue(true);
+    fireEvent.click(returnButton);
+    expect(screen.getByRole("region", { name: "Targeted Practice" })).toBeTruthy();
+    expect(revoke).toHaveBeenCalledWith("blob:focused-1");
+    expect(save).toHaveBeenCalledOnce();
   });
 
   it("keeps a completed focused run intact when finalizing audio discard is canceled", async () => {
@@ -938,7 +970,7 @@ describe("PiecePracticeSession", () => {
       fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(confirm.mock.calls[0]?.[0]).not.toContain("Discard this audio");
-      expect(stopTrack).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(stopTrack).toHaveBeenCalledTimes(1));
       expect(screen.getByRole("region", { name: "Targeted Practice" })).toBeTruthy();
     } finally { confirm.mockRestore(); }
   });
@@ -1020,6 +1052,7 @@ describe("PiecePracticeSession", () => {
       fireEvent.click(screen.getByRole("button", { name: "Practice measure 1" }));
       const abandoned = writes.at(-1)!;
       fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
+      await act(async () => { writes.at(-1)!.resolve(); });
       const restored = mocks.inputOptions!.sessionState;
       expect(restored.skipEvidence).toEqual(original.record.checkpoint.skipEvidence);
       expect(unloadIsProtected()).toBe(false);
@@ -1047,6 +1080,7 @@ describe("PiecePracticeSession", () => {
     render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={original.piece} recoveredRun={original.record} runStore={store} />);
     fireEvent.click(screen.getByRole("button", { name: "Practice measure 2" }));
     const old = writes.at(-1)!;
+    vi.stubGlobal("confirm", vi.fn(() => true));
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
     const restarted = writes.at(-1)!;
     expect(restarted.record.runId).not.toBe(old.record.runId);
@@ -1079,6 +1113,7 @@ describe("PiecePracticeSession", () => {
       await screen.findByRole("button", { name: "Restart Piece" });
       expect(confirm).toHaveBeenCalledWith("The completed practice result is not safely stored. Start a new run anyway?");
       fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
+      await act(async () => { writes.at(-1)!.resolve(); });
       const comparison = screen.getByRole("region", { name: "Measure 2 practice comparison" });
       expect(within(comparison).getByText(/Focused result is not safely stored/)).toBeTruthy();
       expect(screen.getByText("Completed practice saved.")).toBeTruthy();
@@ -1252,7 +1287,7 @@ describe("PiecePracticeSession", () => {
     expect(mocks.inputOptions?.sessionState.startMeasureIndex).toBe(2);
     expect(mocks.inputOptions?.sessionState.endMeasureIndex).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
-    expect(screen.getByText(/ended before completion; no completed comparison was added/)).toBeTruthy();
+    expect(await screen.findByText(/ended before completion; no completed comparison was added/)).toBeTruthy();
     expect(screen.getByRole("region", { name: "Measure 3 practice comparison" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Practice Again" }));
     expect(mocks.inputOptions?.sessionState.startMeasureIndex).toBe(0);
@@ -1344,7 +1379,7 @@ describe("PiecePracticeSession", () => {
     expect(mocks.inputOptions?.sessionState.status).toBe("practicing");
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
-    expect(mocks.inputOptions?.sessionState).toBe(originalState);
+    await waitFor(() => expect(mocks.inputOptions?.sessionState).toBe(originalState));
     expect(store.records.at(-1)?.status).toBe("ended-incomplete");
     expect(onExit).not.toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "Targeted Practice" })).toBeTruthy();
@@ -1367,7 +1402,7 @@ describe("PiecePracticeSession", () => {
     expect(store.records.at(-1)?.revision).toBeGreaterThan(2);
   });
 
-  it("keeps a run active on cancelled Exit and terminalizes it on accepted Exit", () => {
+  it("keeps a run active on cancelled Exit and terminalizes it on accepted Exit", async () => {
     const store = runStore();
     const onExit = vi.fn();
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -1378,7 +1413,7 @@ describe("PiecePracticeSession", () => {
     expect(onExit).not.toHaveBeenCalled();
     expect(store.records.at(-1)?.status).toBe("active");
     fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
-    expect(onExit).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onExit).toHaveBeenCalledOnce());
     expect(store.records.at(-1)?.status).toBe("ended-incomplete");
   });
 
@@ -1400,7 +1435,7 @@ describe("PiecePracticeSession", () => {
     const hold = fake.holdNextCommit();
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
     await waitFor(() => expect(hold.ready()).toBe(true));
-    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "active", revision: 1 }));
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "active", revision: 1 }), null);
     return { fake, original, hold, store, unmount };
   }
 
@@ -1530,6 +1565,87 @@ describe("PiecePracticeSession", () => {
     expect(confirm.mock.calls[0]?.[0]).toMatch(/not safely stored/);
     fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
     await waitFor(() => expect(onExit).toHaveBeenCalledOnce());
+  });
+
+  it.each(["Restart Measure", "Exit Piece Practice"])("retains a stale tab's evidence on %s and protects report navigation", async action => {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const store = new IndexedDbPiecePracticeRunStore();
+    const other = new IndexedDbPiecePracticeRunStore();
+    const score = realisticPolyphonicScore();
+    const projected = projectStaffBuilderPieceForPractice(score);
+    if (!projected.ok) throw Error("Invalid score");
+    const created = createPiecePracticeSession(projected.piece, { startMeasureIndex: 1, startedAtMs: 100 });
+    if (!created.ok) throw Error("Invalid range");
+    const initial = createPiecePracticeRun(score, created.state, 110);
+    await store.save(initial);
+    const recovered = selectPiecePracticeRecovery(await store.list()).active[0];
+    const onExit = vi.fn();
+    const guard = vi.fn();
+    render(<PiecePracticeSession onExit={onExit} onAudioGuardChange={guard} piece={recovered.piece}
+      recoveredRun={recovered.record} runStore={store} />);
+    const winner = { ...initial, revision: 2, checkpoint: { ...initial.checkpoint, activeElapsedMs: 50 } };
+    await other.save(winner, initial);
+    const writes = vi.spyOn(store, "save");
+    const confirm = vi.fn(() => action === "Exit Piece Practice");
+    vi.stubGlobal("confirm", confirm);
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    await screen.findByText(/This run changed elsewhere/);
+    expect(onExit).not.toHaveBeenCalled();
+    expect(unloadIsProtected()).toBe(true);
+    confirm.mockReturnValue(false);
+    act(() => { expect(guard.mock.lastCall![0](onExit)).toBe(false); });
+    fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(onExit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    expect(screen.getByRole("heading", { name: "Practice ended early in measure 2" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/Copy or print your report/);
+    expect(screen.queryByText("Early-stop result saved.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy Report" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("early-stop practice result is not safely stored")));
+    expect(onExit).not.toHaveBeenCalled();
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(await other.list()).toEqual([winner]);
+  });
+
+  it("keeps the local session available when its final Exit transaction fails", async () => {
+    const store = runStore();
+    const save = vi.spyOn(store, "save");
+    const onExit = vi.fn();
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    render(<PiecePracticeSession onExit={onExit} piece={piece()} runStore={store} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start Practice" })); });
+    await act(async () => { submit([61]); });
+    const saved = store.records.at(-1)!;
+    save.mockRejectedValueOnce(new DOMException("Full", "QuotaExceededError"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" })); });
+    expect(onExit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/could not be saved/);
+    expect(store.records.at(-1)).toBe(saved);
+    expect(mocks.inputOptions!.sessionState.mistakeEvidence).toEqual(saved.checkpoint.mistakeEvidence);
+    confirm.mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("discard any unsaved changes"));
+    expect(onExit).not.toHaveBeenCalled();
+    expect(unloadIsProtected()).toBe(true);
+  });
+
+  it("starts a separate run while another tab's active checkpoint remains resumable", async () => {
+    vi.stubGlobal("indexedDB", new FakeImprovIndexedDb().factory);
+    const store = new IndexedDbPiecePracticeRunStore();
+    const { score, piece: projection } = completedSavedRun();
+    const state = createPiecePracticeSession(projection, { startedAtMs: 0, startMeasureIndex: 0 });
+    if (!state.ok) throw Error("Invalid fixture");
+    const original = createPiecePracticeRun(score, state.state, 20);
+    await store.save(original);
+    render(<PiecePracticeSession onExit={vi.fn()} piece={projection} runStore={store} sourceScore={score} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start Practice" })); });
+    const recovery = selectPiecePracticeRecovery(await store.list());
+    expect(recovery.active).toHaveLength(2);
+    expect(recovery.active.map(run => run.record)).toContainEqual(original);
   });
 
   it("shows a nonblocking warning after persistence failure", async () => {
@@ -1931,9 +2047,9 @@ describe("PiecePracticeSession", () => {
     expect(mocks.resetInput).toHaveBeenCalledTimes(1);
   });
 
-  it("resets transient input for Restart Measure and Restart Piece, including the same target", () => {
+  it("resets transient input for Restart Measure and Restart Piece, including the same target", async () => {
     start();
-    fireEvent.click(screen.getByRole("button", { name: "Restart Measure" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Restart Measure" })); });
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
     expect(mocks.resetInput).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Target 1 of 2")).toBeTruthy();
@@ -2029,10 +2145,10 @@ describe("PiecePracticeSession", () => {
     });
   });
 
-  it("keeps restart and explicit no-attack progression controls working in Mobile Play", () => {
+  it("keeps restart and explicit no-attack progression controls working in Mobile Play", async () => {
     start();
     fireEvent.click(screen.getByRole("button", { name: "Mobile Play" }));
-    fireEvent.click(screen.getByRole("button", { name: "Restart Measure" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Restart Measure" })); });
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
     expect(mocks.resetInput).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "Exit Mobile Play" })).toBeTruthy();
@@ -2049,14 +2165,16 @@ describe("PiecePracticeSession", () => {
   it("distinguishes Mobile Play exit from Piece Practice exit and restores focus", async () => {
     vi.stubGlobal("confirm", vi.fn(() => true));
     const onExit = vi.fn();
-    render(<PiecePracticeSession now={() => 65_000} onExit={onExit} piece={piece()} />);
+    const store = runStore();
+    render(<PiecePracticeSession now={() => 65_000} onExit={onExit} piece={piece()} runStore={store} />);
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
     fireEvent.click(screen.getByRole("button", { name: "Mobile Play" }));
     fireEvent.click(screen.getByRole("button", { name: "Exit Mobile Play" }));
     await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 0)); });
     expect(onExit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Mobile Play" }));
-    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" })); });
+    expect(store.records.at(-1)?.status).toBe("ended-incomplete");
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 

@@ -398,8 +398,9 @@ describe("Piece Practice write coordination", () => {
     let record = createPiecePracticeRun(score, state, 100);
     const pending = [writer.save(record)];
     for (let revision = 2; revision <= 100; revision += 1) {
+      const predecessor = record;
       record = revisePiecePracticeRun(record, state, 100 + revision);
-      pending.push(writer.save(record));
+      pending.push(writer.save(record, predecessor));
     }
     expect(puts).toEqual([1]);
     release();
@@ -424,11 +425,12 @@ describe("Piece Practice write coordination", () => {
     let record = createPiecePracticeRun(score, state, 100);
     const pending = [writer.save(record)];
     for (let revision = 2; revision <= 5; revision += 1) {
+      const predecessor = record;
       record = revisePiecePracticeRun(record, state, 100 + revision);
-      pending.push(writer.save(record));
+      pending.push(writer.save(record, predecessor));
     }
     const completed = revisePiecePracticeRun(record, finished.state, 200, "completed");
-    pending.push(writer.save(completed));
+    pending.push(writer.save(completed, record));
     release();
     await Promise.all(pending);
     expect(puts).toEqual([{ revision: 1, status: "active" }, { revision: 6, status: "completed" }]);
@@ -450,8 +452,8 @@ describe("Piece Practice write coordination", () => {
     const newerActive = revisePiecePracticeRun(oldRun, state, 120);
     const ended = revisePiecePracticeRun(newerActive, state, 130, "ended-incomplete");
     const newRun = createPiecePracticeRun(score, state, 140);
-    const pending = [writer.save(oldRun), writer.save(newerActive)];
-    pending.push(...(order === "before" ? [writer.save(ended), writer.save(newRun)] : [writer.save(newRun), writer.save(ended)]));
+    const pending = [writer.save(oldRun), writer.save(newerActive, oldRun)];
+    pending.push(...(order === "before" ? [writer.save(ended, newerActive), writer.save(newRun)] : [writer.save(newRun), writer.save(ended, newerActive)]));
     release();
     await Promise.all(pending);
     expect(puts).toEqual(order === "before" ? [
@@ -475,9 +477,9 @@ describe("Piece Practice write coordination", () => {
     const first = createPiecePracticeRun(score, state, 100);
     const second = revisePiecePracticeRun(first, state, 120);
     const writingFirst = writer.save(first);
-    const writingSecond = writer.save(second);
+    const writingSecond = writer.save(second, first);
     const listing = writer.list();
-    const discarding = writer.discard(first.runId);
+    const discarding = writer.discard(first.runId, first);
     release();
     await Promise.all([writingFirst, writingSecond]);
     expect((await listing as PiecePracticeRunRecordV2[])[0].revision).toBe(2);
@@ -485,7 +487,7 @@ describe("Piece Practice write coordination", () => {
     expect(backend.records.has(first.runId)).toBe(false);
   });
 
-  it("serializes late writes and never replaces a newer revision or completion", async () => {
+  it("serializes the first checkpoint before its successor", async () => {
     const { state } = setup();
     const first = createPiecePracticeRun(score, state, 100);
     const second = revisePiecePracticeRun(first, state, 200);
@@ -498,11 +500,9 @@ describe("Piece Practice write coordination", () => {
       await put(record);
     } });
     const firstWrite = writer.save(first);
-    const secondWrite = writer.save(second);
+    const secondWrite = writer.save(second, first);
     release();
     await Promise.all([firstWrite, secondWrite]);
-    expect(backend.records.get(first.runId)?.revision).toBe(2);
-    await writer.save(first);
     expect(backend.records.get(first.runId)?.revision).toBe(2);
   });
 
@@ -518,12 +518,12 @@ describe("Piece Practice write coordination", () => {
     const discard = vi.fn(backend.discard);
     const writer = new PiecePracticeRunWriteCoordinator({ ...backend, put, discard });
 
-    await expect(writer.save(next)).rejects.toMatchObject({ name: "UnknownError" });
+    await expect(writer.save(next, active)).rejects.toMatchObject({ name: "UnknownError" });
     expect(put).toHaveBeenCalledTimes(1);
     expect(discard).not.toHaveBeenCalled();
     expect([...backend.records.values()]).toEqual([history, active]);
     expect(state.status).toBe("practicing");
-    await writer.save(next);
+    await writer.save(next, active);
     expect([...backend.records.values()]).toEqual([history, next]);
   });
 
@@ -536,7 +536,7 @@ describe("Piece Practice write coordination", () => {
     const backend = memoryBackend([first, second]);
     backend.records.set("corrupt", { ...first, runId: "corrupt", sourceScore: null as unknown as StaffBuilderScore });
     const writer = new PiecePracticeRunWriteCoordinator(backend);
-    await writer.discard(first.runId);
+    await writer.discard(first.runId, first);
     expect(backend.records.has(first.runId)).toBe(false);
     expect(backend.records.has(second.runId)).toBe(true);
     expect(backend.records.has("corrupt")).toBe(true);
@@ -624,7 +624,7 @@ describe("Piece Practice IndexedDB save and retention", () => {
     const { fake, writer, history, active, replacement, reopen } = await savedHistory();
     const hold = fake.holdNextCommit();
     let acknowledged = false;
-    const saving = writer.save(replacement).then(() => { acknowledged = true; });
+    const saving = writer.save(replacement, active).then(() => { acknowledged = true; });
     await vi.waitFor(() => expect(hold.ready()).toBe(true));
     expect(acknowledged).toBe(false);
     expect(fake.get(PIECE_PRACTICE_STORE_NAME, history[0].runId, PIECE_PRACTICE_DB_NAME)).toEqual(history[0]);
@@ -640,7 +640,7 @@ describe("Piece Practice IndexedDB save and retention", () => {
   it.each(["get", "getAll"])("rolls back a terminal save when its %s request fails", async (method) => {
     const { fake, writer, history, active, replacement, reopen } = await savedHistory();
     fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method, name: "UnknownError" };
-    await expect(writer.save(replacement)).rejects.toMatchObject({ name: "UnknownError" });
+    await expect(writer.save(replacement, active)).rejects.toMatchObject({ name: "UnknownError" });
     const records = await reopen();
     expect(records).toHaveLength(9);
     expect(records).toEqual(expect.arrayContaining([...history, active]));
@@ -651,7 +651,7 @@ describe("Piece Practice IndexedDB save and retention", () => {
     const checkpoint = { ...active, revision: active.revision + 1 };
     for (const [record, name] of [[checkpoint, "UnknownError"], [replacement, "QuotaExceededError"]] as const) {
       fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "put", name };
-      await expect(writer.save(record)).rejects.toMatchObject({ name });
+      await expect(writer.save(record, active)).rejects.toMatchObject({ name });
     }
     const records = await reopen();
     expect(records).toHaveLength(9);
@@ -670,10 +670,10 @@ describe("Piece Practice IndexedDB save and retention", () => {
     fake.set(PIECE_PRACTICE_STORE_NAME, future.runId, future, PIECE_PRACTICE_DB_NAME);
     if (failure === "commit") fake.commitError = "QuotaExceededError";
     else fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "delete", name: "QuotaExceededError" };
-    await expect(writer.save(replacement)).rejects.toMatchObject({ name: "QuotaExceededError" });
+    await expect(writer.save(replacement, active)).rejects.toMatchObject({ name: "QuotaExceededError" });
     expect(await reopen()).toEqual(expect.arrayContaining([...history, active, otherActive, future]));
 
-    await writer.save(replacement);
+    await writer.save(replacement, active);
     const recovered = await reopen();
     expect(recovered).toHaveLength(10);
     expect(recovered).toEqual(expect.arrayContaining([...history.slice(1), replacement, otherActive, future]));
@@ -682,9 +682,239 @@ describe("Piece Practice IndexedDB save and retention", () => {
   it("rejects an out-of-retention terminal write and leaves the active checkpoint recoverable", async () => {
     const { writer, history, active, replacement, reopen } = await savedHistory();
     const older = new Date(Date.parse(DATE) - 1_000).toISOString();
-    await expect(writer.save({ ...replacement, createdAt: older, completedAt: older })).rejects.toThrow(/recoverable/);
+    await expect(writer.save({ ...replacement, completedAt: older }, active)).rejects.toThrow(/recoverable/);
     const records = await reopen();
     expect(records).toHaveLength(9);
     expect(records).toEqual(expect.arrayContaining([...history, active]));
   });
+});
+
+describe("competing Piece Practice writers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  async function twoTabs() {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const { state, piece } = setup("upper");
+    const a = new IndexedDbPiecePracticeRunStore();
+    const b = new IndexedDbPiecePracticeRunStore();
+    const initial = createPiecePracticeRun(score, state, 100);
+    await a.save(initial);
+    const load = async (store: IndexedDbPiecePracticeRunStore) => selectPiecePracticeRecovery(await store.list()).active[0].record;
+    const [left, right] = await Promise.all([load(a), load(b)]);
+    const completed = revisePiecePracticeRun(left, skipCurrentPiecePracticeTarget(piece, state, 160).state, 160);
+    const early = revisePiecePracticeRun(left, endPiecePracticeEarly(state, 160), 160);
+    const active = revisePiecePracticeRun(right, restartCurrentPiecePracticeMeasure(piece, state, 150), 150);
+    return { a, b, left, right, completed, early, active, fake };
+  }
+
+  it("rejects conflicting equal revisions instead of acknowledging both tabs", async () => {
+    const { a, b, left, right, completed, active } = await twoTabs();
+    await a.save(completed, left);
+    await expect(b.save(active, right)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await b.list()).toEqual([completed]);
+  });
+
+  it.each(["completed", "early"] as const)("preserves %s history against a stale higher active revision", async terminal => {
+    const tabs = await twoTabs();
+    await tabs.a.save(tabs[terminal], tabs.left);
+    const higher = { ...tabs.active, revision: tabs.active.revision + 1 };
+    await expect(tabs.b.save(higher, tabs.active)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await tabs.b.list()).toEqual([tabs[terminal]]);
+  });
+
+  it.each(["completed", "early"] as const)("commits exactly one of concurrent %s and active checkpoints", async terminal => {
+    const tabs = await twoTabs();
+    const writes = [tabs.a.save(tabs[terminal], tabs.left), tabs.b.save(tabs.active, tabs.right)];
+    const outcomes = await Promise.allSettled(writes);
+    expect(outcomes.filter(outcome => outcome.status === "rejected")).toMatchObject([{ reason: { name: "PiecePracticeRunConflict" } }]);
+    const winner = outcomes[0].status === "fulfilled" ? tabs[terminal] : tabs.active;
+    expect(await tabs.b.list()).toEqual([winner]);
+  });
+  it("acknowledges exact checkpoint and terminal retries without another write or retention pass", async () => {
+    const { a, b, left, right, active, fake } = await twoTabs();
+    const { state } = setup("upper");
+    await a.save(active, left);
+    fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "put", name: "UnknownError" };
+    // A delayed retry of the old creation must not fence a later exact retry of the winner.
+    await expect(a.save(left)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    await a.save(active, left);
+    await b.save(structuredClone(active), right);
+    expect(fake.requestError).not.toBeNull();
+    fake.requestError = null;
+    const ended = revisePiecePracticeRun(active, endPiecePracticeEarly(state, 200), 200);
+    await b.save(ended, active);
+    fake.requestError = { store: PIECE_PRACTICE_STORE_NAME, method: "getAll", name: "UnknownError" };
+    await a.save(structuredClone(ended), active);
+    expect(fake.requestError).not.toBeNull();
+    fake.requestError = null;
+    expect(await b.list()).toEqual([ended]);
+  });
+
+  it("compares the actual evidence even when a stale predecessor has the current revision number", async () => {
+    const { a, b, left, active } = await twoTabs();
+    await a.save(active, left);
+    const other = { ...active, checkpoint: left.checkpoint };
+    await expect(b.save({ ...other, revision: 3 }, other)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    await expect(b.save(left)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await b.list()).toEqual([active]);
+  });
+
+  it("rejects a queued sibling instead of coalescing its success with the winning branch", async () => {
+    const { a, left, active, early } = await twoTabs();
+    const outcomes = await Promise.allSettled([a.list(), a.save(active, left), a.save(early, left)]);
+    expect(outcomes.map(result => result.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);
+    expect(await a.list()).toEqual([active]);
+  });
+
+  it("preserves a changed recovery card on stale discard and fences updates after intentional discard", async () => {
+    const { a, b, left, right, active, completed } = await twoTabs();
+    await a.save(active, left);
+    await expect(b.discard(right.runId, right)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await b.list()).toEqual([active]);
+    await a.discard(active.runId, active);
+    await expect(b.save(completed, right)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await b.list()).toEqual([]);
+  });
+
+  it("resumes a V1 checkpoint from another handle after the first writer disappears", async () => {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const old = new IndexedDbPiecePracticeRunStore();
+    await old.list();
+    const initial = createPiecePracticeRun(score, setup("upper").state, 120);
+    const legacy = { ...initial, schemaVersion: 1, configuration: { ...initial.configuration, inputConfiguration: undefined },
+      checkpoint: { ...initial.checkpoint, inputConfiguration: undefined } };
+    fake.set(PIECE_PRACTICE_STORE_NAME, legacy.runId, legacy, PIECE_PRACTICE_DB_NAME);
+    const fresh = new IndexedDbPiecePracticeRunStore();
+    const [{ record }] = selectPiecePracticeRecovery(await fresh.list()).active;
+    const paused = hydratePiecePracticeRun(record, 10_000);
+    expect(paused.clockPaused).toBe(true);
+    const next = revisePiecePracticeRun(record, resumePiecePracticeClock(paused, 11_000), 11_000);
+    await fresh.save(next, record);
+    expect(await old.list()).toEqual([next]);
+    expect(next).toMatchObject({ schemaVersion: 2, runId: initial.runId, sourceScore: initial.sourceScore });
+  });
+
+  describe.each([1, 2])("historical V%s predecessor comparison", schemaVersion => {
+    it.each(["absent", "undefined", "populated"])("resumes and retries a parsed snapshot with %s optional fields", async shape => {
+      const { fake, a, b, left } = await twoTabs();
+      const { inputConfiguration, ...legacyConfig } = left.configuration;
+      const checkpoint = { ...left.checkpoint };
+      delete checkpoint.attackEvidence;
+      delete checkpoint.releaseEvidence;
+      delete checkpoint.restartEvidence;
+      if (schemaVersion === 1) delete checkpoint.inputConfiguration;
+      if (shape === "undefined") Object.assign(checkpoint, { restartEvidence: undefined, attackEvidence: undefined, releaseEvidence: undefined });
+      if (shape === "populated") {
+        const { piece, state } = setup("upper");
+        const attacked = recordPiecePracticeMidiAttack(piece, state, 60, 94, 110, 800);
+        const released = recordPiecePracticeMidiRelease(attacked, { midiNumber: 60, encoding: "note-off", releaseVelocity: 24, sourceTimeStampMs: 810 }, 120);
+        Object.assign(checkpoint, { attackEvidence: released.attackEvidence, releaseEvidence: released.releaseEvidence, restartEvidence: [] });
+      }
+      const { annotations: _annotations, ...oldScore } = left.sourceScore;
+      void _annotations;
+      const raw = { ...left, schemaVersion, checkpoint, configuration: schemaVersion === 1 ? legacyConfig : left.configuration,
+        sourceScore: { ...oldScore, schemaVersion: 1 }, importedWith: { originalTitle: left.sourceScore.title } };
+      fake.set(PIECE_PRACTICE_STORE_NAME, raw.runId, raw, PIECE_PRACTICE_DB_NAME);
+      const [{ record }] = selectPiecePracticeRecovery(await b.list()).active;
+      expect(record.schemaVersion).toBe(2);
+      expect(record.configuration.inputConfiguration).toEqual(inputConfiguration);
+      expect(record.sourceScore).toStrictEqual(raw.sourceScore);
+      expect(await a.list()).toStrictEqual([raw]);
+      const resumed = resumePiecePracticeClock(hydratePiecePracticeRun(record, 200), 220);
+      expect(resumed.restartEvidence).toEqual([]);
+      const next = revisePiecePracticeRun(record, resumed, 240);
+      // A plausible same-revision predecessor with different evidence must still lose.
+      const wrongCheckpoint = { ...record.checkpoint };
+      if (shape === "absent") wrongCheckpoint.restartEvidence = undefined;
+      else if (shape === "undefined") delete wrongCheckpoint.restartEvidence;
+      else wrongCheckpoint.releaseEvidence = wrongCheckpoint.releaseEvidence!.map(item => ({ ...item, releaseVelocity: 25 }));
+      const wrongBase = { ...record, checkpoint: wrongCheckpoint };
+      expect(parsePiecePracticeRun(wrongBase).ok).toBe(true);
+      await expect(b.save(next, wrongBase)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+      expect(await a.list()).toStrictEqual([raw]);
+      await b.save(next, record);
+      await a.save(structuredClone(next), structuredClone(record));
+      expect(await a.list()).toStrictEqual([next]);
+      expect(next.sourceScore).toStrictEqual(raw.sourceScore);
+      expect(next.checkpoint.attackEvidence).toStrictEqual(checkpoint.attackEvidence);
+      expect(next.checkpoint.releaseEvidence).toStrictEqual(checkpoint.releaseEvidence);
+    });
+  });
+
+  it("keeps every completed performance field and the existing MIDI release prefix immutable", async () => {
+    const { a, b, left } = await twoTabs();
+    const { piece, state } = setup("upper");
+    const attacked = recordPiecePracticeMidiAttack(piece, state, 60, 95, 120, 1000);
+    const completed = skipCurrentPiecePracticeTarget(piece, attacked, 160).state;
+    const withRelease = recordPiecePracticeMidiRelease(completed, { midiNumber: 60, encoding: "note-off", releaseVelocity: 16 }, 175);
+    const stored = { ...revisePiecePracticeRun(left, withRelease, 175), sourceLabel: "original keyboard" };
+    await a.save(stored, left);
+    const last = recordPiecePracticeMidiRelease(withRelease, { midiNumber: 67, encoding: "note-on-zero", sourceTimeStampMs: 1060 }, 190);
+    const append = revisePiecePracticeRun(stored, last, 190);
+    const releases = append.checkpoint.releaseEvidence!;
+    const attack = append.checkpoint.attackEvidence![0];
+    const missingAttack = [...append.checkpoint.attackEvidence!];
+    delete missingAttack[0];
+    const corruptions = [
+      { ...append, checkpoint: { ...append.checkpoint, attackEvidence: missingAttack } },
+      { ...append, sourceLabel: "different keyboard" },
+      { ...append, completedAt: new Date(0).toISOString() },
+      { ...append, sourceScore: { ...append.sourceScore, title: "Changed score" } },
+      { ...append, checkpoint: { ...append.checkpoint, attackEvidence: [{ ...attack, attackVelocity: 96 }] } },
+      { ...append, checkpoint: { ...append.checkpoint, skipEvidence: [] } },
+      { ...append, checkpoint: { ...append.checkpoint, targetTimings: [] } },
+      { ...append, checkpoint: { ...append.checkpoint, activeElapsedMs: append.checkpoint.activeElapsedMs + 1 } },
+      { ...append, checkpoint: { ...append.checkpoint, releaseEvidence: [{ ...releases[0], releaseVelocity: 18 }, releases[1]] } },
+    ];
+    for (const candidate of corruptions) {
+      expect(parsePiecePracticeRun(candidate).ok).toBe(true);
+      await expect(b.save(candidate, stored)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    }
+    const hole = [...releases];
+    delete hole[1];
+    await expect(b.save({ ...append, checkpoint: { ...append.checkpoint, releaseEvidence: hole } }, stored))
+      .rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await b.list()).toStrictEqual([stored]);
+    await a.save(append, stored);
+    await b.save(structuredClone(append), stored);
+    expect(await b.list()).toStrictEqual([append]);
+  });
+
+  it("permits a genuine final MIDI release but rejects rewritten or reopened terminal evidence", async () => {
+    const { a, left, completed, active } = await twoTabs();
+    await a.save(completed, left);
+    const { state, piece } = setup("upper");
+    const finished = skipCurrentPiecePracticeTarget(piece, state, 160).state;
+    const release = recordPiecePracticeMidiRelease(finished, { midiNumber: 60, encoding: "note-off", releaseVelocity: 32 }, 170);
+    const final = revisePiecePracticeRun(completed, release, 170);
+    await a.save(final, completed);
+    await expect(a.save({ ...active, revision: 4 }, final)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    await expect(a.save({ ...completed, revision: 4 }, final)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    expect(await a.list()).toEqual([final]);
+  });
+
+  it.each([false, true])("checks the original durable base after quota failure, competing update=%s", async competing => {
+    const fake = new FakeImprovIndexedDb();
+    vi.stubGlobal("indexedDB", fake.factory);
+    const a = new IndexedDbPiecePracticeRunStore();
+    const b = new IndexedDbPiecePracticeRunStore();
+    const { state, piece } = setup("upper");
+    const base = createPiecePracticeRun(score, state, 100);
+    const history = createPiecePracticeRun(score, endPiecePracticeEarly(state, 110), 110);
+    await a.save(history);
+    await a.save(base);
+    const failed = revisePiecePracticeRun(base, state, 125);
+    fake.commitError = "QuotaExceededError";
+    await expect(a.save(failed, base)).rejects.toMatchObject({ name: "QuotaExceededError" });
+    const winner = revisePiecePracticeRun(base, restartCurrentPiecePracticeMeasure(piece, state, 150), 150);
+    if (competing) await b.save(winner, base);
+    const latest = revisePiecePracticeRun(failed, endPiecePracticeEarly(state, 200), 200);
+    if (competing) await expect(a.save(latest, failed)).rejects.toMatchObject({ name: "PiecePracticeRunConflict" });
+    else await a.save(latest, failed);
+    const rows = await b.list();
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([history, competing ? winner : latest]));
+  });
+
 });

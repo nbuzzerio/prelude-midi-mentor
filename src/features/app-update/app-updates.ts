@@ -292,6 +292,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Prelude remembers your standalone practice settings and where you last practiced, even offline. Piece Practice and Continuous Tempo remember passages separately for each piece. You can reset these choices in Settings and keep your saved music, recordings and reports.",
   ],
+}, {
+  id: "2026-11-30-piece-practice-competing-writers",
+  sequence: 28,
+  title: "What's New in Prelude v2.9.33",
+  date: "2026-11-30",
+  version: "2.9.33",
+  changes: [
+    "Piece Practice now protects saved results when the same run is open in two tabs. If another tab saves first, you can still copy or print your practice report.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

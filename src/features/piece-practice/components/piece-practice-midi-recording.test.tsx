@@ -253,13 +253,72 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     expect(recorder.stop).not.toHaveBeenCalled();
     send(env, [0x90, 60, 74], [0x80, 60, 24]);
     expect(s.store.records.at(-1)!.checkpoint.completedTargetCount).toBe(1);
-    confirm.mockReturnValue(true); fireEvent.click(screen.getByRole("button", { name: action }));
+    confirm.mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: action })); });
     if (action === "Restart Piece") {
-      expect(s.store.records.at(-1)!.runId).not.toBe(run);
+      expect(s.store.records.filter(record => record.status === "active").at(-1)!.runId).not.toBe(run);
+      expect(s.store.records.at(-1)).toMatchObject({ runId: run, status: "ended-incomplete" });
       expect((screen.getByRole("checkbox", { name: "Record performance audio" }) as HTMLInputElement).checked).toBe(false);
       expect(recorder.onstop).toBeNull(); expect(env.streams[0].track.stop).toHaveBeenCalledTimes(1);
       expect(env.requestMIDIAccess).toHaveBeenCalledTimes(1);
     } else { expect(s.exit).toHaveBeenCalledTimes(1); s.unmount(); }
+  });
+
+  it.each(["Exit Piece Practice", "Return to Targeted Practice"])("retains downloadable and finalizing audio when %s fails to save", async departure => {
+    const env = browser();
+    const session = await mountPractice(env);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    if (departure === "Return to Targeted Practice") {
+      await perform(env);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Practice measure 1" })); });
+    }
+    const active = session.store.records.at(-1)!;
+    const first = await optIn(env);
+    const toggle = screen.getByRole("checkbox", { name: "Record performance audio" });
+    await act(async () => { fireEvent.click(toggle); });
+    act(() => first.finish());
+    const second = await optIn(env);
+    const save = vi.spyOn(session.store, "save");
+    let fail!: (error: Error) => void;
+    save.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+    fireEvent.click(screen.getByRole("button", { name: departure }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ runId: active.runId, status: "ended-incomplete" }), active);
+    expect(session.exit).not.toHaveBeenCalled();
+    expect(screen.getByText("Saving the final practice checkpoint before leaving.")).toBeTruthy();
+    const finalizing = departure === "Return to Targeted Practice";
+    if (finalizing) await act(async () => { fireEvent.click(toggle); });
+    await act(async () => { fail(new DOMException("Full", "QuotaExceededError")); });
+    expect(session.store.records.at(-1)).toBe(active);
+    expect(session.exit).not.toHaveBeenCalled();
+    expect(env.revokeURL).not.toHaveBeenCalled();
+    if (finalizing) expect(screen.getByText("Finalizing recording")).toBeTruthy();
+    else {
+      expect(second.state).toBe("recording");
+      await act(async () => { fireEvent.click(toggle); });
+    }
+    act(() => second.finish());
+    fireEvent.click(screen.getByText("Performance Recordings (2)"));
+    expect(screen.getByLabelText("Play recording segment 1").getAttribute("src")).toBe("blob:piano-1");
+    expect(screen.getByLabelText("Play recording segment 2").getAttribute("src")).toBe("blob:piano-2");
+    expect(screen.getByRole("alert").textContent).toMatch(/download.*temporary audio/i);
+    expect(screen.getByRole("button", { name: "Download segment 2" })).toBeTruthy();
+    const confirm = vi.mocked(window.confirm);
+    confirm.mockImplementation(message => !String(message).includes("Discard this audio"));
+    fireEvent.click(screen.getByRole("button", { name: /without saving/i }));
+    expect(env.revokeURL).not.toHaveBeenCalled();
+    expect(session.exit).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: departure })); });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(session.store.records.at(-1)).toMatchObject({ runId: active.runId, status: "ended-incomplete" });
+    if (departure === "Return to Targeted Practice") {
+      expect(screen.getByRole("region", { name: "Targeted Practice" })).toBeTruthy();
+    } else {
+      expect(session.exit).toHaveBeenCalledOnce();
+      session.unmount();
+    }
+    expect(env.revokeURL).toHaveBeenCalledWith("blob:piano-1");
+    expect(env.revokeURL).toHaveBeenCalledWith("blob:piano-2");
   });
 
   it("guards Practice Again and Targeted Practice entry/return, retaining completed comparisons and download URLs on Cancel", async () => {

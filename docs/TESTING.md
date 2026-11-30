@@ -1350,6 +1350,17 @@ Manual Chromebook QA after deployment:
 5. Try Exit and Cancel, then Exit and confirm. Check that a completed run exits without a PDF prompt, browser reload shows the native active-run warning, and a fresh start or Restart Piece uses a new run ID.
 6. If practical, force storage to reject a save with completed history already present. Verify practice shows an unsaved warning and reopening the app recovers the previous history and checkpoint. Repeat for Restart Piece and verify the previous run remains resumable after a failed replacement save. With storage working, create a ninth terminal run and confirm retention removes the oldest terminal record after the new record commits.
 
+**Competing tabs (A3).** Run `pnpm build`, then `node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>"` from the repository root. This uses a fresh profile, a loopback origin and native IndexedDB. It exercises both terminal outcomes against an active checkpoint, then closes Chromium and restarts it with the same profile and the server offline. Recovery runs through the production service worker.
+
+Component tests hold and reject the final Exit and Return transactions while recording. They check segment finalization, playable and downloadable audio, cancellation and retry. Store tests exercise parsed V1/V2 predecessors with omitted, undefined and populated optional evidence, and reject edits to existing completed evidence alongside a late MIDI release.
+
+For Human QA, use two updated tabs in the same browser profile with a disposable score.
+
+1. Start pitch-first practice in tab A. In tab B, open its recovery card so the run is loaded and paused. Complete or end early in A and wait for the saved message.
+2. Resume in B and restart a measure. Check the conflict alert, end early and copy or print B's report. Cancel Exit once to check that the local report stays available. Confirm Exit and reopen A's saved report. Compare the absolute stopping measure and evidence.
+3. Start another run, record a checkpoint, then close the tab. With Prelude cached, go offline, reopen and explicitly resume. Check the original passage, assessment focus and input configuration, then end early and reopen the saved report.
+4. For the audio correction, resume a disposable active run in tab B and record a segment there. Save a new checkpoint in A. Choose Exit in B and accept both prompts. Check that B stays open, shows the conflict and lets you finish, play and download the segment. Cancel the next audio-discard prompt and verify the download is still available. For Return to Targeted Practice, start the focused run in B and resume that run in A before making the competing save.
+
 ### MIDI Diagnostic musical projection and report
 
 Focused validation: `pnpm test src/components/midi/midi-diagnostic-capture.test.ts src/components/midi/midi-diagnostic-message.test.ts src/components/midi/midi-diagnostic-musical.test.ts src/components/midi/midi-diagnostic-report.test.ts src/components/midi/midi-diagnostic.test.tsx`.

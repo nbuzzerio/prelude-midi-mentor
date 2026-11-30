@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(27);
+    expect(APP_UPDATES).toHaveLength(28);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -195,13 +195,22 @@ describe("curated product updates", () => {
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 25), release)).toEqual([]);
   });
   it("offers the remembered settings announcement after 2.9.31 and respects prior acknowledgments", () => {
-    const release = APP_UPDATES[26]!;
+    const catalog = APP_UPDATES.slice(0, 27), release = catalog[26]!;
     expect(release).toMatchObject({ id: "2026-11-29-remember-practice-settings", sequence: 27, date: "2026-11-29",
-      version, title: `What's New in Prelude v${version}` });
+      version: "2.9.32", title: "What's New in Prelude v2.9.32" });
     expect(release.changes).toEqual(["Prelude remembers your standalone practice settings and where you last practiced, even offline. Piece Practice and Continuous Tempo remember passages separately for each piece. You can reset these choices in Settings and keep your saved music, recordings and reports."]);
-    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[25]!)).toEqual([release]);
-    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(catalog, APP_UPDATES[25]!)).toEqual([release]);
+    expect(unseenAppUpdates(catalog, release)).toEqual([]);
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 26), release)).toEqual([]);
+  });
+  it("offers entry 28 after 2.9.32 and keeps its acknowledgment on rollback", () => {
+    const release = APP_UPDATES[27]!;
+    expect(release).toMatchObject({ id: "2026-11-30-piece-practice-competing-writers", sequence: 28, date: "2026-11-30",
+      version, title: `What's New in Prelude v${version}` });
+    expect(release.changes).toEqual(["Piece Practice now protects saved results when the same run is open in two tabs. If another tab saves first, you can still copy or print your practice report."]);
+    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[26]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 27), release)).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

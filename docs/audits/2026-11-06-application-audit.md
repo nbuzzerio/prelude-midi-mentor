@@ -66,6 +66,16 @@ Acceptance: non-quota failure retains all previous data; failed quota retry also
 
 ### A3 — P1: Competing pitch-first run writers can resurrect completed runs
 
+**30 November follow-up. Implemented and verified locally, awaiting owner QA and integration.** On committed 2.9.32 (`7f1f2b9`), two same-origin Chromium tabs independently loaded one run. After terminal revision 2 committed, the stale tab received success for its different revision 2 and stored active revision 3. Both completed and early-ended reports could be replaced. Five deterministic regressions also failed on that baseline.
+
+The corrected IndexedDB transaction compares the complete expected predecessor, acknowledges identical retries and rejects divergent writes. The losing tab keeps its local evidence and offers report recovery. The same browser reproduction preserves both kinds of terminal record. The losing tab's copyable report includes its local measure restart. Simultaneous terminal and active writes produce one winner and one conflict. After a full Chromium restart with the server offline, the PWA resumes the original run ID, score snapshot and restart evidence. Existing V1/V2 records and the version-1 database remain compatible. All writing tabs must run the correction for the guarantee to hold. A4 remains open.
+
+The original A3 implementation passed five baseline regressions, 1,080 focused tests in 47 files and 5,027 tests in 327 files under `pnpm verify`.
+
+**2.9.33 candidate corrections.** A failed active Exit or Return to Targeted Practice preserves the recorder and downloadable segments. The user can retry a transient save or explicitly leave with the saved evidence. Historical V1 and V2 records resume through the recovery parser with omitted, undefined and populated optional evidence. A completed keyboard run can append releases only when all prior evidence and metadata still match, including event positions in arrays. The corrected candidate passed 1,153 focused tests in 52 files and full `pnpm verify` with 5,038 tests in 327 files. The maintained production Chromium regression passed both terminal outcomes, both simultaneous races, and offline restart and resume. Quota and commit failures use deterministic faults. Physical MIDI acceptance is scheduled separately by the owner.
+
+The original audit reproduction follows.
+
 **Executed using two real store instances and the repository's fake IndexedDB.** `piece-practice-runs.ts:425` accepts any higher integer revision and silently treats an equal revision as successful, without matching its content or owner.
 
 Scenario: two tabs resume one run. A saves completed revision 2. B saves a different active revision 2: the promise resolves but B's record is not stored. B then saves active revision 3, which replaces A's completed result. All four input records in the probe passed the parser. This verifies store logic, not physical browser disk behavior.

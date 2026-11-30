@@ -27,7 +27,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 
 | Order | Workstream | Priority / size | Evidence | Dependency or decision |
 | --- | --- | --- | --- | --- |
-| 1 | Protect pitch-first history from failed saves and competing writers | P1; M then L | A2/A3: executed persistence probes | Retention, conflict, ownership, terminal-state policy |
+| 1 | Protect pitch-first history from failed saves and competing writers | P1; M then L | A2 delivered in 2.9.26. A3 corrected and browser-verified, owner QA pending | Retention, conflict, ownership, terminal-state policy |
 | 2 | Make every selectable arpeggio configuration safe | P1; S/M | A1: implemented, owner QA pending | Preserve theory spelling and unsupported-double-accidental boundary |
 | 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4/U14: executed store/component probes | Immediate stale-read fencing can be separate; durable concurrency needs a storage plan |
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
@@ -42,11 +42,9 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 
 ### 1. Protect pitch-first history
 
-Source cluster: `src/features/piece-practice/persistence/piece-practice-runs.ts`, its tests, and the owning save/resume callers identified in the scoped plan. Keep this work within the pitch-first domain; newer continuous/weekly stores provide design precedents without requiring engine consolidation.
+**A2 delivered in 2.9.26. A3 corrections are in the 2.9.33 candidate, awaiting owner QA and integration.** Pitch-first saves now check the exact predecessor and terminal state in the same IndexedDB transaction as the write and retention. A competing writer keeps its unsaved work in memory and can copy or print a local report. Fresh starts preserve unrelated active runs. Restart, recovery-card discard and intentional departure use the same evidence protections.
 
-Start with the narrow failure case: a generic failed write must not delete the oldest saved run. Then specify conflict handling and terminal immutability. An equal revision with different content must not be reported as a successful acknowledged write.
-
-Acceptance: two failed writes retain prior records; a simulated quota failure has a deliberate recoverable path; equal-revision conflicts are surfaced; a stale active writer cannot replace completed evidence; restart/retry preserves identity and acknowledged outcomes. Exercise the two-writer case in separate real browser contexts after deterministic store tests.
+The A3 follow-up records the before-and-after Chromium reproduction. Run the two-tab browser regression against a production build and confirm the report and offline recovery workflow during Human QA. Whole-library concurrency stays open under A4. [Application audit](2026-11-06-application-audit.md#a3--p1-competing-pitch-first-run-writers-can-resurrect-completed-runs)
 
 ### 2. Make selectable generators safe
 

@@ -45,7 +45,7 @@ import { formatPiecePracticeMidiPitch } from "../piece-practice-evidence";
 import { piecePracticeAssessmentLabel, type PiecePracticeAssessmentFocus } from "../piece-practice-assessment";
 import { focusPiecePracticeProjection } from "../piece-practice-projection";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
-import { createPiecePracticeRun, hydratePiecePracticeRun, parsePiecePracticeRun, piecePracticeRunStore, revisePiecePracticeRun, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
+import { createPiecePracticeRun, hydratePiecePracticeRun, PiecePracticeRunConflict, piecePracticeRunStore, revisePiecePracticeRun, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
 import { ContinuousWorkspace } from "../continuous/continuous-workspace";
 
 function writtenPitchName(pitch: PiecePracticeAttackedPitch): string {
@@ -61,7 +61,7 @@ const monotonicNow = () => performance.now();
 const IDLE_KEYBOARD_FEEDBACK: PiecePracticeInputFeedback = { status: "idle", source: null, grade: null };
 type AcceptedTarget = Readonly<{ identity: number; targetId: string; sequence: number; names: string }>;
 
-type RunSaveProgress = Readonly<{ runId: string | null; requestedRevision: number; persistedRevision: number; failedRevision: number | null }>;
+type RunSaveProgress = Readonly<{ runId: string | null; requestedRevision: number; persistedRevision: number; failedRevision: number | null; conflict: boolean }>;
 type LatestRunSave = Readonly<{ runId: string; revision: number; promise: Promise<void> }>;
 type TargetedPracticeResult = Readonly<{ state: PiecePracticeSessionState; runId: string; revision: number; saved: boolean }>;
 /** PROVISIONAL in-tab navigation only; persisted attempts use the versioned run contract. */
@@ -74,7 +74,7 @@ type TargetedPracticeReview = Readonly<{
   returnMeasureIndex: number | null;
 }>;
 function isRunDurable(record: PiecePracticeRunRecordV2 | null, progress: RunSaveProgress): boolean {
-  return Boolean(record && progress.runId === record.runId && progress.persistedRevision >= record.revision);
+  return Boolean(record && progress.runId === record.runId && !progress.conflict && progress.persistedRevision >= Math.max(record.revision, progress.requestedRevision));
 }
 
 export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStore = piecePracticeRunStore, onExit, now = monotonicNow, microphoneAvailable = true, onAudioGuardChange }: Readonly<{
@@ -103,11 +103,11 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   useRememberChanges(configuration, setup.remember);
   const [sessionState, setSessionState] = useState<PiecePracticeSessionState | null>(() => recoveredRun ? hydratePiecePracticeRun(recoveredRun, now()) : null);
   const sessionRef = useRef(sessionState);
-  const audioGuardRef = useRef<(() => boolean) | null>(null);
-  const registerAudioGuard = useCallback((guard: (() => boolean) | null) => {
+  const audioGuardRef = useRef<((afterSave?: boolean) => boolean) | null>(null);
+  const registerAudioGuard = useCallback((guard: ((afterSave?: boolean) => boolean) | null) => {
     audioGuardRef.current = guard;
   }, []);
-  const confirmAudioDeparture = () => audioGuardRef.current?.() ?? true;
+  const confirmAudioDeparture = (afterSave = false) => audioGuardRef.current?.(afterSave) ?? true;
   const [acceptedTarget, setAcceptedTarget] = useState<AcceptedTarget | null>(null);
   const acceptanceEpoch = useRef(0);
   const acceptanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -126,13 +126,15 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const [saveProgress, setSaveProgress] = useState<RunSaveProgress>(() => ({
     runId: recoveredRun?.runId ?? null,
     requestedRevision: (recoveredRun?.revision ?? 0) + (recoveredRun?.status === "active" && sessionState?.status === "piece-complete" ? 1 : 0),
-    persistedRevision: recoveredRun?.revision ?? 0, failedRevision: null,
+    persistedRevision: recoveredRun?.revision ?? 0, failedRevision: null, conflict: false,
   }));
   const progressRef = useRef(saveProgress);
   const latestSaveRef = useRef<LatestRunSave | null>(null);
+  const [failedDeparture, setFailedDeparture] = useState<{ run: PiecePracticeRunRecordV2; label: string; action: () => void } | null>(null);
+  const endingActiveRef = useRef(false);
   const exitAwaitingRef = useRef(false);
   const [exitAwaitingSave, setExitAwaitingSave] = useState(false);
-  const [secondaryStorageWarning, setSecondaryStorageWarning] = useState(false);
+  const [secondaryStorageWarning, setSecondaryStorageWarning] = useState<string | null>(null);
   const [recoveredNotice, setRecoveredNotice] = useState(Boolean(recoveredRun && recoveredRun.status === "active"));
   const [targetedPracticeReview, setTargetedPracticeReview] = useState<TargetedPracticeReview | null>(null);
   const [targetedPracticeError, setTargetedPracticeError] = useState<string | null>(null);
@@ -144,11 +146,12 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const acousticEligibility = selectedInput.mode === "microphone" ? getAcousticEligibility(assessedPiece, selectedStartMeasure, selectedEndMeasure) : { eligible: true as const };
 
   const updateProgress = (next: RunSaveProgress) => { progressRef.current = next; setSaveProgress(next); setRecommendationRun(runRef.current); };
-  const persist = (record: PiecePracticeRunRecordV2) => {
+  const persist = (record: PiecePracticeRunRecordV2, expected: PiecePracticeRunRecordV2 | null) => {
+    setFailedDeparture(null);
     const previous = progressRef.current;
-    updateProgress({ runId: record.runId, requestedRevision: record.revision,
+    updateProgress({ runId: record.runId, requestedRevision: record.revision, conflict: false,
       persistedRevision: previous.runId === record.runId ? previous.persistedRevision : 0, failedRevision: null });
-    const saved = runStore.save(record);
+    const saved = runStore.save(record, expected);
     latestSaveRef.current = { runId: record.runId, revision: record.revision, promise: saved };
     void saved.then(() => {
       setTargetedPracticeResults((results) => results.map((result) => result.runId === record.runId && result.revision <= record.revision
@@ -158,16 +161,16 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       const persistedRevision = Math.max(current.persistedRevision, record.revision);
       updateProgress({ ...current, persistedRevision,
         failedRevision: current.requestedRevision <= persistedRevision ? null : current.failedRevision });
-    }).catch(() => {
+    }).catch((error: unknown) => {
       const current = progressRef.current;
       if (current.runId === record.runId && current.requestedRevision === record.revision) {
-        updateProgress({ ...current, failedRevision: record.revision });
+        updateProgress({ ...current, failedRevision: record.revision, conflict: error instanceof PiecePracticeRunConflict });
       }
     });
     return saved;
   };
   const commitState = (next: PiecePracticeSessionState) => {
-    if (sessionRef.current === next || sessionRef.current?.status === "ended-early") return;
+    if (endingActiveRef.current || sessionRef.current === next || sessionRef.current?.status === "ended-early") return;
     const previous = sessionRef.current;
     if (previous) {
       const reset = next.clockPaused || next.restartEvidence.length !== previous.restartEvidence.length
@@ -193,13 +196,17 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     setSessionState(next);
     if (next.inputConfiguration?.mode === "microphone" && !next.clockPaused) setRecoveredNotice(false);
     if (runRef.current?.status === "active" || runRef.current?.status === "completed") {
-      runRef.current = revisePiecePracticeRun(runRef.current, next, now(), runRef.current.status === "completed" ? "completed" : undefined);
+      const predecessor = runRef.current;
+      runRef.current = revisePiecePracticeRun(predecessor, next, now(), runRef.current.status === "completed" ? "completed" : undefined);
       if (next.status === "piece-complete" && targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null) {
         const record = runRef.current;
         setTargetedPracticeResults((results) => [...results.filter((result) => result.state.startMeasureIndex !== next.startMeasureIndex),
           { state: next, runId: record.runId, revision: record.revision, saved: false }]);
       }
-      persist(runRef.current);
+      if (progressRef.current.conflict) {
+        const revision = runRef.current.revision;
+        updateProgress({ ...progressRef.current, requestedRevision: revision, failedRevision: revision });
+      } else persist(runRef.current, predecessor);
     }
   };
   useEffect(() => {
@@ -208,38 +215,25 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     // Hydration can finish a legacy run blocked solely by an empty tied roll.
     if (recoveredRun?.status === "active" && record?.status === "active" && state?.status === "piece-complete") {
       runRef.current = revisePiecePracticeRun(record, state, now());
-      persist(runRef.current);
+      persist(runRef.current, record);
     }
   });
-  const startRun = (state: PiecePracticeSessionState, score = sourceScore ?? displayScore, priorRunToEnd?: PiecePracticeRunRecordV2) => {
+  const startRun = (state: PiecePracticeSessionState, score = sourceScore ?? displayScore, prior?: { record: PiecePracticeRunRecordV2; expected: PiecePracticeRunRecordV2 }) => {
     clearAcceptance();
     const record = createPiecePracticeRun(score, state, now());
     runRef.current = record;
     sessionRef.current = state;
     setSessionState(state);
     setRecoveredNotice(false);
-    const isCurrentRun = () => runRef.current?.runId === record.runId && runRef.current.status !== "ended-incomplete";
-    void persist(record).then(async () => {
-      if (!isCurrentRun()) return;
-      const records = (await runStore.list()).map(parsePiecePracticeRun);
-      if (!records.some((parsed) => parsed.ok && parsed.record.runId === record.runId && parsed.record.status !== "ended-incomplete")) return;
-      for (const parsed of records) {
-        if (!isCurrentRun()) return;
-        if (!parsed.ok || parsed.record.status !== "active" || parsed.record.runId === record.runId) continue;
-        if (parsed.record.runId === priorRunToEnd?.runId) {
-          if (parsed.record.revision < priorRunToEnd.revision) await runStore.save(priorRunToEnd);
-          continue;
-        }
-        const paused = hydratePiecePracticeRun(parsed.record, now());
-        // Let the recovery view finish any legacy checkpoint repaired by hydration.
-        if (paused.status === "piece-complete") continue;
-        await runStore.save(revisePiecePracticeRun(parsed.record, paused, now(), "ended-incomplete"));
-      }
-    }, () => undefined).catch(() => setSecondaryStorageWarning(true));
+    void persist(record, null).then(async () => {
+      if (prior) await runStore.save(prior.record, prior.expected);
+    }, () => undefined).catch((error: unknown) => setSecondaryStorageWarning(error instanceof PiecePracticeRunConflict
+      ? "The earlier run changed elsewhere. Its final checkpoint could not be saved. Your new run is separate."
+      : "The earlier run could not be marked as ended. Check its last saved checkpoint in the recovery list."));
   };
   const endEarly = (pendingChord: readonly number[]) => {
     const current = sessionRef.current;
-    if (!current || hasPiecePracticeResults(current.status)) return;
+    if (endingActiveRef.current || !current || hasPiecePracticeResults(current.status)) return;
     stopPiecePracticeRecordingPlayback();
     setRecoveredNotice(false);
     commitState(endPiecePracticeEarly(current, now(), pendingChord));
@@ -247,8 +241,8 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const restartNow = () => {
     const current = sessionRef.current;
     if (!current) return;
-    const priorRunToEnd = runRef.current?.status === "active"
-      ? revisePiecePracticeRun(runRef.current, current, now(), "ended-incomplete")
+    const priorRunToEnd = runRef.current?.status === "active" && !progressRef.current.conflict
+      ? { expected: runRef.current, record: revisePiecePracticeRun(runRef.current, current, now(), "ended-incomplete") }
       : undefined;
     if (targetedPracticeReview?.activeMeasureIndex === null) { setTargetedPracticeReview(null); setTargetedPracticeResults([]); }
     setTargetedPracticeError(null);
@@ -292,7 +286,12 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     });
     return () => onAudioGuardChange?.(null);
   }, [practiceMode, onAudioGuardChange, afterResultSave]);
+  const confirmUnsavedDeparture = (action: string) => window.confirm(
+    `The latest practice evidence is only available in this tab. ${action} and discard any unsaved changes?`);
   const restartWholePiece = (resetInput: () => void) => {
+    if (exitAwaitingRef.current) return;
+    if (runRef.current?.status === "active" && !isRunDurable(runRef.current, progressRef.current)
+      && !confirmUnsavedDeparture("Restart Piece")) return;
     if (runRef.current && hasPiecePracticeResults(runRef.current.checkpoint.status) && !isRunDurable(runRef.current, progressRef.current)) {
       void afterResultSave(() => { if (confirmAudioDeparture()) { resetInput(); restartNow(); } }, "Start a new run");
       return;
@@ -308,17 +307,40 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       void afterResultSave(() => { if (confirmAudioDeparture()) { clearAcceptance(); action(); } }, actionLabel);
       return;
     }
-    if (current && runRef.current?.status === "active") {
-      if (!window.confirm("End this Piece Practice run? Saved evidence will remain available, but this run will no longer be resumable.")) return;
-    }
-    if (!confirmAudioDeparture()) return;
-    if (current && runRef.current?.status === "active") {
-      runRef.current = revisePiecePracticeRun(runRef.current, current, now(), "ended-incomplete");
-      void persist(runRef.current).catch(() => setSecondaryStorageWarning(true));
-    }
+    const active = runRef.current;
+    if (current && active?.status === "active") {
+      const progress = progressRef.current;
+      if (progress.conflict) {
+        if (!confirmUnsavedDeparture(actionLabel) || !confirmAudioDeparture()) return;
+      } else {
+        if (!window.confirm("End this Piece Practice run? After saving, it will no longer be resumable.") || !confirmAudioDeparture(true)) return;
+        exitAwaitingRef.current = true;
+        endingActiveRef.current = true;
+        setExitAwaitingSave(true);
+        const ended = revisePiecePracticeRun(active, current, now(), "ended-incomplete");
+        void persist(ended, active).then(() => {
+          clearAcceptance();
+          action();
+        }, (error: unknown) => {
+          if (!(error instanceof PiecePracticeRunConflict)) setFailedDeparture({ run: active, label: actionLabel, action });
+        }).finally(() => {
+          endingActiveRef.current = false;
+          exitAwaitingRef.current = false;
+          setExitAwaitingSave(false);
+        });
+        return;
+      }
+    } else if (!confirmAudioDeparture()) return;
     clearAcceptance();
     action();
   };
+  const leaveWithoutSaving = failedDeparture ? () => {
+    if (failedDeparture.run !== runRef.current || exitAwaitingRef.current) return;
+    if (!confirmUnsavedDeparture(failedDeparture.label) || !confirmAudioDeparture()) return;
+    setFailedDeparture(null);
+    clearAcceptance();
+    failedDeparture.action();
+  } : undefined;
   const exitPractice = () => leavePractice(onExit, "Leave Piece Practice");
   const startTargetedPractice = (measureIndex: number, resetInput: () => void) => {
     if (exitAwaitingRef.current || (targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null)) return;
@@ -432,13 +454,13 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   }
 
   return <>
-    {secondaryStorageWarning && <p role="alert">An earlier active run could not be updated in storage. Its last saved evidence remains available.</p>}
-    {saveProgress.runId !== null && saveProgress.failedRevision === saveProgress.requestedRevision && !hasPiecePracticeResults(sessionState.status)
-      && <p role="alert">Practice is continuing, but crash or reload recovery is currently unavailable for this run.</p>}
+    {secondaryStorageWarning && <p role="alert">{secondaryStorageWarning}</p>}
+    {saveProgress.runId !== null && saveProgress.failedRevision === saveProgress.requestedRevision && !saveProgress.conflict && !failedDeparture && !hasPiecePracticeResults(sessionState.status)
+      && <p role="alert">Practice is continuing in this tab. The latest checkpoint could not be saved. Reload recovery is currently unavailable for these changes.</p>}
     {recoveredNotice && <div role="status"><strong>Recovered practice session</strong>{sessionState.inputConfiguration?.mode === "microphone" ? <p>Restored from the last saved checkpoint, paused with microphone off. Press Start Listening, leave a brief quiet gap, then re-articulate.</p> : <><p>Restored from the last saved checkpoint. MIDI key state and any in-progress chord or roll were reset.</p><button onClick={() => { commitState(resumePiecePracticeClock(sessionRef.current!, now())); setRecoveredNotice(false); }} type="button">Resume Practice</button></>}</div>}
-    <ActivePiecePracticeSession recommendations={sessionState.status === "piece-complete" && recommendationRun?.status === "completed" && isRunDurable(recommendationRun, saveProgress)
+    <ActivePiecePracticeSession leaveWithoutSaving={leaveWithoutSaving} conflict={saveProgress.conflict} recommendations={sessionState.status === "piece-complete" && recommendationRun?.status === "completed" && isRunDurable(recommendationRun, saveProgress)
       ? <PostPracticeRecommendations key={`${recommendationRun.runId}:${recommendationRun.revision}`} run={recommendationRun} runStore={runStore} /> : null} acceptedTarget={acceptedTarget} microphoneAvailable={microphoneAvailable} acousticRunId={saveProgress.runId ?? "new"} registerAudioGuard={registerAudioGuard} targetedPractice={{ review: targetedPracticeReview, latestResults: targetedPracticeResults.map((result) => result.state), unsavedMeasureIndices: targetedPracticeResults.filter((result) => !result.saved).map((result) => result.state.startMeasureIndex), notice: targetedPracticeNotice, error: targetedPracticeError, onPractice: startTargetedPractice, onReturn: returnToTargetedPractice }} onEndEarly={endEarly} completionSaveState={hasPiecePracticeResults(sessionState.status)
-      ? saveProgress.runId !== null && saveProgress.persistedRevision >= saveProgress.requestedRevision ? "saved" : saveProgress.failedRevision === saveProgress.requestedRevision ? "failed" : "saving"
+      ? saveProgress.conflict ? null : saveProgress.runId !== null && saveProgress.persistedRevision >= saveProgress.requestedRevision ? "saved" : saveProgress.failedRevision === saveProgress.requestedRevision ? "failed" : "saving"
       : null} displayScore={displayScore} exitAwaitingSave={exitAwaitingSave} now={now} onExit={exitPractice} onRestartPiece={restartWholePiece} onSessionStateChange={commitState} piece={assessedPiece} resetHeldOnMount={Boolean(recoveredRun && recoveredRun.status === "active")} sessionState={sessionState} />
   </>;
 }
@@ -449,7 +471,9 @@ type ActivePiecePracticeSessionProps = Readonly<{
   acceptedTarget: AcceptedTarget | null;
   microphoneAvailable: boolean;
   acousticRunId: string;
-  registerAudioGuard: (guard: (() => boolean) | null) => void;
+  registerAudioGuard: (guard: ((afterSave?: boolean) => boolean) | null) => void;
+  leaveWithoutSaving?: () => void;
+  conflict: boolean;
   completionSaveState: "saved" | "saving" | "failed" | null;
   displayScore: ReturnType<typeof createPiecePracticeDisplayScore>;
   exitAwaitingSave: boolean;
@@ -492,7 +516,7 @@ function AcousticPiecePracticeOwner(props: ActivePiecePracticeSessionProps) {
   usePiecePracticeRecordingGuard(controller.recording, props.registerAudioGuard);
   return <PiecePracticeSessionView {...props} input={{ kind: "microphone", controller }} />;
 }
-function PiecePracticeSessionView({ onEndEarly, recommendations, acceptedTarget, completionSaveState, displayScore, exitAwaitingSave, targetedPractice, now, onExit, onRestartPiece, onSessionStateChange, piece, sessionState, input, microphoneAvailable }: ActivePiecePracticeSessionProps & Readonly<{ input: SessionInput }>) {
+function PiecePracticeSessionView({ conflict, leaveWithoutSaving, onEndEarly, recommendations, acceptedTarget, completionSaveState, displayScore, exitAwaitingSave, targetedPractice, now, onExit, onRestartPiece, onSessionStateChange, piece, sessionState, input, microphoneAvailable }: ActivePiecePracticeSessionProps & Readonly<{ input: SessionInput }>) {
   const { enterMobilePlay, exitMobilePlay, isMobilePlayMode } = useMobilePlay();
   const [keyboardChoice, setKeyboardChoice] = useState<boolean | null>(null);
   const showKeyboard = keyboardChoice ?? (input.kind === "keyboard" && input.controller.status !== "connected");
@@ -519,6 +543,11 @@ function PiecePracticeSessionView({ onEndEarly, recommendations, acceptedTarget,
   const progress = getPiecePracticeProgress(piece, sessionState, now());
   const endedEarly = sessionState.status === "ended-early";
   const showingResults = hasPiecePracticeResults(sessionState.status);
+  const recording = input.kind === "keyboard" ? input.audio.recording : input.controller.recording;
+  const temporaryAudio = recording.segments.length > 0 || ["starting", "recording", "finalizing"].includes(recording.phase);
+  const audioRecovery = temporaryAudio ? " Download your temporary audio from Performance Recordings before leaving." : "";
+  const conflictNotice = conflict && <p role="alert">This run changed elsewhere. The latest changes could not be saved.
+    {" "}Your practice evidence is still in this tab. {showingResults ? "Copy or print your report before leaving." : "Use End Practice Early to copy or print a report before leaving."}{audioRecovery}</p>;
   const remainingMeasures = Math.max(0, progress.practiceMeasureCount - progress.practicedMeasureCount);
   const measureProgress = <p aria-label="Measure progress" className="min-h-6 font-semibold tabular-nums">Measure {progress.currentMeasureNumber} of {progress.totalPieceMeasures} · {remainingMeasures} {remainingMeasures === 1 ? "measure" : "measures"} remaining in practice{sessionState.status === "piece-complete" ? " · Complete" : " (including current)"}</p>;
   const acknowledgment = <div aria-label="Accepted pitch/attack" aria-live="polite" aria-atomic="true" role="status" className="min-h-6 min-w-0 break-words font-semibold text-green-200">
@@ -582,6 +611,7 @@ function PiecePracticeSessionView({ onEndEarly, recommendations, acceptedTarget,
     const resultLabel = endedEarly ? "early-stop" : "completed";
     return <section className={isMobilePlayMode ? "piece-practice-session piece-practice-complete mobile-play-mode fixed inset-0 z-50 grid w-full overflow-y-auto border border-green-700 bg-zinc-900 text-zinc-100" : "piece-practice-session piece-practice-complete mx-auto grid w-full max-w-3xl gap-5 rounded-xl border border-green-700 bg-zinc-900 p-6 text-zinc-100"}>
       {mobilePlayExit}
+      {conflictNotice}
       <div aria-live="polite" className="sr-only" role="status">{heading}.</div>
       <h1 className="text-3xl font-bold text-green-300" ref={completionHeadingRef} tabIndex={-1}>{heading}</h1>
       {acknowledgment}
@@ -625,6 +655,12 @@ function PiecePracticeSessionView({ onEndEarly, recommendations, acceptedTarget,
 
   return <section style={isMobilePlayMode && input.kind === "keyboard" && !showKeyboard ? { gridAutoRows: "max-content" } : undefined} className={isMobilePlayMode ? "piece-practice-session piece-practice-mobile-play mobile-play-mode fixed inset-0 z-50 grid w-full overflow-y-auto bg-zinc-950 text-zinc-100" : "piece-practice-session mx-auto grid w-full max-w-6xl gap-2 text-zinc-100"}>
     {mobilePlayExit}
+    {conflictNotice}
+    {leaveWithoutSaving && <div>
+      <p role="alert">The final practice checkpoint could not be saved. This run is still open.{audioRecovery} Choose {targetedPracticeMeasureIndex === null ? "Exit Piece Practice" : "Exit Piece Practice or Return to Targeted Practice"} to try saving again.</p>
+      <button className="min-h-11 rounded-lg border border-zinc-600 px-3 py-2" type="button" onClick={leaveWithoutSaving}>Leave without saving</button>
+    </div>}
+    {exitAwaitingSave && <p role="status">Saving the final practice checkpoint before leaving.</p>}
     <header className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-zinc-900 p-3">
       <div className="min-w-0"><h1 className="break-words text-2xl font-bold" ref={practiceHeadingRef} tabIndex={-1}>{piece.title}</h1>{targetedPracticeMeasureIndex !== null && <p className="font-semibold text-sky-200">Targeted Practice · focused practice</p>}<div className="flex flex-wrap gap-x-3 text-sm text-zinc-300"><p>Practicing {rangeText}</p><p>Assessing: {piecePracticeAssessmentLabel(sessionState.assessmentFocus)}</p>{target ? <p>Target {(sessionState.currentTargetIndex ?? 0) + 1} of {measure?.targets.length ?? 0}</p> : null}</div></div>
       <div className="piece-practice-actions flex flex-wrap items-center gap-2">
