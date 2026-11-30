@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@te
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
+import { STAFF_BUILDER_STORAGE_KEYS } from "@/features/staff-builder/persistence/staff-builder-storage";
 import { MidiProvider } from "@/components/midi/midi-provider";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { APP_UPDATES } from "@/features/app-update/app-updates";
@@ -9,18 +10,15 @@ import { APP_UPDATE_STORAGE_KEY } from "@/features/app-update/app-update-storage
 import { projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
 import { createPiecePracticeSession, pausePiecePracticeClock, resumePiecePracticeClock } from "../piece-practice-session";
 import { type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
-import { createPiecePracticeRun } from "../persistence/piece-practice-runs";
+import { createPiecePracticeRun, piecePracticeRunStore } from "../persistence/piece-practice-runs";
 import { usePiecePracticeKeyboardRecording } from "../hooks/use-piece-practice-keyboard-recording";
 import { PiecePracticeSession } from "./piece-practice-session";
 
-vi.mock("@/features/staff-builder/components/staff-builder-score-view", () => ({ StaffBuilderScoreView: () => <div>Authored score</div> }));
+vi.mock(import("@/features/staff-builder/components/staff-builder-score-view"), async original => ({
+  ...await original(), StaffBuilderScoreView: () => <div>Authored score</div>,
+}));
 vi.mock("@/lib/audio/feedback", () => ({ playSuccessChirp: vi.fn(), playIncorrectFeedback: vi.fn() }));
 vi.mock("@/features/freeplay/freeplay-session", () => ({ default: () => <p>Free Play test view</p> }));
-vi.mock("@/features/staff-builder/components/staff-builder-session", () => ({
-  default: ({ microphoneAvailable, onAudioGuardChange }: { microphoneAvailable: boolean; onAudioGuardChange: (guard: (() => boolean) | null) => void }) =>
-    <PiecePracticeSession piece={piece} sourceScore={score} microphoneAvailable={microphoneAvailable} onAudioGuardChange={onAudioGuardChange} onExit={vi.fn()} runStore={memoryStore()} />,
-}));
-
 const note = (id: string, startTick: number, pitches: { midiNumber: number; letter: "C" | "E" | "G" | "A" }[]) => ({
   id, kind: "notes" as const, staff: "treble" as const, startTick, rhythm: { status: "final" as const, duration: "quarter" as const },
   pitches: pitches.map((p, i) => ({ ...p, id: `${id}-${i}`, octave: 4, accidental: "natural" as const })),
@@ -40,7 +38,7 @@ if (!projected.ok) throw Error(`Invalid test score: ${JSON.stringify(projected.i
 const piece = projected.piece;
 function memoryStore(): PiecePracticeRunStore & { records: PiecePracticeRunRecordV2[] } {
   const records: PiecePracticeRunRecordV2[] = [];
-  return { records, list: async () => [...records], save: async (record) => { records.push(record); }, discard: async () => undefined };
+  return { records, list: async () => [...new Map(records.map(record => [record.runId, record])).values()], save: async (record) => { records.push(record); }, discard: async () => undefined };
 }
 function browser() {
   const origin = Date.now();
@@ -297,10 +295,105 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     expect(s.store.records.filter((r) => r.status === "completed").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("uses the actual App mode guard for piano recording Cancel and Discard", async () => {
-    const env = browser(); render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
+  function openLibraryPractice(store: PiecePracticeRunStore) {
+    vi.spyOn(piecePracticeRunStore, "list").mockImplementation(store.list);
+    vi.spyOn(piecePracticeRunStore, "save").mockImplementation(store.save);
+    localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, JSON.stringify({ schemaVersion: 4, pieces: [score], practiceMetadataByPieceId: {} }));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    fireEvent.click(screen.getByRole("button", { name: `Practice ${score.title}` }));
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
+  }
+
+  it.each(["completed", "ended-early"] as const)("waits for a %s report through the real library and main navigation", async status => {
+    const env = browser(), store = memoryStore();
+    let acknowledge!: () => void;
+    const held = new Promise<void>(resolve => { acknowledge = resolve; });
+    const save = vi.fn(async (record: PiecePracticeRunRecordV2) => {
+      if (record.status === status) await held;
+      await store.save(record);
+    });
+    openLibraryPractice({ ...store, save });
+    if (status === "completed") {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect MIDI" })); });
+      await perform(env);
+    } else fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    const nav = within(screen.getByRole("navigation", { name: "Prelude modes" }));
+    const destination = status === "completed" ? "Piano Rolodex" : "Free Play";
+    const navigate = () => fireEvent.click(nav.getByRole("button", { name: destination }));
+    navigate(); navigate();
+    expect(nav.getByRole("button", { name: "Piece Library" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/Waiting for the .*result to finish saving/)).toBeTruthy();
+    expect(store.records.some(r => r.status === status)).toBe(false);
+    await act(async () => { acknowledge(); });
+    expect(nav.getByRole("button", { name: destination }).getAttribute("aria-pressed")).toBe("true");
+    expect(store.records.filter(r => r.status === status)).toHaveLength(1);
+    fireEvent.click(nav.getByRole("button", { name: "Piece Library" }));
+    await act(async () => {});
+    const reports = screen.getByRole("region", { name: status === "completed" ? "Last completed practice" : "Early-ended practice" });
+    expect(within(reports).getByRole("button", { name: "Open Report" })).toBeTruthy();
+  });
+
+  it("keeps a failed early-stop report and its temporary audio when the user cancels a deferred departure", async () => {
+    const env = browser(), store = memoryStore();
+    let reject!: (reason: Error) => void;
+    const held = new Promise<void>((_, fail) => { reject = fail; });
+    openLibraryPractice({ ...store, save: record => record.status === "ended-early" ? held : store.save(record) });
+    const recording = await optIn(env);
+    fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    act(() => recording.finish());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const leave = () => fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+    leave();
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => reject(Error("quota")));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm.mock.lastCall![0]).toMatch(/early-stop practice result is not safely stored/);
+    expect(screen.getByText("Performance Recordings (1)")).toBeTruthy();
+    confirm.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    leave(); await act(async () => {});
+    expect(confirm.mock.lastCall![0]).toMatch(/audio is temporary/);
+    expect(env.revokeURL).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    leave(); await act(async () => {});
+    expect(screen.getByText("Free Play test view")).toBeTruthy();
+    expect(env.revokeURL).toHaveBeenCalledOnce();
+  });
+
+  it("retains a recoverable draft through all three score destinations and releases editor input on departure", async () => {
+    const env = browser();
+    vi.spyOn(piecePracticeRunStore, "list").mockResolvedValue([]);
+    const draft = JSON.stringify({ schemaVersion: 3, savedPieceId: score.id, editorPass: "capture",
+      score: { ...score, title: "Recoverable title" }, updatedAt: "2026-11-29T20:00:00.000Z" });
+    localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, JSON.stringify({ schemaVersion: 4, pieces: [score], practiceMetadataByPieceId: {} }));
+    localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.draft, draft);
+    localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.introductionDismissed, "true");
+    render(<App />);
+    const nav = within(screen.getByRole("navigation", { name: "Prelude modes" }));
+    const visit = (name: string) => fireEvent.click(nav.getByRole("button", { name }));
+    visit("Staff Builder");
+    expect(screen.getByText("Restore Draft")).toBeTruthy();
+    visit("Piano Rolodex"); visit("Piece Library");
+    expect(localStorage.getItem(STAFF_BUILDER_STORAGE_KEYS.draft)).toBe(draft);
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${score.title} in Staff Builder` }));
+    expect(screen.getByRole("heading", { name: "Recoverable title" })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect MIDI" })); });
+    visit("Piece Library"); send(env, [0x90, 72, 80], [0x80, 72, 0]);
+    visit("Piano Rolodex"); send(env, [0x90, 74, 80], [0x80, 74, 0]);
+    visit("Staff Builder");
+    expect(screen.getByRole("heading", { name: "Recoverable title" })).toBeTruthy();
+    expect(screen.queryByText(/pending treble MIDI pitches (72|74)/)).toBeNull();
+    send(env, [0x90, 67, 80]);
+    expect(screen.getByText(/pending treble MIDI pitches 67;/)).toBeTruthy();
+    expect(env.getUserMedia).not.toHaveBeenCalled();
+    expect(env.AudioContext).not.toHaveBeenCalled();
+    expect(localStorage.getItem(STAFF_BUILDER_STORAGE_KEYS.draft)).toBe(draft);
+    await act(async () => {});
+  });
+
+  it("uses the actual App mode guard for piano recording Cancel and Discard", async () => {
+    const env = browser();
+    openLibraryPractice(memoryStore());
     const recording = await optIn(env);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));

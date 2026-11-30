@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MUSIC_KEYS, type MusicKeyId } from "@/lib/music/keys";
 import { STAFF_BUILDER_TIME_SIGNATURES, type StaffBuilderTimeSignature } from "../staff-builder-time";
 
-export function StaffBuilderPieceSetup({ onCreate }: Readonly<{
+export function StaffBuilderPieceSetup({ onCreate, onGuardChange }: Readonly<{
+  onGuardChange?: (guard: (() => boolean) | null) => void;
   onCreate: (input: Readonly<{ title: string; keyId: MusicKeyId; timeSignature: StaffBuilderTimeSignature; tempoBpm: number }>) => void;
 }>) {
   const [title, setTitle] = useState("");
@@ -10,6 +11,11 @@ export function StaffBuilderPieceSetup({ onCreate }: Readonly<{
   const [timeSignature, setTimeSignature] = useState<StaffBuilderTimeSignature>("4/4");
   const [tempo, setTempo] = useState("100");
   const [error, setError] = useState("");
+  const changed = Boolean(title || keyId !== "c-major" || timeSignature !== "4/4" || tempo !== "100");
+  useEffect(() => {
+    onGuardChange?.(changed ? () => window.confirm("Leave without creating this piece? The setup changes will be lost.") : null);
+    return () => onGuardChange?.(null);
+  }, [changed, onGuardChange]);
   return (
     <form className="staff-builder-panel staff-builder-setup" onSubmit={(event) => {
       event.preventDefault();

@@ -83,7 +83,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   onExit: () => void;
   now?: () => number;
   microphoneAvailable?: boolean;
-  onAudioGuardChange?: (guard: (() => boolean) | null) => void;
+  onAudioGuardChange?: (guard: ((proceed?: () => void) => boolean) | null) => void;
 }>) {
   const [practiceMode, setPracticeMode] = useState<"pitch-first" | "continuous">("pitch-first");
   const [selectedInput, setSelectedInput] = useState<PiecePracticeInputConfiguration>(DEFAULT_PIECE_PRACTICE_INPUT);
@@ -96,8 +96,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   const audioGuardRef = useRef<(() => boolean) | null>(null);
   const registerAudioGuard = useCallback((guard: (() => boolean) | null) => {
     audioGuardRef.current = guard;
-    onAudioGuardChange?.(guard);
-  }, [onAudioGuardChange]);
+  }, []);
   const confirmAudioDeparture = () => audioGuardRef.current?.() ?? true;
   const [acceptedTarget, setAcceptedTarget] = useState<AcceptedTarget | null>(null);
   const acceptanceEpoch = useRef(0);
@@ -247,7 +246,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     const score = targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null ? targetedPracticeReview.originalRun.sourceScore : undefined;
     startRun(restartPiecePractice(assessedPiece, current, now()), score, priorRunToEnd);
   };
-  const afterResultSave = async (action: () => void, actionLabel: string) => {
+  const afterResultSave = useCallback(async (action: () => void, actionLabel: string) => {
     if (exitAwaitingRef.current) return;
     exitAwaitingRef.current = true;
     setExitAwaitingSave(true);
@@ -266,7 +265,23 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
       exitAwaitingRef.current = false;
       setExitAwaitingSave(false);
     }
-  };
+  }, []);
+  useEffect(() => {
+    if (practiceMode === "continuous") return;
+    onAudioGuardChange?.(proceed => {
+      if (exitAwaitingRef.current) return false;
+      const run = runRef.current;
+      if (run && !isRunDurable(run, progressRef.current)) {
+        if (hasPiecePracticeResults(run.checkpoint.status)) {
+          if (proceed) void afterResultSave(() => { if (audioGuardRef.current?.() !== false) proceed(); }, "Leave Piece Practice");
+          return false;
+        }
+        if (!window.confirm("The latest practice checkpoint is not safely stored yet. Leave with only the saved evidence?")) return false;
+      }
+      return audioGuardRef.current?.() ?? true;
+    });
+    return () => onAudioGuardChange?.(null);
+  }, [practiceMode, onAudioGuardChange, afterResultSave]);
   const restartWholePiece = (resetInput: () => void) => {
     if (runRef.current && hasPiecePracticeResults(runRef.current.checkpoint.status) && !isRunDurable(runRef.current, progressRef.current)) {
       void afterResultSave(() => { if (confirmAudioDeparture()) { resetInput(); restartNow(); } }, "Start a new run");

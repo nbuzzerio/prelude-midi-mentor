@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useCallback, useRef, useState } from "react";
 import { exportPreferences } from "@/lib/files/export-preferences";
 import { serializeStaffBuilderPiece } from "../persistence/staff-builder-piece-file";
 import * as printFlow from "./staff-builder-print-flow";
@@ -9,9 +9,9 @@ import { createStaffBuilderScore } from "../staff-builder-score";
 import { projectStaffBuilderPlayback } from "../staff-builder-playback";
 import { STAFF_BUILDER_STORAGE_KEYS, type StaffBuilderStorage } from "../persistence/staff-builder-storage";
 import type { StaffBuilderScore } from "../staff-builder-types";
-import StaffBuilderSession from "./staff-builder-session";
+import StaffBuilderSession, { type ScoreDestination } from "./staff-builder-session";
 import { shouldSustainPedalLock } from "../staff-builder-capture";
-import { createPiecePracticeSession, submitPiecePracticeAttempt } from "@/features/piece-practice/piece-practice-session";
+import { createPiecePracticeSession, endPiecePracticeEarly, submitPiecePracticeAttempt } from "@/features/piece-practice/piece-practice-session";
 import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "@/features/piece-practice/piece-practice-projection";
 import { createPiecePracticeRun, type PiecePracticeRunRecordV2 } from "@/features/piece-practice/persistence/piece-practice-runs";
 
@@ -146,15 +146,124 @@ function savedPracticeRun(score: StaffBuilderScore, completed = false): PiecePra
   return createPiecePracticeRun(score, state, 200);
 }
 
+function ScoreNavigation({ storage, initial = "piece-library" }: { storage: StaffBuilderStorage; initial?: ScoreDestination }) {
+  const [destination, select] = useState(initial);
+  const guardRef = useRef<(() => boolean) | null>(null);
+  const register = useCallback((guard: (() => boolean) | null) => { guardRef.current = guard; }, []);
+  const navigate = (next: ScoreDestination) => { if (guardRef.current?.() !== false) select(next); };
+  return <><button type="button" onClick={() => navigate("piece-library")}>Browse scores</button>
+    <StaffBuilderSession destination={destination} onNavigate={navigate} onAudioGuardChange={register} storage={storage} /></>;
+}
+
+describe("direct score navigation", () => {
+  it("reopens an early-ended report in the direct library and returns to its report button", async () => {
+    const storage = new MemoryStorage(), score = savedValidScore("Earlier study");
+    seedLibrary(storage, []);
+    const projection = projectStaffBuilderPieceForPractice(score);
+    if (!projection.ok) throw Error("Invalid fixture");
+    const started = createPiecePracticeSession(projection.piece, { startMeasureIndex: 0, startedAtMs: 100 });
+    if (!started.ok) throw Error("Invalid fixture");
+    const run = createPiecePracticeRun(score, endPiecePracticeEarly(started.state, 150, []), 200);
+    runBoundary.records = [run];
+    render(<ScoreNavigation storage={storage} />);
+    const report = await screen.findByRole("region", { name: "Early-ended practice" });
+    fireEvent.click(within(report).getByRole("button", { name: "Open Report" }));
+    expect(practiceBoundary.recoveredRun).toEqual(run);
+    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open Report" })));
+    expect(screen.getByRole("heading", { name: "Piece Library" })).toBeTruthy();
+  });
+  it("restores the library query, sort and practice opener without mounting editor MIDI", async () => {
+    const storage = new MemoryStorage();
+    seedLibrary(storage, [savedValidScore("Morning"), savedValidScore("Evening")]);
+    render(<ScoreNavigation storage={storage} />);
+    expect(screen.queryByText("Create a piece")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search pieces"), { target: { value: "morn" } });
+    fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "alphabetical" } });
+    fireEvent.click(screen.getByRole("button", { name: "Practice Morning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Practice Morning" })));
+    expect(screen.getByLabelText<HTMLInputElement>("Search pieces").value).toBe("morn");
+    expect(screen.getByLabelText<HTMLSelectElement>("Sort").value).toBe("alphabetical");
+    expect(screen.queryByRole("button", { name: "Practice Evening" })).toBeNull();
+    expect(midiBoundary.registrations).toBe(0);
+  });
+  it("preserves a recoverable edit while browsing and restores it when editing the same piece", async () => {
+    const storage = new MemoryStorage(), saved = savedValidScore("Draft study");
+    seedLibrary(storage, [saved]);
+    storage.values.set(STAFF_BUILDER_STORAGE_KEYS.draft, JSON.stringify({ schemaVersion: 3, savedPieceId: saved.id,
+      updatedAt: "2026-11-29T20:00:00.000Z", score: { ...saved, title: "Unsaved title" }, editorPass: "capture" }));
+    const draft = storage.values.get(STAFF_BUILDER_STORAGE_KEYS.draft);
+    render(<ScoreNavigation storage={storage} />);
+    expect(screen.queryByText("Restore Draft")).toBeNull();
+    expect(midiBoundary.registrations).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Draft study in Staff Builder" }));
+    expect(await screen.findByRole("heading", { name: "Unsaved title" })).toBeTruthy();
+    expect(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.draft)).toBe(draft);
+  });
+  it("asks before losing pending editor input and returns keyboard focus to Edit", async () => {
+    const storage = new MemoryStorage(), score = savedValidScore();
+    seedLibrary(storage, [score]);
+    render(<ScoreNavigation storage={storage} />);
+    const edit = { name: `Edit ${score.title} in Staff Builder` };
+    fireEvent.click(screen.getByRole("button", edit));
+    act(() => midiBoundary.onNote?.(64));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenLastCalledWith("Leave the editor and discard the pending pitches?");
+    expect(screen.getByRole("heading", { name: score.title })).toBeTruthy();
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", edit)));
+  });
+  it.each([["Add Annotation", "Study note"], ["Lyric Cues", "Lyric Cue"]])("retains unfinished %s text when shell navigation is cancelled", async (action, label) => {
+    const storage = new MemoryStorage(), score = savedValidScore();
+    seedLibrary(storage, [score]);
+    render(<ScoreNavigation storage={storage} />);
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${score.title} in Staff Builder` }));
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: "Breathe here" } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByText("Browse scores"));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: label }).value).toBe("Breathe here");
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByText("Browse scores"));
+    expect(await screen.findByRole("heading", { name: "Piece Library" })).toBeTruthy();
+  });
+  it("distinguishes an empty saved library from denied storage", async () => {
+    const storage = new MemoryStorage();
+    const view = render(<ScoreNavigation storage={storage} />);
+    expect(screen.getByText(/No saved pieces yet/)).toBeTruthy();
+    view.unmount();
+    vi.spyOn(storage, "getItem").mockImplementation(() => { throw Error("denied"); });
+    render(<ScoreNavigation storage={storage} />);
+    expect(screen.getByText("Saved pieces are unavailable.")).toBeTruthy();
+    expect(screen.queryByText(/No saved pieces yet/)).toBeNull();
+    await act(async () => {});
+  });
+  it("allows browsing during a hosted run and excludes standalone input consumers", async () => {
+    const storage = new MemoryStorage();
+    seedLibrary(storage, [savedValidScore("Hosted")]);
+    render(<StaffBuilderSession destination="piece-library" microphoneAvailable={false} storage={storage} />);
+    for (const name of ["Practice Hosted", "Edit Hosted in Staff Builder"]) expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Study View Hosted" }).disabled).toBe(false);
+    expect(midiBoundary.registrations).toBe(0);
+    await act(async () => {});
+  });
+});
+
 describe("Staff Builder recovery entry", () => {
-  it("offers Resume and Discard for the newest valid active run and opens its saved snapshot and focus", async () => {
+  it.each(["staff-builder", "piece-library"] as const)("offers Resume and Discard for the newest valid active run and opens its saved snapshot and focus from %s", async destination => {
     const storage = new MemoryStorage();
     const saved = savedValidScore("Stored Study");
     seedLibrary(storage, [{ ...saved, title: "Edited Library Study", updatedAt: "2026-08-11T12:00:00.000Z" }]);
     const older = savedPracticeRun(savedValidScore("Older Study"));
     const newest = savedPracticeRun(saved);
     runBoundary.records = [{ ...older, updatedAt: "2026-08-09T12:00:00.000Z" }, { ...newest, updatedAt: "2026-08-12T12:00:00.000Z" }];
-    render(<StaffBuilderSession storage={storage} />);
+    render(<StaffBuilderSession destination={destination} storage={storage} />);
     const recovery = await screen.findByRole("region", { name: "Recovered practice session" });
     expect(recovery.textContent).toContain("Stored Study");
     expect(within(recovery).getAllByRole("button", { name: "Resume Practice" })).toHaveLength(2);
@@ -166,12 +275,12 @@ describe("Staff Builder recovery entry", () => {
     expect(practiceBoundary.recoveredRun?.configuration.assessmentFocus).toBe("upper");
   });
 
-  it("offers Open Report for the latest completed run and passes its persisted record", async () => {
+  it.each(["staff-builder", "piece-library"] as const)("offers Open Report for the latest completed run and passes its persisted record from %s", async destination => {
     const storage = new MemoryStorage();
     seedLibrary(storage, []);
     const completed = savedPracticeRun(savedValidScore("Finished Study"), true);
     runBoundary.records = [completed];
-    render(<StaffBuilderSession storage={storage} />);
+    render(<StaffBuilderSession destination={destination} storage={storage} />);
     const report = await screen.findByRole("region", { name: "Last completed practice" });
     expect(report.textContent).toContain("Finished Study");
     fireEvent.click(screen.getByRole("button", { name: "Open Report" }));
@@ -381,6 +490,69 @@ describe("Staff Builder session", () => {
       await screen.findByText("Saved: practice_study_001.prelude.json.");
       expect(await (write.mock.calls[0][0] as Blob).text()).toBe(serializeStaffBuilderPiece(saved));expect(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library)).toBe(before);
     } finally { cleanup();await act(async()=>{await exportPreferences.forget();});vi.unstubAllGlobals(); }
+  });
+
+  function beginDelayedImport() {
+    let resolve!: (result: Awaited<ReturnType<typeof import("../persistence/staff-builder-piece-file-browser").readStaffBuilderPieceFile>>) => void;
+    fileBoundary.read.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    fireEvent.change(screen.getByLabelText("Choose Prelude piece file"), { target: { files: [new File(["{}"], "score.json")] } });
+    return resolve;
+  }
+
+  it("imports against the current library after edits and a change of score destination", async () => {
+    const storage = new MemoryStorage(), saved = savedValidScore("Original");
+    seedLibrary(storage, [saved]);
+    const view = render(<StaffBuilderSession destination="piece-library" storage={storage} />);
+    const finish = beginDelayedImport();
+    vi.spyOn(window, "prompt").mockReturnValue("Retitled");
+    fireEvent.click(screen.getByLabelText("Rename Original"));
+    const outside = savedValidScore("Added in another window");
+    const current = JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!);
+    storage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, JSON.stringify({ ...current, pieces: [...current.pieces, outside] }));
+    view.rerender(<StaffBuilderSession destination="staff-builder" storage={storage} />);
+    await act(async () => finish({ ok: true, score: savedValidScore("Imported") }));
+    expect(screen.getByText('Imported "Imported".')).toBeTruthy();
+    expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces.map((piece: StaffBuilderScore) => piece.title))
+      .toEqual(["Retitled", "Added in another window", "Imported"]);
+  });
+
+  it("preserves a newer in-memory rename when the pending import finishes during a storage failure", async () => {
+    const storage = new MemoryStorage(), saved = savedValidScore("Original");
+    seedLibrary(storage, [saved]);
+    render(<StaffBuilderSession destination="piece-library" storage={storage} />);
+    const finish = beginDelayedImport();
+    vi.spyOn(storage, "setItem").mockImplementation(() => { throw Error("quota"); });
+    vi.spyOn(window, "prompt").mockReturnValue("In-memory title");
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Rename Original"));
+      finish({ ok: true, score: savedValidScore("Imported study") });
+    });
+    expect(screen.getByRole("button", { name: "Practice In-memory title" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Practice Imported study" })).toBeTruthy();
+    expect(screen.getByText(/Imported "Imported study" in memory/).getAttribute("role")).toBe("alert");
+    expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces).toEqual([saved]);
+  });
+
+  it("keeps failed reads visible across score destinations and allows an explicit cancellation before leaving", async () => {
+    const storage = new MemoryStorage();
+    seedLibrary(storage, []);
+    const register = vi.fn();
+    const view = render(<StaffBuilderSession destination="piece-library" onAudioGuardChange={register} storage={storage} />);
+    const fail = beginDelayedImport();
+    expect(register.mock.lastCall![0](undefined, true)).toBe(false);
+    view.rerender(<StaffBuilderSession destination="piano-rolodex" onAudioGuardChange={register} storage={storage} />);
+    await act(async () => fail({ ok: false, reason: "read-failed", message: "Unreadable score file" }));
+    expect(screen.getByText("Unreadable score file").getAttribute("role")).toBe("alert");
+    view.rerender(<StaffBuilderSession destination="piece-library" onAudioGuardChange={register} storage={storage} />);
+    const obsolete = beginDelayedImport();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+    expect(register.mock.lastCall![0](undefined, true)).toBe(true);
+    const next = beginDelayedImport();
+    await act(async () => obsolete({ ok: true, score: savedValidScore("Cancelled") }));
+    expect(screen.getByRole("button", { name: "Cancel import" })).toBeTruthy();
+    view.unmount();
+    await act(async () => next({ ok: true, score: savedValidScore("Unmounted") }));
+    expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces).toEqual([]);
   });
 
   it("announces an import failure without changing the library", async () => {
@@ -1214,7 +1386,7 @@ it.each([false, true])("keeps editor and storage unchanged throughout guide prev
 
 
 describe("Staff Builder library Study View and editing lock", () => {
-  it("opens the selected saved snapshot directly without editor, practice, or storage writes and restores focus and library sorting", async () => {
+  it.each(["staff-builder", "piece-library"] as const)("opens the selected saved snapshot directly without editor, practice, or storage writes and restores focus and library sorting from %s", async destination => {
     const storage = new MemoryStorage();
     const first = savedValidScore("Other Score");
     const source = savedTwoMeasureScore("Direct Study");
@@ -1224,7 +1396,7 @@ describe("Staff Builder library Study View and editing lock", () => {
     const renderPrint = vi.spyOn(printFlow, "StaffBuilderPrintFlow");
     const write = vi.spyOn(storage, "setItem");
     const remove = vi.spyOn(storage, "removeItem");
-    render(<StrictMode><StaffBuilderSession storage={storage} /></StrictMode>);
+    render(<StrictMode><ScoreNavigation initial={destination} storage={storage} /></StrictMode>);
     fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "alphabetical" } });
     const opener = screen.getByRole("button", { name: "Study View Direct Study" });
     const before = [...storage.values];
@@ -1244,7 +1416,7 @@ describe("Staff Builder library Study View and editing lock", () => {
     expect([...storage.values]).toEqual(before);
     expect(write).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Open Other Score" }));
+    fireEvent.click(screen.getByRole("button", { name: destination === "piece-library" ? "Edit Other Score in Staff Builder" : "Open Other Score" }));
     expect(screen.getByRole("button", { name: "Lock Editing" })).toBeTruthy();
   });
 

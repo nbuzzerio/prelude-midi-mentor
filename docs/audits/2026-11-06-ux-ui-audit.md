@@ -121,6 +121,8 @@ Piece Library, Study View, Piece Practice, and Practice Rolodex are entered thro
 
 **Acceptance:** a new user can find a saved piece, practice it, save a difficult passage, and return to that passage without being taught the internal feature names.
 
+**Implementation status (2.9.31 release candidate):** Piece Library and Piano Rolodex now open directly from the main navigation. Both use the existing score and passage workspaces. Practice and reports return to their launch destination, and editing opens Staff Builder. Owner device and discoverability checks remain pending.
+
 ### U13 — Enhancement: Guided practice needs a usable first-run path
 
 Start Today's Lesson becomes available only after a suitable saved program is selected; the empty state directs the user toward importing one (`practice-program-library.tsx:171–175`). The import description leads with “Schema 2” (`practice-program-import-dialog.tsx:44`) and the AI guide requires a copy/paste/JSON round trip.

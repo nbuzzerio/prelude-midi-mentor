@@ -79,7 +79,7 @@ Prelude already contains multiple working feature domains. The rolling roadmap e
 
 # Current Status
 
-Ten top-level modes/tools are implemented: Flashcards, Sequences, Free Play, Improv, Ear Training, Melody, Staff Builder, Practice Sessions, MIDI Diagnostic and Chromatic Tuner. Staff Builder also launches Piece Practice and its Targeted Practice workflow.
+Twelve top-level modes/tools are implemented: Flashcards, Sequences, Free Play, Piece Library, Piano Rolodex, Improv, Ear Training, Melody, Staff Builder, Practice Sessions, MIDI Diagnostic and Chromatic Tuner. Open Piece Library to study or practice saved scores, resume a run, or reopen a report. Piano Rolodex opens saved passages. Choose Edit in Staff Builder to change a score.
 
 Completed features include:
 

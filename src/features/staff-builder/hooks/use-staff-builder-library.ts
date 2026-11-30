@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { createStaffBuilderScore, renameStaffBuilderScore, type StaffBuilderFactories } from "../staff-builder-score";
 import { duplicateStaffBuilderScore, type StaffBuilderDuplicationMode } from "../staff-builder-duplication";
 import type { StaffBuilderScore } from "../staff-builder-types";
@@ -90,7 +90,15 @@ function loadInitialState(storage: StaffBuilderStorage): InitialState {
 
 export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
   const initial = useMemo(() => loadInitialState(storage), [storage]);
-  const [library, setLibrary] = useState(initial.library);
+  const [library, setLibraryState] = useState(initial.library);
+  // An import can finish between a local mutation and its React render.
+  const currentLibrary = useRef(initial.library);
+  const lastStoredLibrary = useRef(initial.library);
+  const setLibrary = useCallback((next: StaffBuilderLibrary) => {
+    currentLibrary.current = next;
+    setLibraryState(next);
+  }, []);
+  const [libraryWriteFailed, setLibraryWriteFailed] = useState(false);
   const [activeScore, setActiveScore] = useState(initial.activeScore);
   const [activeCaptureState, setActiveCaptureState] = useState(initial.activeCaptureState);
   const [activeEditorPass, setActiveEditorPass] = useState(initial.activeEditorPass);
@@ -116,8 +124,10 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
   }, [blockedAreas, reportWrite, storage]);
 
   const persistLibrary = useCallback((next: StaffBuilderLibrary) => {
-    if (blockedAreas.has("library")) return false;
-    return reportWrite("library", writeStaffBuilderValue(storage, "library", next));
+    const saved = !blockedAreas.has("library") && reportWrite("library", writeStaffBuilderValue(storage, "library", next));
+    if (saved) lastStoredLibrary.current = next;
+    setLibraryWriteFailed(!saved);
+    return saved;
   }, [blockedAreas, reportWrite, storage]);
 
   const createPiece = useCallback((input: Readonly<{ title: string; keyId: MusicKeyId; timeSignature: StaffBuilderTimeSignature; tempoBpm: number }>) => {
@@ -133,14 +143,24 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
     persistLibrary(next);
     persistDraft(score, score.id);
     reportWrite("preferences", writeStaffBuilderValue(storage, "lastPieceId", score.id));
-  }, [library, persistDraft, persistLibrary, reportWrite, storage]);
+  }, [library, persistDraft, persistLibrary, reportWrite, setLibrary, storage]);
 
   const importPiece = useCallback((score: StaffBuilderScore, factories?: StaffBuilderImportFactories) => {
-    const imported = normalizeImportedStaffBuilderPiece(score, new Set(library.pieces.map(({ id }) => id)), factories);
-    const next = { ...library, pieces: [...library.pieces, imported] };
+    let base = currentLibrary.current;
+    if (!blockedAreas.has("library")) {
+      const stored = readStaffBuilderLibrary(storage);
+      if (!stored.ok) throw new Error(stored.message);
+      const storageChanged = JSON.stringify(stored.value) !== JSON.stringify(lastStoredLibrary.current);
+      if (storageChanged) {
+        if (base !== lastStoredLibrary.current) throw new Error("The saved library changed while this workspace has unsaved changes. Back up the in-memory pieces before reopening the library and importing again.");
+        base = stored.value;
+      }
+    }
+    const imported = normalizeImportedStaffBuilderPiece(score, new Set(base.pieces.map(({ id }) => id)), factories);
+    const next = { ...base, pieces: [...base.pieces, imported] };
     setLibrary(next);
     return { score: imported, persisted: persistLibrary(next) };
-  }, [library, persistLibrary]);
+  }, [blockedAreas, persistLibrary, setLibrary, storage]);
 
   const duplicatePiece = useCallback((pieceId: string, mode: StaffBuilderDuplicationMode, factories?: StaffBuilderFactories) => {
     const source = library.pieces.find(({ id }) => id === pieceId);
@@ -158,7 +178,7 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
     const draftPersisted = persistDraft(duplicate, duplicate.id);
     reportWrite("preferences", writeStaffBuilderValue(storage, "lastPieceId", duplicate.id));
     return { score: duplicate, persisted: libraryPersisted && draftPersisted };
-  }, [library, persistDraft, persistLibrary, reportWrite, storage]);
+  }, [library, persistDraft, persistLibrary, reportWrite, setLibrary, storage]);
 
   const openPiece = useCallback((pieceId: string) => {
     const piece = library.pieces.find(({ id }) => id === pieceId);
@@ -192,7 +212,7 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       persistDraft(renamedActive, pieceId, { editorPass: activeEditorPass, captureState: activeCaptureState, rhythmState: activeRhythmState }, draftUpdatedAt);
     }
     persistLibrary(next);
-  }, [activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, activeScore, library, persistDraft, persistLibrary]);
+  }, [activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, activeScore, library, persistDraft, persistLibrary, setLibrary]);
 
   const deletePiece = useCallback((pieceId: string) => {
     const { [pieceId]: _removedMetadata, ...practiceMetadataByPieceId } = library.practiceMetadataByPieceId;
@@ -210,14 +230,14 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       if (!blockedAreas.has("draft")) reportWrite("draft", removeStaffBuilderValue(storage, "draft"));
       reportWrite("preferences", removeStaffBuilderValue(storage, "lastPieceId"));
     }
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, storage]);
+  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
 
   const recordPiecePractice = useCallback((pieceId: string, lastPracticedAt = new Date().toISOString()) => {
     if (!library.pieces.some(({ id }) => id === pieceId)) return false;
     const next = { ...library, practiceMetadataByPieceId: { ...library.practiceMetadataByPieceId, [pieceId]: { lastPracticedAt } } };
     setLibrary(next);
     return persistLibrary(next);
-  }, [library, persistLibrary]);
+  }, [library, persistLibrary, setLibrary]);
 
   const closePiece = useCallback(() => {
     setActiveScore(null);
@@ -282,7 +302,7 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       rhythmState: editorState.rhythmState,
     };
     return reportWrite("draft", writeStaffBuilderValue(storage, "draft", draft));
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, storage]);
+  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
 
   const validateAndSave = useCallback((score: StaffBuilderScore, editorState: StaffBuilderPersistedEditorState) => {
     const validationIssues = validateStaffBuilderScore(score);
@@ -300,7 +320,7 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
     const draft: StaffBuilderDraft = { schemaVersion: 3, savedPieceId: pieceId, updatedAt: savedScore.updatedAt, score: savedScore, editorPass: editorState.editorPass, captureState: editorState.captureState, rhythmState: editorState.rhythmState };
     const draftSaved = blockedAreas.has("draft") ? false : reportWrite("draft", writeStaffBuilderValue(storage, "draft", draft));
     return { ok: true as const, score: savedScore, draftSynchronized: draftSaved };
-  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, storage]);
+  }, [activeSavedPieceId, blockedAreas, library, persistLibrary, reportWrite, setLibrary, storage]);
 
   const clearCorruptArea = useCallback((area: "library" | "draft") => {
     const result = removeStaffBuilderValue(storage, area);
@@ -310,7 +330,7 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
   }, [reportWrite, storage]);
 
   return {
-    library, activeScore, activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, lastValidatedSavedSnapshot, recoveryDraft, introductionOpen, issues,
+    library, libraryWriteFailed, activeScore, activeCaptureState, activeEditorPass, activeRhythmState, activeSavedPieceId, lastValidatedSavedSnapshot, recoveryDraft, introductionOpen, issues,
     createPiece, importPiece, duplicatePiece, openPiece, renamePiece, deletePiece, recordPiecePractice, closePiece, restoreDraft, declineDraft,
     closeIntroduction, reopenIntroduction: () => setIntroductionOpen(true), clearCorruptArea, updateActiveDraft, validateAndSave,
   };

@@ -69,6 +69,35 @@ describe("useStaffBuilderLibrary", () => {
     expect(result.current.library.practiceMetadataByPieceId).toEqual({});
   });
 
+  it.each([true, false])("retains a same-turn library change when storage succeeds = %s", durable => {
+    const storage = new MemoryStorage();
+    const { result } = renderHook(() => useStaffBuilderLibrary(storage));
+    storage.failWrites = !durable;
+    const input = { title: "Just created", keyId: "c-major" as const, timeSignature: "4/4" as const, tempoBpm: 96 };
+    const incoming = createStaffBuilderScore({ title: "File import", initialKeySignatureId: "c-major", initialTimeSignature: "4/4", tempoBpm: 96 });
+    act(() => {
+      result.current.createPiece(input);
+      result.current.importPiece(incoming);
+    });
+    expect(result.current.library.pieces.map(piece => piece.title)).toEqual(["Just created", "File import"]);
+    if (durable) expect(JSON.parse(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)!).pieces).toEqual(result.current.library.pieces);
+    else expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)).toBeNull();
+  });
+  it("preserves in-memory pieces when another writer changed the saved library before import", () => {
+    const storage = new MemoryStorage();
+    const { result } = renderHook(() => useStaffBuilderLibrary(storage));
+    storage.failWrites = true;
+    act(() => result.current.createPiece({ title: "Memory draft", keyId: "c-major", timeSignature: "4/4", tempoBpm: 96 }));
+    storage.failWrites = false;
+    const draft = result.current.library.pieces[0]!;
+    const elsewhere = { ...draft, id: "elsewhere", title: "Other window" };
+    const changed = JSON.stringify({ schemaVersion: 4, pieces: [elsewhere], practiceMetadataByPieceId: {} });
+    storage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, changed);
+    expect(() => result.current.importPiece(draft)).toThrow(/saved library changed/);
+    expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.library)).toBe(changed);
+    expect(result.current.library.pieces).toEqual([draft]);
+  });
+
   it("records practice recency only when explicitly commanded and persists one timestamp", () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() => useStaffBuilderLibrary(storage));

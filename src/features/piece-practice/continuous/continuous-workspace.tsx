@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
 import MidiStatus from "@/components/midi/midi-status";
 import { useMobilePlay } from "@/hooks/use-mobile-play";
@@ -41,7 +41,7 @@ export function ContinuousWorkspace({ score, onExit, onPitchFirst, onGuardChange
   const selectedInput = resolveContinuousInput(inputChoice, inputs);
   const validRange = end >= start && end - start < CONTINUOUS_MAX_MEASURES;
   const rolodexRange = validRange && end - start < ROLODEX_MAX_MEASURES;
-  if (saveDraft) return <RolodexEditor entry={saveDraft} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex. Open it from the Staff Builder library."); }} />;
+  if (saveDraft) return <RolodexEditor entry={saveDraft} onGuardChange={onGuardChange} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex. Open it from the Staff Builder library."); }} />;
   if (frozen && frozenInput) return <ContinuousPlayer passage={frozen} input={frozenInput} store={store}
     onExit={() => { setFrozen(null); }} onGuardChange={onGuardChange} />;
   return <section className="mx-auto grid w-full min-w-0 max-w-6xl gap-4 rounded-xl border border-zinc-700 bg-zinc-900 p-3 text-zinc-100 sm:p-5" aria-labelledby="continuous-title">
@@ -114,6 +114,8 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
   const notifyView = lessonHost?.onView;
   useEffect(() => { notifyView?.(view); onView?.(view); }, [notifyView, onView, view]);
   const [saveDraft, setSaveDraft] = useState<RolodexEntry | null>(null);
+  const passageGuard = useRef<(() => boolean) | null>(null);
+  const registerPassageGuard = useCallback((guard: typeof passageGuard.current) => { passageGuard.current = guard; }, []);
   const [saveNotice, setSaveNotice] = useState("");
   useEffect(() => {
     if (view.phase === "results" && view.save === "saved" && view.attempt) onAcknowledgedAttempt?.(view.attempt);
@@ -155,7 +157,7 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
   }, [registerConsumer, session, active, foreground]);
   useEffect(() => {
     onGuardChange?.(() => {
-      if (session.canExit()) return true;
+      if (session.canExit()) return passageGuard.current?.() ?? true;
       if (session.snapshot().phase === "results" && session.snapshot().save === "failed") return lessonHost ? false : window.confirm("This result is not saved. Leave and lose its pending in-memory evidence? Retry Save keeps the same attempt.");
       session.stop();
       return false; // First navigation stops and saves; the next follows its acknowledgement.
@@ -183,12 +185,12 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
       {playing && <p className="text-xl font-bold">Playing · Measure {activeIndex + 1} · Pulse {view.pulse} {view.elapsedMs >= passage.durationMs ? "· final association tail" : ""}</p>}
       {["starting", "count-in", "playing"].includes(view.phase) && <button className={button} type="button" onClick={session.stop}>{lessonHost ? "Stop Repertoire" : "Stop Attempt"}</button>}
       {view.phase === "results" && <>
-        <button className={primary} type="button" disabled={view.save !== "saved" || !connected} onClick={() => { setReviewMeasure(passage.start); session.replay(); }}>Replay Same Range</button>
+        <button className={primary} type="button" disabled={view.save !== "saved" || !connected} onClick={() => { if (passageGuard.current?.() === false) return; setSaveDraft(null); setReviewMeasure(passage.start); session.replay(); }}>Replay Same Range</button>
         {view.save === "failed" && <button className={primary} onClick={session.retrySave} type="button">Retry Save</button>}
         <span role="status">{view.save === "saved" ? "Result saved locally" : view.save === "failed" ? "Result not saved" : "Saving result…"}</span>
       </>}
       <button className={button} type="button" disabled={!session.canExit() && !(!lessonHost && view.phase === "results" && view.save === "failed")} onClick={() => {
-        if (session.canExit() || window.confirm("This result is not saved. Exit and lose its pending in-memory evidence?")) { session.invalidateInput(); onExit(); }
+        if (session.canExit() || window.confirm("This result is not saved. Exit and lose its pending in-memory evidence?")) { if (passageGuard.current?.() === false) return; session.invalidateInput(); onExit(); }
       }}>{lessonHost ? lessonHost.finishLabel ?? "Finish Lesson" : "Exit Continuous Practice"}</button>
     </div>
     {view.phase === "ready" && <p role="status">Ready — read first. The clock and scoring begin after count-in.</p>}
@@ -202,10 +204,10 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
     {view.error && <p role="alert">{view.error}</p>}
     {saveNotice && <p role="status">{saveNotice}</p>}
     {view.phase === "results" && passage.end - passage.start >= ROLODEX_MAX_MEASURES && <p>Piano Rolodex and lesson repertoire remain limited to 1–4 measures. This complete longer attempt is retained in continuous history.</p>}
-    {view.phase === "results" && view.save === "saved" && view.attempt?.status === "completed" && !onAcknowledgedAttempt && passage.end - passage.start < ROLODEX_MAX_MEASURES && <button type="button" className={button} onClick={() => {
+    {view.phase === "results" && view.save === "saved" && view.attempt?.status === "completed" && !saveDraft && !onAcknowledgedAttempt && passage.end - passage.start < ROLODEX_MAX_MEASURES && <button type="button" className={button} onClick={() => {
       setSaveDraft(parseEntry({ ...createEntry(passage.score, "piano", passage.start, passage.end, passage.bpm), policy: passage.policy }));
     }}>Save to Practice Rolodex</button>}
-    {saveDraft && <RolodexEditor entry={saveDraft} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex."); }} />}
+    {saveDraft && <RolodexEditor entry={saveDraft} onGuardChange={registerPassageGuard} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex."); }} />}
     {view.phase === "results" && view.attempt && <ContinuousResults attempt={view.attempt} />}
     {view.phase === "results" && <nav aria-label="Review measure" className="flex flex-wrap gap-2">{Array.from({ length: passage.end - passage.start + 1 }, (_, i) =>
       <button type="button" className={button} aria-pressed={reviewMeasure === passage.start + i} key={i} onClick={() => setReviewMeasure(passage.start + i)}>Measure {passage.start + i + 1}</button>)}</nav>}

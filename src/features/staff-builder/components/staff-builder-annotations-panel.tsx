@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   addStaffBuilderAnnotation,
   deleteStaffBuilderAnnotation,
@@ -28,8 +28,12 @@ const LAYER_CONTROLS: readonly Readonly<{ layer: StaffBuilderAnnotationLayer; la
 type FormAnnotation = Exclude<StaffBuilderAnnotation, { kind: "lyric-cue" }>;
 type FormKind = FormAnnotation["kind"];
 
-function StaffBuilderLyricCueEditor({ initialText, onSave }: Readonly<{ initialText: string; onSave: (text: string) => void }>) {
+function StaffBuilderLyricCueEditor({ initialText, onSave, onPendingChange }: Readonly<{ initialText: string; onPendingChange: (pending: boolean) => void; onSave: (text: string) => void }>) {
   const [text, setText] = useState(initialText);
+  useEffect(() => {
+    onPendingChange(text !== initialText);
+    return () => onPendingChange(false);
+  }, [text, initialText, onPendingChange]);
   return <div className="staff-builder-lyric-cue-editor"><label>Lyric Cue<input maxLength={STAFF_BUILDER_LYRIC_CUE_MAX_LENGTH} onChange={(event) => setText(event.target.value)} placeholder="Optional phrase cue" type="text" value={text} /></label><button className="staff-builder-secondary-button" onClick={() => onSave(text)} type="button">Save Lyric Cue</button></div>;
 }
 
@@ -41,6 +45,7 @@ export function StaffBuilderAnnotationsPanel({
   visibleLayers,
   onLayerVisibilityChange,
   onScoreMutation,
+  onPendingChange,
   createId = () => crypto.randomUUID(),
   now,
 }: Readonly<{
@@ -50,6 +55,7 @@ export function StaffBuilderAnnotationsPanel({
   selectedEventId: string | null;
   visibleLayers: ReadonlySet<StaffBuilderAnnotationLayer>;
   onLayerVisibilityChange: (layer: StaffBuilderAnnotationLayer, visible: boolean) => void;
+  onPendingChange?: (pending: boolean) => void;
   onScoreMutation: (score: StaffBuilderScore) => boolean;
   createId?: () => string;
   now?: () => string;
@@ -60,6 +66,11 @@ export function StaffBuilderAnnotationsPanel({
     ? annotation.anchor.measureId === measure?.id
     : eventIds.has(annotation.anchor.eventId)));
   const [formOpen, setFormOpen] = useState(false);
+  const [lyricPending, setLyricPending] = useState(false);
+  useEffect(() => {
+    onPendingChange?.(formOpen || lyricPending);
+    return () => onPendingChange?.(false);
+  }, [formOpen, lyricPending, onPendingChange]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [kind, setKind] = useState<FormKind>("study-note");
   const [anchor, setAnchor] = useState<StaffBuilderAnnotationAnchor | null>(null);
@@ -137,7 +148,7 @@ export function StaffBuilderAnnotationsPanel({
       <button className="staff-builder-primary-button" disabled={editingLocked} onClick={beginAdd} type="button">Add Annotation</button>
     </div>
     <fieldset className="staff-builder-annotation-layers"><legend>Score annotation layers</legend>{LAYER_CONTROLS.map(({ layer, label }) => <label key={layer}><input checked={visibleLayers.has(layer)} onChange={(event) => onLayerVisibilityChange(layer, event.target.checked)} type="checkbox" />{label}</label>)}</fieldset>
-    {selectedEvent?.kind === "notes" && selectedEvent.staff === "treble" && <fieldset className="staff-builder-editing-controls" disabled={editingLocked}><StaffBuilderLyricCueEditor initialText={lyricCue?.text ?? ""} key={lyricSourceKey} onSave={saveLyricCue} /></fieldset>}
+    {selectedEvent?.kind === "notes" && selectedEvent.staff === "treble" && <fieldset className="staff-builder-editing-controls" disabled={editingLocked}><StaffBuilderLyricCueEditor onPendingChange={setLyricPending} initialText={lyricCue?.text ?? ""} key={lyricSourceKey} onSave={saveLyricCue} /></fieldset>}
     {formOpen && <fieldset disabled={editingLocked} className="staff-builder-editing-controls"><div aria-label={editingId ? "Edit annotation" : "Add annotation"} className="staff-builder-annotation-form" role="group">
       <label>Annotation type<select onChange={(event) => { setKind(event.target.value as FormKind); setError(null); }} value={kind}><option value="study-note">Study Note</option><option value="practice-mark">Practice Mark</option><option value="bookmark">Bookmark</option></select></label>
       <fieldset><legend>Attach to</legend><label><input checked={anchor?.kind === "measure" && anchor.measureId === measure?.id} name="annotation-anchor" onChange={() => setAnchor(measure ? { kind: "measure", measureId: measure.id } : null)} type="radio" />Current measure</label>{originalEditAnchor?.kind === "event" && originalEditAnchor.eventId !== selectedEventId && <label><input checked={anchor?.kind === "event" && anchor.eventId === originalEditAnchor.eventId} name="annotation-anchor" onChange={() => setAnchor(originalEditAnchor)} type="radio" />Existing event</label>}{selectedEventId && <label><input checked={anchor?.kind === "event" && anchor.eventId === selectedEventId} name="annotation-anchor" onChange={() => setAnchor({ kind: "event", eventId: selectedEventId })} type="radio" />Selected event</label>}</fieldset>

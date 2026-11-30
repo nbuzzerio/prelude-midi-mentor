@@ -2,7 +2,7 @@ import { StaffBuilderGuideHelp } from "./staff-builder-guide-dialog";
 import { StaffBuilderClefControls } from "./staff-builder-clef-controls";
 import { StaffBuilderCopyScore } from "./staff-builder-copy-score";
 import { shouldSustainPedalLock, type StaffBuilderCaptureState } from "../staff-builder-capture";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ALL_STAFF_BUILDER_ANNOTATION_LAYERS, type StaffBuilderAnnotationLayer } from "../staff-builder-annotation-layers";
 import { useStaffBuilderEditor, type StaffBuilderEditorPass, type StaffBuilderPersistedEditorState } from "../hooks/use-staff-builder-editor";
 import { useStaffBuilderInput } from "../hooks/use-staff-builder-input";
@@ -29,7 +29,8 @@ import { StaffBuilderLyricCuesPass } from "./staff-builder-lyric-cues-pass";
 
 const StaffBuilderStudyView = lazy(() => import("./staff-builder-study-view").then((module) => ({ default: module.StaffBuilderStudyView })));
 
-export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, initialEditorPass, initialRhythmState, onDraftChange, onValidatedSave, onClose, onPracticePiece, savingAvailable, sustainPedalLocksInput, onSustainPedalLocksInputChange, validatedSavedSnapshot }: Readonly<{
+export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, initialEditorPass, initialRhythmState, onDraftChange, onValidatedSave, onClose, onGuardChange, onPracticePiece, savingAvailable, sustainPedalLocksInput, onSustainPedalLocksInputChange, validatedSavedSnapshot }: Readonly<{
+  onGuardChange?: (guard: (() => boolean) | null) => void;
   score: StaffBuilderScore;
   initialCaptureState: StaffBuilderCaptureState;
   initialEditorPass: StaffBuilderEditorPass;
@@ -48,7 +49,17 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
   const stopPlayback = playback.stop;
   const [studyViewOpen, setStudyViewOpen] = useState(false);
   const sustainPedalDownRef = useRef(false);
-  const lyricEntryRef = useRef({ text: "", eventId: null as string | null });
+  const lyricEntryRef = useRef({ text: "", eventId: null as string | null, dirty: false });
+  const annotationPendingRef = useRef(false);
+  const updateAnnotationPending = useCallback((pending: boolean) => { annotationPendingRef.current = pending; }, []);
+  useEffect(() => {
+    onGuardChange?.(() => {
+      if (annotationPendingRef.current || (editor.editorPass === "lyrics" && lyricEntryRef.current.dirty))
+        return window.confirm("Leave the editor and discard unfinished edits?");
+      return !editor.hasPending || window.confirm("Leave the editor and discard the pending pitches?");
+    });
+    return () => onGuardChange?.(null);
+  }, [editor.editorPass, editor.hasPending, onGuardChange]);
   const midi = useStaffBuilderInput(
     (midiNumber) => { if (!studyViewOpen) editor.addMidiPitch(midiNumber); },
     (isDown) => {
@@ -125,7 +136,7 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
   if (studyViewOpen) return <Suspense fallback={<p role="status">Opening Study View...</p>}><StaffBuilderStudyView onExit={() => setStudyViewOpen(false)} onHideAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set())} onLayerVisibilityChange={setAnnotationLayerVisibility} onShowAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} score={editor.score} visibleAnnotationLayers={visibleAnnotationLayers} /></Suspense>;
 
   return <section className={`staff-builder-panel${showMobileKeyboard ? " staff-builder-mobile-keyboard-open" : ""}`} aria-labelledby="staff-builder-workspace-title">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold" id="staff-builder-workspace-title" ref={workspaceHeadingRef} tabIndex={-1}>{editor.score.title}</h2><p className={savingAvailable ? "text-sky-300" : "text-amber-300"}>{savingAvailable ? `${editor.validation.issues.length === 0 ? "Ready to save" : "Needs validation"} · Draft saved automatically.` : "In memory · Local saving unavailable"}</p></div><div className="flex flex-wrap items-start gap-2"><div><button aria-describedby={!practiceReadiness.ready ? practiceReasonId : undefined} className="staff-builder-primary-button" disabled={!practiceReadiness.ready} onClick={() => onPracticePiece(editor.score)} type="button">Practice Piece</button>{!practiceReadiness.ready ? <p className="mt-1 max-w-xs text-sm text-amber-200" id={practiceReasonId}>{practiceReadiness.reason}</p> : null}</div><StaffBuilderCopyScore score={editor.score} /><StaffBuilderGuideHelp /><button className="staff-builder-secondary-button" onClick={() => { if (window.confirm("Return to Piece Library?")) onClose(); }} type="button">Piece Library</button></div></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold" id="staff-builder-workspace-title" ref={workspaceHeadingRef} tabIndex={-1}>{editor.score.title}</h2><p className={savingAvailable ? "text-sky-300" : "text-amber-300"}>{savingAvailable ? `${editor.validation.issues.length === 0 ? "Ready to save" : "Needs validation"} · Draft saved automatically.` : "In memory · Local saving unavailable"}</p></div><div className="flex flex-wrap items-start gap-2"><div><button aria-describedby={!practiceReadiness.ready ? practiceReasonId : undefined} className="staff-builder-primary-button" disabled={!practiceReadiness.ready} onClick={() => onPracticePiece(editor.score)} type="button">Practice Piece</button>{!practiceReadiness.ready ? <p className="mt-1 max-w-xs text-sm text-amber-200" id={practiceReasonId}>{practiceReadiness.reason}</p> : null}</div><StaffBuilderCopyScore score={editor.score} /><StaffBuilderGuideHelp /><button className="staff-builder-secondary-button" onClick={onClose} type="button">Piece Library</button></div></div>
     <StaffBuilderClefControls disabled={editor.editingLocked || editor.validation.active} measureIndex={visibleMeasureIndex} onChange={editor.setMeasureClef} score={editor.score} />
     <div className="staff-builder-primary-editor-bar">
       <div className="staff-builder-primary-editor-main">
@@ -145,10 +156,10 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
     <div className="staff-builder-immediate-workspace" ref={scoreRegionRef}>
       <StaffBuilderScoreView {...(!editor.validation.active && (editor.editorPass === "capture" || editor.editorPass === "lyrics") ? { cursor: { offsetTicks: editor.captureState.cursor.offsetTicks, stepDuration: editor.captureState.stepDuration }, ...(editor.editorPass === "capture" ? { onInputModeChange: editor.editingLocked ? undefined : editor.setInputMode, pendingPreview: editor.pending } : { selectedEventId: editor.rhythm.selection?.eventId }) } : { selectedEventId: editor.validation.active ? editor.validation.activeIssue?.target.eventId : editor.rhythm.selection?.eventId })} inputMode={editor.captureState.inputMode} issue={editor.validation.active ? editor.validation.activeIssue : null} measureIndex={visibleMeasureIndex} onAssignDuration={editor.editingLocked || editor.validation.active ? undefined : editor.rhythm.assignDuration} onCaptureRestAsNote={editor.editingLocked || editor.validation.active ? undefined : editor.captureRestAsNote} onConvertToRest={editor.editingLocked || editor.validation.active ? undefined : editor.rhythm.convertToRest} onDeleteEvent={editor.editingLocked || editor.validation.active ? undefined : editor.rhythm.deleteEvent} onEventSelect={editor.validation.active ? undefined : editor.selectRhythmEventFromScore} onKeyChange={editor.editingLocked || editor.validation.active ? undefined : editor.setMeasureKey} onPositionSelect={!editor.editingLocked && !editor.validation.active && (editor.editorPass === "capture" || editor.editorPass === "lyrics") ? editor.setCapturePosition : undefined} onTimeChange={editor.editingLocked || editor.validation.active ? undefined : editor.setMeasureTime} playbackPosition={playbackPosition ? { offsetTicks: playbackPosition.offsetTicks } : undefined} score={editor.score} visibleAnnotationLayers={visibleAnnotationLayers} />
       {!editor.validation.active && editor.editorPass === "capture" && <fieldset className="staff-builder-editing-controls" disabled={editor.editingLocked}><StaffBuilderCaptureStrip captureState={editor.captureState} hasPending={editor.hasPending} keyboardLauncherRef={keyboardLauncherRef} onClear={editor.clearCurrentEntry} onLock={editor.lockAndContinue} onNext={editor.nextPosition} onOpenKeyboard={() => setMobileKeyboardState({ ownerAvailable: mobileKeyboardOwnerAvailable, open: true })} onPrevious={editor.previousPosition} onRest={editor.addRestAndContinue} onStepDurationChange={editor.setStepDuration} showKeyboardLauncher={mobilePresentation} /></fieldset>}
-      {!editor.validation.active && editor.editorPass === "lyrics" && <fieldset className="staff-builder-editing-controls" disabled={editor.editingLocked}><StaffBuilderLyricCuesPass captureState={editor.captureState} onCommitAndAdvance={editor.commitLyricAndContinue} onEntryChange={(text, eventId) => { lyricEntryRef.current = { text, eventId }; }} onPrevious={editor.previousPosition} onSelectEvent={(eventId) => editor.selectRhythmEventFromScore({ measureIndex: visibleMeasureIndex, eventId })} onStepDurationChange={editor.setStepDuration} score={editor.score} selectedEventId={editor.rhythm.selection?.eventId ?? null} /></fieldset>}
+      {!editor.validation.active && editor.editorPass === "lyrics" && <fieldset className="staff-builder-editing-controls" disabled={editor.editingLocked}><StaffBuilderLyricCuesPass captureState={editor.captureState} onCommitAndAdvance={editor.commitLyricAndContinue} onEntryChange={(text, eventId, dirty) => { lyricEntryRef.current = { text, eventId, dirty }; }} onPrevious={editor.previousPosition} onSelectEvent={(eventId) => editor.selectRhythmEventFromScore({ measureIndex: visibleMeasureIndex, eventId })} onStepDurationChange={editor.setStepDuration} score={editor.score} selectedEventId={editor.rhythm.selection?.eventId ?? null} /></fieldset>}
       {!editor.validation.active && (editor.editorPass === "capture" || editor.editorPass === "lyrics") && <label className="flex items-center gap-2 text-sm text-zinc-200"><input checked={sustainPedalLocksInput} onChange={(event) => onSustainPedalLocksInputChange(event.currentTarget.checked)} type="checkbox" /> Sustain pedal commits and advances input</label>}
     </div>
-    {!editor.validation.active && <StaffBuilderAnnotationsPanel editingLocked={editor.editingLocked} measureIndex={visibleMeasureIndex} onLayerVisibilityChange={setAnnotationLayerVisibility} onScoreMutation={editor.applyScoreMutation} score={editor.score} selectedEventId={selectedAnnotationEventId} visibleLayers={visibleAnnotationLayers} />}
+    {!editor.validation.active && <StaffBuilderAnnotationsPanel onPendingChange={updateAnnotationPending} editingLocked={editor.editingLocked} measureIndex={visibleMeasureIndex} onLayerVisibilityChange={setAnnotationLayerVisibility} onScoreMutation={editor.applyScoreMutation} score={editor.score} selectedEventId={selectedAnnotationEventId} visibleLayers={visibleAnnotationLayers} />}
     {editor.captureStatus && <p aria-live="polite" className="staff-builder-capture-status" role="status">{editor.captureStatus}</p>}
     {!editor.canEnterRhythm && <p className="text-sm text-zinc-300">Capture at least one event before starting Rhythm Correction.</p>}
     <StaffBuilderScoreDetails measureIndex={visibleMeasureIndex} score={editor.score} />

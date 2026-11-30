@@ -274,6 +274,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Large Improv libraries open faster. You can switch collections while take history loads. Take counts and the original First-Take status appear once the selected history is verified.",
   ],
+}, {
+  id: "2026-11-29-direct-piece-library-rolodex",
+  sequence: 26,
+  title: "What's New in Prelude v2.9.31",
+  date: "2026-11-29",
+  version: "2.9.31",
+  changes: [
+    "Open Piece Library and Piano Rolodex from the main navigation. Study saved scores, revisit practice reports, and return to your saved passages. Choose Edit in Staff Builder when you want to change the music.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

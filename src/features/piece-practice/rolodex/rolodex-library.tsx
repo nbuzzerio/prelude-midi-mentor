@@ -15,7 +15,8 @@ import { rolodexSuggestions } from "./rolodex-suggestions";
 import type { RolodexEntry, RolodexStore } from "./rolodex-types";
 
 const statusLabel = { "needs-practice": "Needs Practice", improving: "Improving", paused: "Paused", archived: "Archived" };
-export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, onExit, onGuardChange }: Readonly<{
+export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, onExit, onGuardChange, direct = false, practiceAvailable = true, sourcesUnavailable = false }: Readonly<{
+  direct?: boolean; practiceAvailable?: boolean; sourcesUnavailable?: boolean;
   sources: readonly StaffBuilderScore[]; initialDraft?: RolodexEntry; store?: RolodexStore; onExit: () => void;
   onGuardChange?: (guard: (() => boolean) | null) => void;
 }>) {
@@ -39,6 +40,13 @@ export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, on
   const suggestionLock = useRef(false), suggestionLoader = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const hadEditor = useRef(Boolean(initialDraft)), libraryHeading = useRef<HTMLHeadingElement>(null);
+  const practiceOpener = useRef("");
+  useEffect(() => {
+    if (!practice && practiceOpener.current) {
+      (document.getElementById(practiceOpener.current) ?? libraryHeading.current)?.focus();
+      practiceOpener.current = "";
+    }
+  }, [practice]);
   useEffect(() => {
     if (editor) hadEditor.current = true;
     else if (hadEditor.current) {
@@ -46,6 +54,11 @@ export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, on
       returnFocus.current = false; hadEditor.current = false;
     }
   }, [editor]);
+  useEffect(() => {
+    if (editor || practice) return;
+    onGuardChange?.(() => !lock.current && (!(pendingAction.current || imported) || window.confirm("Leave without finishing the pending Rolodex change?")));
+    return () => onGuardChange?.(null);
+  }, [editor, practice, imported, onGuardChange]);
   const reload = useCallback(async () => {
     const listing = await store.list(); setEntries(listing.entries); setAcceptance(listing.acceptance ?? null); setUnavailable(listing.unavailableCount); setLoaded(true);
   }, [store]);
@@ -69,7 +82,7 @@ export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, on
   };
   const backup = (selection: readonly RolodexEntry[]) => { try { setDownload(exportBackup(selection)); } catch (e) { setError(String(e)); } };
   if (practice) return <RolodexPractice entry={practice} store={store} onGuardChange={onGuardChange} onExit={() => { setPractice(null); void reload().catch(() => setError("Could not refresh the Rolodex.")); }} />;
-  if (editor) return <RolodexEditor key={`${editor.entry.id}:${editor.entry.revision}`} entry={editor.entry} existing={editor.existing} store={store}
+  if (editor) return <RolodexEditor key={`${editor.entry.id}:${editor.entry.revision}`} entry={editor.entry} existing={editor.existing} store={store} onGuardChange={onGuardChange}
     onCancel={() => setEditor(null)} onSaved={result => {
       setEditor(null); setStatus("all"); setInstrument("all"); setPiece("all"); setPriority(false);
       setNotice(result.duplicate ? `Matching passage already saved: ${result.entry.nickname || result.entry.sourceTitle}. Use its Practice Now action below.` : "Passage saved locally.");
@@ -78,10 +91,13 @@ export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, on
   const filtered = entries.filter(e => (instrument === "all" || e.eligibleInstruments.includes(instrument as typeof e.practiceInstrument))
     && (piece === "all" || e.sourceId === piece) && (!priority || e.priority)
     && (status === "all" || (status === "active" ? (e.status === "needs-practice" || e.status === "improving") && progressState(e, acceptance).stage !== "mastered" : status === "mastered" ? progressState(e, acceptance).stage === "mastered" : e.status === status)));
-  return <section className="mx-auto grid w-full min-w-0 max-w-6xl gap-4 rounded-xl bg-zinc-900 p-3 text-zinc-100 sm:p-5" aria-label="Practice Rolodex">
-    <header><h1 ref={libraryHeading} tabIndex={-1} className="text-2xl font-bold">Practice Rolodex</h1><p>{entries.filter(e => (e.status === "needs-practice" || e.status === "improving") && progressState(e, acceptance).stage !== "mastered").length} active passages · your saved musical challenges</p></header>
-    <p>Save a passage from the Staff Builder piece library or Continuous Tempo range selection. Frozen music stays here if the original changes.</p>
-    <button className={rolodexButton} type="button" disabled={busy} onClick={onExit}>Return to Piece Library</button>
+  const activeCount = entries.filter(e => (e.status === "needs-practice" || e.status === "improving") && progressState(e, acceptance).stage !== "mastered").length;
+  return <section className="mx-auto grid w-full min-w-0 max-w-6xl gap-4 rounded-xl bg-zinc-900 p-3 text-zinc-100 sm:p-5" aria-labelledby="rolodex-workspace-title">
+    <header><h1 id="rolodex-workspace-title" ref={libraryHeading} tabIndex={-1} className="text-2xl font-bold">{direct ? "Piano Rolodex" : "Practice Rolodex"}</h1>{loaded && <p>{activeCount} active {activeCount === 1 ? "passage" : "passages"}</p>}</header>
+    <p>Save a passage from Piece Library or Continuous Tempo range selection. Frozen music stays here if the original changes.</p>
+    {sourcesUnavailable && <p role="status">The saved piece library is unavailable. Frozen Rolodex passages are still accessible.</p>}
+    {!practiceAvailable && <p role="status">Finish the active Practice Session to launch standalone Rolodex practice.</p>}
+    <button className={rolodexButton} type="button" disabled={busy} onClick={onExit}>{direct ? "Add passage from Piece Library" : "Return to Piece Library"}</button>
     {notice && <p role="status">{notice}</p>}
     {error && <div role="alert"><p>{error}</p><button type="button" className={rolodexButton} disabled={busy} onClick={() => { void perform(pendingAction.current ?? reload); }}>{retryChange ? "Retry Rolodex Change" : "Retry Load"}</button></div>}
     {unavailable > 0 && <p role="alert">{unavailable} corrupt or unsupported records are preserved. They are excluded from exports and cannot be overwritten. New writes/imports are blocked until the data can be recovered.</p>}
@@ -101,9 +117,9 @@ export function RolodexLibrary({ sources, initialDraft, store = rolodexStore, on
         <p>Manual organization: {statusLabel[entry.status]}{entry.priority ? " · Prioritized" : ""}</p>
         <RolodexProgressPanel entry={entry} acceptance={acceptance} />
         {entry.lastPractice && <p>Last acknowledged practice: {new Date(entry.lastPractice.endedAt).toLocaleString()} · {entry.lastPractice.outcome}{entry.lastPractice.prescriptionRevision !== entry.prescriptionRevision ? " · earlier passage settings" : ""}</p>}
-        {sourceStatus(entry, sources) && <p className="text-sm text-zinc-300">{sourceStatus(entry, sources)}</p>}
+        {!sourcesUnavailable && sourceStatus(entry, sources) && <p className="text-sm text-zinc-300">{sourceStatus(entry, sources)}</p>}
         {reason && <p>{reason}</p>}
-        <button className={rolodexButton} disabled={Boolean(reason) || busy} type="button" onClick={() => setPractice(entry)}>Practice Now</button>
+        <button id={`practice-passage-${entry.id}`} className={rolodexButton} disabled={!practiceAvailable || Boolean(reason) || busy} type="button" onClick={event => { practiceOpener.current = event.currentTarget.id; setPractice(entry); }}>Practice Now</button>
         <details><summary className="min-h-11 cursor-pointer py-2">Manage passage</summary><div className="flex flex-wrap gap-2">
           {progressState(entry, acceptance).stage === "mastered" && <button className={rolodexButton} disabled={busy} type="button" onClick={() => {
             const at = new Date().toISOString(); void perform(async () => { await reactivateRolodex(entry.id, entry.revision, at); setNotice("Reactivated with a fresh qualification cycle. Historical evidence is preserved."); });

@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(25);
+    expect(APP_UPDATES).toHaveLength(26);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -177,13 +177,22 @@ describe("curated product updates", () => {
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 23), release)).toEqual([]);
   });
   it("offers only the Improv library announcement after 2.9.29", () => {
-    const release = APP_UPDATES.at(-1)!;
+    const catalog = APP_UPDATES.slice(0, 25), release = catalog[24]!;
     expect(release).toMatchObject({ id: "2026-11-29-improv-library-history", sequence: 25, date: "2026-11-29",
-      version, title: `What's New in Prelude v${version}` });
+      version: "2.9.30", title: "What's New in Prelude v2.9.30" });
     expect(release.changes.join(" ")).toMatch(/switch collections.*take counts.*first-take.*verified/i);
-    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[23]!)).toEqual([release]);
-    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(catalog, APP_UPDATES[23]!)).toEqual([release]);
+    expect(unseenAppUpdates(catalog, release)).toEqual([]);
     expect(unseenAppUpdates(APP_UPDATES.slice(0, 24), release)).toEqual([]);
+  });
+  it("offers the direct navigation announcement after 2.9.30 and preserves acknowledgments across versions", () => {
+    const release = APP_UPDATES[25]!;
+    expect(release).toMatchObject({ sequence: 26, id: "2026-11-29-direct-piece-library-rolodex", date: "2026-11-29",
+      version, title: `What's New in Prelude v${version}` });
+    expect(release.changes).toEqual(["Open Piece Library and Piano Rolodex from the main navigation. Study saved scores, revisit practice reports, and return to your saved passages. Choose Edit in Staff Builder when you want to change the music."]);
+    expect(unseenAppUpdates(APP_UPDATES, APP_UPDATES[24]!)).toEqual([release]);
+    expect(unseenAppUpdates(APP_UPDATES, release)).toEqual([]);
+    expect(unseenAppUpdates(APP_UPDATES.slice(0, 25), release)).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

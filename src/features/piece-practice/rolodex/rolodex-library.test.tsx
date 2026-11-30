@@ -85,11 +85,27 @@ describe("compact Rolodex library", () => {
   });
   it("finds and prepares frozen music after original deletion", async () => {
     render(<RolodexLibrary sources={[]} store={store()} onExit={vi.fn()} />);
-    await screen.findByText("1 active passages · your saved musical challenges");
+    await screen.findByText("1 active passage");
     expect(screen.getByText(/Original piece unavailable/)).toBeTruthy();
     fireEvent.click(screen.getByText("Practice Now"));
     expect(screen.getByText(/Music comes from the saved snapshot/)).toBeTruthy();
     expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("keeps the selected Rolodex filter and restores focus after direct frozen-passage practice", async () => {
+    const s = store();
+    const view = render(<RolodexLibrary direct practiceAvailable={false} sourcesUnavailable sources={[]} store={s} onExit={vi.fn()} />);
+    const opener = await screen.findByRole<HTMLButtonElement>("button", { name: "Practice Now" });
+    expect(opener.disabled).toBe(true);
+    expect(screen.getByText(/Frozen Rolodex passages are still accessible/)).toBeTruthy();
+    view.rerender(<RolodexLibrary direct sourcesUnavailable sources={[]} store={s} onExit={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Instrument filter"), { target: { value: "piano" } });
+    fireEvent.click(opener);
+    expect(screen.getByText(/Music comes from the saved snapshot/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Return to Rolodex" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Piano Rolodex" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLSelectElement>("Instrument filter").value).toBe("piano");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Practice Now" })));
+    expect(s.acknowledge).not.toHaveBeenCalled();
   });
   it("keeps violin-only practice unavailable", async () => {
     const s = store(); s.list = async () => ({ entries: [createEntry(testScore(), "violin")], unavailableCount: 0 });

@@ -1436,17 +1436,19 @@ describe("PiecePracticeSession", () => {
     expect(store.records.at(-1)?.status).toBe("active");
   });
 
-  it("protects a newly completed report until its final revision commits and waits on Exit", async () => {
+  it.each(["Exit Piece Practice", "main navigation"])("protects a newly completed report until its final revision commits on %s", async exit => {
     const { store, resolveCompletion } = heldCompletionStore();
     const onExit = vi.fn();
-    render(<PiecePracticeSession now={() => 65_000} onExit={onExit} piece={piece()} runStore={store} />);
+    const register = vi.fn();
+    render(<PiecePracticeSession now={() => 65_000} onExit={onExit} onAudioGuardChange={register} piece={piece()} runStore={store} />);
     fireEvent.change(screen.getByLabelText("Start Measure"), { target: { value: "2" } });
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
     act(() => submit([69]));
     expect(screen.getByRole("heading", { name: "Piece complete" })).toBeTruthy();
     expect(screen.getByText(/Saving the completed practice result/)).toBeTruthy();
     expect(unloadIsProtected()).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
+    if (exit === "main navigation") act(() => { expect(register.mock.lastCall?.[0](onExit)).toBe(false); });
+    else fireEvent.click(screen.getByRole("button", { name: "Exit Piece Practice" }));
     expect(onExit).not.toHaveBeenCalled();
     expect(screen.getByText("Waiting for the completed result to finish saving.")).toBeTruthy();
     await act(async () => { resolveCompletion(); });

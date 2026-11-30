@@ -12,7 +12,7 @@ export function StaffBuilderLyricCuesPass({ score, captureState, selectedEventId
   selectedEventId: string | null;
   onSelectEvent: (eventId: string) => void;
   onCommitAndAdvance: (text: string, eventId: string | null) => boolean;
-  onEntryChange?: (text: string, eventId: string | null) => void;
+  onEntryChange?: (text: string, eventId: string | null, dirty: boolean) => void;
   onPrevious: () => unknown;
   onStepDurationChange: (duration: StaffBuilderStepDuration) => unknown;
 }>) {
@@ -35,12 +35,12 @@ function StaffBuilderLyricCueEntry({ initialText, resolution, onCommitAndAdvance
   initialText: string;
   resolution: StaffBuilderLyricTargetResolution;
   onCommitAndAdvance: (text: string, eventId: string | null) => boolean;
-  onEntryChange?: (text: string, eventId: string | null) => void;
+  onEntryChange?: (text: string, eventId: string | null, dirty: boolean) => void;
   onPrevious: () => unknown;
 }>) {
   const [text, setText] = useState(initialText);
   const eventId = resolution.target?.id ?? null;
-  useEffect(() => onEntryChange?.(text, eventId), [eventId, onEntryChange, text]);
+  useEffect(() => onEntryChange?.(text, eventId, text !== initialText), [eventId, initialText, onEntryChange, text]);
   const commit = () => onCommitAndAdvance(text, eventId);
   return <><label>Lyric Cue<input maxLength={STAFF_BUILDER_LYRIC_CUE_MAX_LENGTH} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} placeholder={resolution.target ? "Optional phrase cue" : "No treble event at this position"} type="text" value={text} /></label><div><button className="staff-builder-secondary-button" onClick={onPrevious} type="button">Previous Position</button><button className="staff-builder-primary-button" onClick={commit} type="button">Lock In / Next</button></div></>;
 }

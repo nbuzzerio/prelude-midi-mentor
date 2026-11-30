@@ -4,7 +4,8 @@ import FlashcardSession from "./features/flashcards/components/flashcard-session
 import SequenceSession from "./features/sequences/components/sequence-session";
 import FreeplaySession from "./features/freeplay/freeplay-session";
 import EarTrainingSession from "./features/ear-training/components/ear-training-session";
-import StaffBuilderSession from "./features/staff-builder/components/staff-builder-session";
+import StaffBuilderSession, { type ScoreDestination } from "./features/staff-builder/components/staff-builder-session";
+import type { RolodexEntry } from "./features/piece-practice/rolodex/rolodex-types";
 import { useFocusMode } from "./hooks/use-focus-mode";
 import { MidiProvider } from "./components/midi/midi-provider";
 import MelodySession from "./features/melody/components/melody-session";
@@ -18,29 +19,33 @@ import type { PwaUpdateController } from "./lib/pwa/register-service-worker";
 import { AppUpdateNotices } from "./features/app-update/components/app-update-notices";
 import { ExportSettingsDialog } from "./components/export-settings-dialog";
 
-type PracticeSection = "flashcards" | "sequence" | "freeplay" | "ear-training" | "staff-builder" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
+type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
 const ImprovWorkspace = lazy(() => import("./features/improv/components/improv-workspace"));
 
 export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateController }> = {}) {
   const [practiceSection, setPracticeSection] =
     useState<PracticeSection>("freeplay");
   const [practiceRunActive, setPracticeRunActive] = useState(false);
+  const [scoreVisit, setScoreVisit] = useState(0);
+  const [passageDraft, setPassageDraft] = useState<RolodexEntry>();
   const [exportsOpen, setExportsOpen] = useState(false);
-  const audioDepartureGuard = useRef<(() => boolean) | null>(null);
-  const registerAudioDepartureGuard = useCallback((guard: (() => boolean) | null) => { audioDepartureGuard.current = guard; }, []);
+  const audioDepartureGuard = useRef<((proceed?: () => void, leavingScores?: boolean) => boolean) | null>(null);
+  const registerAudioDepartureGuard = useCallback((guard: ((proceed?: () => void, leavingScores?: boolean) => boolean) | null) => { audioDepartureGuard.current = guard; }, []);
   const improvDepartureGuard = useRef<ImprovDepartureGuard | null>(null);
   const registerImprovGuard = useCallback((guard: ImprovDepartureGuard | null) => { improvDepartureGuard.current = guard; }, []);
-  const changeSection = (next: PracticeSection) => {
-    if (next === practiceSection) return;
-    if (practiceSection === "staff-builder" && audioDepartureGuard.current && !audioDepartureGuard.current()) return;
+  const scoreWorkspace = practiceSection === "staff-builder" || practiceSection === "piece-library" || practiceSection === "piano-rolodex";
+  const changeSection = (next: PracticeSection, draft?: RolodexEntry) => {
+    if (next === practiceSection && next !== "piece-library" && next !== "piano-rolodex") return;
+    const proceed = () => { exitFocusMode(); setPassageDraft(draft); if (next === practiceSection) setScoreVisit(visit => visit + 1); setPracticeSection(next); };
+    const leavingScores = next !== "staff-builder" && next !== "piece-library" && next !== "piano-rolodex";
+    if (scoreWorkspace && audioDepartureGuard.current && !audioDepartureGuard.current(proceed, leavingScores)) return;
     if (practiceSection === "improv" && improvDepartureGuard.current) {
-      improvDepartureGuard.current(() => { exitFocusMode(); setPracticeSection(next); }); return;
+      improvDepartureGuard.current(proceed); return;
     }
-    exitFocusMode();
-    setPracticeSection(next);
+    proceed();
   };
   const { exitFocusMode, isFocusMode, toggleFocusMode } = useFocusMode(
-    practiceSection !== "ear-training" && practiceSection !== "staff-builder" && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
+    practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
   );
 
   let content;
@@ -78,7 +83,9 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
       break;
 
     case "staff-builder":
-      content = <StaffBuilderSession microphoneAvailable={!practiceRunActive} onAudioGuardChange={registerAudioDepartureGuard} />;
+    case "piece-library":
+    case "piano-rolodex":
+      content = <StaffBuilderSession destination={practiceSection} visit={scoreVisit} passageDraft={passageDraft} onNavigate={changeSection} microphoneAvailable={!practiceRunActive} onAudioGuardChange={registerAudioDepartureGuard} />;
       break;
 
     case "melody":
@@ -128,6 +135,14 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         >
           Free Play
         </button>
+
+        {(["piece-library", "piano-rolodex"] as const).map(section => (
+          <button key={section} type="button" aria-pressed={practiceSection === section} onClick={() => changeSection(section)}
+            className={`prelude-mode-button shrink-0 rounded border px-2 py-2 transition sm:px-3 ${practiceSection === section
+              ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}>
+            {section === "piece-library" ? "Piece Library" : "Piano Rolodex"}
+          </button>
+        ))}
 
         <button aria-pressed={practiceSection === "improv"} className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "improv" ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`} onClick={() => changeSection("improv")} type="button">Improv</button>
 

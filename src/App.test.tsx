@@ -68,9 +68,9 @@ vi.mock("./features/ear-training/components/ear-training-session", () => ({
 }));
 
 vi.mock("./features/staff-builder/components/staff-builder-session", () => ({
-  default: function MockStaffBuilder({ microphoneAvailable, onAudioGuardChange }: { microphoneAvailable: boolean; onAudioGuardChange?: (guard: (() => boolean) | null) => void }) {
+  default: function MockStaffBuilder({ destination, microphoneAvailable, onAudioGuardChange }: { destination: string; microphoneAvailable: boolean; onAudioGuardChange?: (guard: (() => boolean) | null) => void }) {
     useEffect(() => () => onAudioGuardChange?.(null), [onAudioGuardChange]);
-    return <div className="staff-builder-study-view" data-microphone-available={microphoneAvailable}>Staff Builder Study View<button onClick={() => onAudioGuardChange?.(audioDeparture.guard)} type="button">Register recording guard</button></div>;
+    return <div className="staff-builder-study-view" data-microphone-available={microphoneAvailable}>{destination === "piece-library" ? "Saved pieces workspace" : destination === "piano-rolodex" ? "Saved passages workspace" : "Staff Builder Study View"}<button onClick={() => onAudioGuardChange?.(audioDeparture.guard)} type="button">Register recording guard</button></div>;
   },
 }));
 
@@ -90,6 +90,19 @@ vi.mock("./components/midi/midi-diagnostic", () => ({
 }));
 
 describe("App focus mode", () => {
+  it.each([["Piece Library", "Saved pieces workspace"], ["Piano Rolodex", "Saved passages workspace"]])("opens %s directly and honors its departure guard", (label, content) => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start hosted test run" }));
+    const link = screen.getByRole("button", { name: label });
+    fireEvent.click(link);
+    expect(link.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(content).getAttribute("data-microphone-available")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
+    expect(link.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(content)).toBeTruthy();
+  });
   it("opens Exports settings without remounting the feature or retained builder, preserving recording guard ownership", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
@@ -236,7 +249,7 @@ describe("App focus mode", () => {
     render(<App />);
     const navigation = screen.getByRole("navigation", { name: "Prelude modes" });
     expect(within(navigation).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())).toEqual([
-      "Free Play", "Improv", "Staff Builder", "Practice Sessions", "Flashcards", "Sequences", "Ear Training", "Melody", "Chromatic Tuner", "MIDI Diagnostic", "Settings",
+      "Free Play", "Piece Library", "Piano Rolodex", "Improv", "Staff Builder", "Practice Sessions", "Flashcards", "Sequences", "Ear Training", "Melody", "Chromatic Tuner", "MIDI Diagnostic", "Settings",
     ]);
     expect(within(screen.getByRole("button", { name: "Staff Builder" })).getByText("Staff")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: "Ear Training" })).getByText("Ear")).toBeTruthy();

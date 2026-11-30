@@ -271,7 +271,7 @@ The goal is to connect three ideas:
 
 ## How It Works
 
-Prelude currently provides ten complementary top-level modes/tools:
+Prelude currently provides twelve complementary top-level modes/tools:
 
 ```text
 Flashcards
@@ -282,6 +282,12 @@ Sequences
 
 Free Play
     └── View live notation while practicing without grading
+
+Piece Library
+    |-- Study, practice, or edit saved scores and revisit practice reports
+
+Piano Rolodex
+    |-- Practice saved passages and review their progress
 
 Improv
     └── Record, replay, and review local MIDI improvisations
@@ -505,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.30 release candidate
+## Current Status — v2.9.31 release candidate
 
-The application version is **2.9.30**, derived from `package.json`. What's New entry 25 covers faster Improv library loading. You can switch collections during a read. Take counts, original First-Take deletion status, and history actions become available once the selected history is verified. If a refresh fails, use **Refresh library** to retry. Owner device acceptance is pending. [Improv library measurements](./docs/audits/2026-11-06-application-audit.md#e8-browser-measurements)
+The application version is **2.9.31**, derived from `package.json`. What's New entry 26 introduces Piece Library and Piano Rolodex in the main navigation. Open a saved score to study, practice, revisit a report, or edit it in Staff Builder. Rolodex practice returns to the selected passage. Owner device acceptance is pending.
 
 Version 2.9.29 improved review of long Improv recordings, especially repeated notes with missing releases. You can switch takes while the summary and staff are loading, or retry if preparation fails. [Improv review measurements](./docs/audits/2026-11-06-application-audit.md#e9--p2-highest-measured-performance-priority-overlap-heavy-improv-evidence-makes-summary-work-quadratic)
 

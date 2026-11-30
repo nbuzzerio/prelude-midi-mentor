@@ -8,6 +8,7 @@ import { projectContinuousPassage } from "./continuous-projection";
 import { raw, TEST_INPUT, testScore } from "./continuous-test-fixtures";
 import { MidiProvider } from "@/components/midi/midi-provider";
 import type { ContinuousAttempt } from "./continuous-types";
+import { rolodexStore } from "../rolodex/rolodex-store";
 import { assessContinuous } from "./continuous-assessment";
 
 vi.mock("./continuous-score", () => ({
@@ -156,6 +157,43 @@ describe("continuous workspace and native ownership boundary", () => {
     view.rerender(tree(true)); expect(c.consumer()).toBeDefined();
     fireEvent.click(screen.getByText("Finish Lesson")); expect(onExit).toHaveBeenCalledOnce();
   });
+  it.each(["range setup", "saved result"])("guards the unfinished passage and its save from %s", async location => {
+    const register = vi.fn(), exit = vi.fn(), store = { save: vi.fn(async () => {}), list: async () => [] };
+    const score = testScore();
+    if (location === "range setup") render(<ContinuousWorkspace score={score} onExit={exit} onPitchFirst={vi.fn()} onGuardChange={register} store={store} />);
+    else {
+      const passage = projectContinuousPassage(score, 0, 1, 60);
+      const session = new ContinuousSession(passage, TEST_INPUT, store);
+      const attempt: ContinuousAttempt = { version: 1, id: "result", revision: 2, passage, input: TEST_INPUT, status: "completed",
+        startedAt: score.createdAt, endedAt: score.createdAt, performanceStartedAt: score.createdAt, observedThroughMs: passage.durationMs,
+        reason: null, attacks: [], assessment: assessContinuous(passage, []), terminalSaveAttempts: 1 };
+      vi.spyOn(session, "snapshot").mockReturnValue({ ...session.snapshot(), phase: "results", save: "saved", attempt });
+      render(<AppMidiContext.Provider value={context().value}><ContinuousPlayer passage={passage} input={TEST_INPUT} store={store}
+        onExit={exit} createSession={() => session} onGuardChange={register} /></AppMidiContext.Provider>);
+    }
+    fireEvent.click(screen.getByText("Save to Practice Rolodex"));
+    fireEvent.change(screen.getByLabelText(/Passage nickname/), { target: { value: "Cadence" } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    expect(register.mock.lastCall![0]()).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    if (location === "saved result") {
+      fireEvent.click(screen.getByText("Exit Continuous Practice"));
+      fireEvent.click(screen.getByText("Replay Same Range"));
+      expect(exit).not.toHaveBeenCalled();
+      expect(screen.getByLabelText<HTMLInputElement>(/Passage nickname/).value).toBe("Cadence");
+    }
+    let acknowledge!: () => void;
+    const held = new Promise<void>(resolve => { acknowledge = resolve; });
+    vi.spyOn(rolodexStore, "save").mockImplementation(async entry => { await held; return { entry, duplicate: false }; });
+    fireEvent.click(screen.getByLabelText(/I confirm the source/));
+    fireEvent.click(screen.getByText("Save Passage"));
+    confirm.mockClear();
+    expect(register.mock.lastCall![0]()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => acknowledge());
+    expect(register.mock.lastCall![0]?.() ?? true).toBe(true);
+    expect(screen.queryByText("Save Passage")).toBeNull();
+  });
   it("allows manual Rolodex saving without a physical MIDI connection or attempt", () => {
     const save = vi.fn(async () => {});
     render(<ContinuousWorkspace score={testScore()} onExit={vi.fn()} onPitchFirst={vi.fn()} store={{ save, list: async () => [] }} />);
@@ -198,20 +236,29 @@ describe("continuous workspace and native ownership boundary", () => {
     expect(audio).not.toHaveBeenCalled(); expect(store.save).not.toHaveBeenCalled();
     expect(c.consumer()).toBeDefined(); mounted.unmount(); expect(c.consumer()).toBeUndefined();
   });
-  it("background, disconnect and departure stop an active owner and await its terminal acknowledgement", async () => {
+  it.each(["disconnect", "navigation"])("%s stops the active owner and waits for its terminal acknowledgement", async reason => {
     const c = context(); const p = projectContinuousPassage(testScore(), 0, 1, 60);
     const audio = { currentTime: 0, state: "running" as AudioContextState, destination: {},
       resume: async () => {}, close: vi.fn(async () => {}),
       createOscillator: () => ({ type: "sine" as OscillatorType, frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {}, disconnect: () => {}, start: () => {}, stop: () => {} }),
       createGain: () => ({ gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} }, connect: () => {}, disconnect: () => {} }) };
-    const store = { save: vi.fn(async () => {}), list: async () => [] };
+    let acknowledge!: () => void;
+    const held = new Promise<void>(resolve => { acknowledge = resolve; });
+    const store = { save: vi.fn(async (record: ContinuousAttempt) => { if (record.status !== "started") await held; }), list: async () => [] };
+    const register = vi.fn();
     const session = new ContinuousSession(p, TEST_INPUT, store, () => audio);
-    render(<AppMidiContext.Provider value={c.value}><ContinuousPlayer passage={p} input={TEST_INPUT} store={store} onExit={vi.fn()} createSession={() => session} /></AppMidiContext.Provider>);
+    render(<AppMidiContext.Provider value={c.value}><ContinuousPlayer passage={p} input={TEST_INPUT} store={store} onExit={vi.fn()} onGuardChange={register} createSession={() => session} /></AppMidiContext.Provider>);
     act(() => c.consumer()?.onRawMessage?.(raw()));
     await act(async () => { fireEvent.click(screen.getByText("Ready — Begin Count-in")); });
     expect(screen.getByText(/Count-in ·/)).toBeTruthy();
-    await act(async () => { c.consumer()?.onInputConnectionChange?.({ provenance: "input-availability", input: TEST_INPUT, state: "disconnected", receivedAtMs: 1 }); });
-    expect(screen.getByText("Attempt interrupted")).toBeTruthy();
+    if (reason === "disconnect") await act(async () => { c.consumer()?.onInputConnectionChange?.({ provenance: "input-availability", input: TEST_INPUT, state: "disconnected", receivedAtMs: 1 }); });
+    else act(() => { expect(register.mock.lastCall![0]()).toBe(false); });
+    expect(session.snapshot().attempt?.status).toBe(reason === "disconnect" ? "interrupted" : "stopped");
+    expect(register.mock.lastCall![0]()).toBe(false);
+    expect(session.snapshot().save).toBe("pending");
+    expect(store.save).toHaveBeenCalledTimes(2);
+    await act(async () => acknowledge());
+    expect(register.mock.lastCall![0]()).toBe(true);
     expect(screen.getByText("Result saved locally")).toBeTruthy();
     expect(audio.close).toHaveBeenCalledTimes(1);
   });

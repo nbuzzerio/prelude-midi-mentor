@@ -93,13 +93,13 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
   }, [entry.prescriptionRevision, retry, notifyAcknowledged]);
   const registerGuard = useCallback((guard: (() => boolean) | null) => {
     onGuardChange?.(guard ? () => {
-      if (!guard() || pending > 0) return false;
+      if (inFlight.current.size || !guard()) return false;
       return !failed.length || window.confirm("A1 performances are saved. Leave without retrying the separate Rolodex practice-date update?");
     } : null);
-  }, [onGuardChange, pending, failed.length]);
+  }, [onGuardChange, failed.length]);
   const exit = () => {
     if (lessonHost) { onExit(); return; } // Native terminal save is gated by the player; date Retry stays mounted in review.
-    if (pending) return;
+    if (inFlight.current.size) return;
     if (failed.length && !window.confirm("A1 performances are saved. Leave without retrying their separate Rolodex practice dates?")) return;
     onExit();
   };

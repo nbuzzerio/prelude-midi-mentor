@@ -8,7 +8,8 @@ import type { RolodexEntry, RolodexInstrument, RolodexSaveResult, RolodexSourceI
 
 export const rolodexButton = "min-h-11 rounded-lg border border-zinc-500 px-3 py-2 font-semibold disabled:opacity-40";
 export const rolodexField = "min-h-11 min-w-0 rounded border border-zinc-500 bg-zinc-950 p-2";
-export function RolodexEditor({ entry, existing = false, store = rolodexStore, runStore = piecePracticeRunStore, onSaved, onCancel }: Readonly<{
+export function RolodexEditor({ entry, existing = false, store = rolodexStore, runStore = piecePracticeRunStore, onSaved, onCancel, onGuardChange }: Readonly<{
+  onGuardChange?: (guard: (() => boolean) | null) => void;
   entry: RolodexEntry; existing?: boolean; store?: RolodexStore;
   runStore?: PiecePracticeRunStore;
   onSaved: (result: RolodexSaveResult) => void; onCancel: () => void;
@@ -18,6 +19,10 @@ export function RolodexEditor({ entry, existing = false, store = rolodexStore, r
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const pending = useRef<RolodexEntry | null>(null), writing = useRef(false);
   const acknowledged = useRef(false), heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    onGuardChange?.(() => !writing.current && ((draft === entry && confirmed === existing) || window.confirm("Leave without saving these passage settings?")));
+    return () => onGuardChange?.(null);
+  }, [draft, confirmed, entry, existing, onGuardChange]);
   useEffect(() => { heading.current?.focus(); }, []);
   const update = (changes: Partial<RolodexEntry>) => { setDraft(d => ({ ...d, ...changes })); pending.current = null; setError(""); };
   const save = async () => {

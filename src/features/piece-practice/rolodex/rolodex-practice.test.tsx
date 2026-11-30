@@ -1,6 +1,7 @@
 import type { ContinuousView } from "../continuous/continuous-session";
 import { assessContinuous } from "../continuous/continuous-assessment";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppMidiContext, type AppMidiContextValue } from "@/components/midi/midi-context";
 import { RolodexPractice } from "./rolodex-practice";
@@ -10,7 +11,12 @@ import type { ContinuousAttempt, ContinuousPassage } from "../continuous/continu
 import type { RolodexStore } from "./rolodex-types";
 const capture = vi.hoisted(() => ({ passage: null as ContinuousPassage | null, view: null as ((view: ContinuousView) => void) | null, callback: null as ((a: ContinuousAttempt) => void) | null }));
 vi.mock("../continuous/continuous-workspace", () => ({
-  ContinuousPlayer: (props: { passage: ContinuousPassage; onAcknowledgedAttempt: (a: ContinuousAttempt) => void; onView: (view: ContinuousView) => void }) => {
+  ContinuousPlayer: (props: { passage: ContinuousPassage; onAcknowledgedAttempt: (a: ContinuousAttempt) => void; onGuardChange: (guard: (() => boolean) | null) => void; onView: (view: ContinuousView) => void }) => {
+    const { onGuardChange } = props;
+    useEffect(() => {
+      onGuardChange(() => true);
+      return () => onGuardChange(null);
+    }, [onGuardChange]);
     capture.passage = props.passage; capture.view = props.onView; capture.callback = props.onAcknowledgedAttempt;
     return <div>Native A1 boundary</div>;
   },
@@ -114,6 +120,29 @@ describe("Rolodex A1 execution adapter", () => {
     render(<RolodexPractice entry={entry} store={store} onExit={vi.fn()} />);
     expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(true);
     expect(capture.passage).toBeNull();
+  });
+  it("protects a separate Rolodex write immediately, then confirms departure after its failure", async () => {
+    const { entry, store } = setup();
+    let reject!: (err: Error) => void;
+    const write = new Promise<void>((_, fail) => { reject = fail; });
+    store.acknowledge = vi.fn(() => write);
+    const register = vi.fn();
+    render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} onGuardChange={register} /></AppMidiContext.Provider>);
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    fireEvent.click(screen.getByText("Prepare Saved Passage"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      await act(async () => {
+        capture.callback!(terminal());
+        expect(register.mock.lastCall![0]()).toBe(false);
+      });
+      expect(confirm).not.toHaveBeenCalled();
+      await act(async () => reject(Error("quota")));
+      expect(screen.getByText("Retry Rolodex Update (1)")).toBeTruthy();
+      expect(register.mock.lastCall![0]()).toBe(false);
+      confirm.mockReturnValue(true);
+      expect(register.mock.lastCall![0]()).toBe(true);
+    } finally { confirm.mockRestore(); }
   });
   it("keeps A1 acknowledgement separate and retries the same practice link without a new performance", async () => {
     const { entry, store } = setup();

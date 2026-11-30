@@ -36,7 +36,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 source; U16 component probe | Nested Escape, initial heading focus, focus return, background inertness |
 | 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
 | 9 | Clarify and protect Melody performance evidence | P2; M, separate behavior decisions | A10/E10/U17 executed synthetic cases | Timestamp clock mapping, uncertainty, accepted-evidence budget; grading unchanged unless approved |
-| 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | Start with shortcuts; starter program needs musical/input review |
+| 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | U12 direct entries implemented, pending owner acceptance. U13 starter program remains open. |
 
 ### 1. Protect pitch-first history
 
@@ -110,7 +110,7 @@ Acceptance: delayed preparation events cannot confidently masquerade as performa
 
 Source clusters: `src/App.tsx`; Staff Builder's `components/staff-builder-session.tsx` and `staff-builder-library.tsx`; Practice Session's `components/practice-program-library.tsx`.
 
-First try direct Piece Library/Rolodex entry points using existing owners. Then plan a previewable starter lesson that works without external JSON or an AI account and explains required input. Keep the broader five-destination navigation proposal as a research hypothesis rather than a prerequisite.
+U12 is implemented for the 2.9.31 release candidate. The main navigation opens Piece Library and Piano Rolodex using their existing owners. Owner device acceptance is pending. U13 remains open. Plan a previewable starter lesson that works without external JSON or an AI account and explains required input. Keep the broader five-destination navigation proposal as a research hypothesis rather than a prerequisite.
 
 Acceptance: new users can start an appropriate exercise, find and practice a saved piece, and return to a difficult passage without learning the internal ownership names. Observe these tasks with piano/MIDI, virtual-input, and acoustic users. Navigation must preserve or explicitly resolve active sessions, drafts, and temporary recordings.
 
