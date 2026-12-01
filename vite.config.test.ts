@@ -37,8 +37,10 @@ describe("Prelude production and PWA configuration", () => {
     expect(matchesVendor(id)).toBe(false);
   });
 
-  it("uses only the targeted vendor group without changing eager module preloading", () => {
-    expect(groups).toHaveLength(1);
+  it("keeps the renderer separate, groups startup imports and shares hosted engines", () => {
+    expect(groups?.map(group => group.name)).toEqual(["vexflow", "startup", "exercise"]);
+    expect(groups?.[1].tags).toEqual(["$initial"]);
+    expect(groups?.[2]).toMatchObject({ minShareCount: 2, entriesAware: true });
     expect(config.build?.modulePreload).toBeUndefined();
   });
 

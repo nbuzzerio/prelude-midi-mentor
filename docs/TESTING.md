@@ -1,5 +1,23 @@
 # Prelude: MIDI Mentor — Testing
 
+## Application loading and installed offline entry (E1)
+
+Use a local Chromium executable with CDP PWA support. Run these commands from the repository root. Each invocation creates a disposable profile under `.dev/qa-runs` and serves the specified production directory at a loopback origin.
+
+```sh
+pnpm build
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-performance
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --entry-network
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-lifecycle
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<2.9.37-build-directory>" --upgrade-to=dist
+```
+
+For a comparison, supply the preserved baseline build directory in place of `dist`. Run performance samples sequentially on an idle host. The performance command writes `loading.json` with native timing, trace and resource measurements for a first document and an installed-cache visit. The network command writes `entries.json` for independently opened features with the worker and HTTP cache bypassed. The lifecycle command checks remembered startup, superseded navigation, MIDI delivery, partial weekly progress, actual installed standalone relaunch and cached assets with the origin unavailable. The A3, A4, A6, A8 and U1/U2 commands below cover recovery and guard behavior across these entry points. [E1 measurements](audits/2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions)
+
+The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check starts with acknowledged entry 32 on 2.9.37, keeps a preset through a canceled reload, then confirms the upgrade to 2.9.38. It acknowledges entry 33 and explicitly switches workers back to 2.9.37 and forward again in the same profile.
+
+For deterministic pending-import cases, run `pnpm test src/components/retryable-lazy.test.tsx src/app-score-loading.test.tsx src/components/feature-boundary.test.tsx`. These tests control when an import settles so navigation, remounts and Retry can be exercised in a known order.
+
 ## Running tests and reading output
 
 | Command | Use |

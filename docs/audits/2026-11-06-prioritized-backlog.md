@@ -70,7 +70,7 @@ Acceptance: the C4-MIDI/E4-written example cannot appear fully validated while s
 
 **A6 is ready for owner QA in 2.9.36.** The release check completed a one-target local preset under storage denial and compared the downloaded file with the unsaved editor contents. It also verified independent volume retries in the same mounted screen. The application audit records storage integrity, offline use, compatibility checks and the 2.9.35 reproduction.
 
-**A8 is ready for owner QA in 2.9.37.** Production Chromium covered a rejected import, an unavailable versioned asset, a render defect and offline cached entry. A failed Improv review stops playback. Mounted legacy and weekly exercise failures release MIDI and preserve their setup. Recovery preserves independent owners and routes departure through surviving guards. The application audit and testing guide record the reproduction and state-loss limits. E1 can build on these boundaries after owner acceptance.
+**A8 is ready for owner QA in 2.9.37.** Production Chromium covered a rejected import, an unavailable versioned asset, a render defect and offline cached entry. A failed Improv review stops playback. Mounted legacy and weekly exercise failures release MIDI and preserve their setup. Recovery preserves independent owners and routes departure through surviving guards. The application audit and testing guide record the reproduction and state-loss limits. E1 now uses these boundaries for deferred feature entry.
 
 Source clusters: `src/lib/audio/instrument-volume.ts`, `feedback.ts`, their consumers, and separately `src/App.tsx`/`main.tsx` plus feature recovery presentation.
 
@@ -123,7 +123,7 @@ Acceptance: new users can start an appropriate exercise, find and practice a sav
 | Area | What to do next | Completion evidence |
 | --- | --- | --- |
 | Import/recovery, A7/A9 | Set bounded import policy; offer raw rescue/selected salvage and owner-controlled history/archive tools | Over-limit input rejected without data loss; malformed library remains exportable; near-capacity workflow is usable |
-| Initial loading, E1 | Add feature failure containment, then defer unused feature entry/setup code | Cold and warm initial JS/parse/execute timings on a stated device; first/offline lazy entry; retained session survives navigation |
+| Initial loading, E1 | Verified in the 2.9.38 release candidate against committed 2.9.37. Consolidated owner device QA and release approval are pending | Free Play loads 26.5% fewer gzip JS bytes and opens zero library databases. First uncached score entry takes 238–251 ms longer on the measured link. The final build passed loader lifecycle, retained ownership, installed offline entry, and worker upgrade, rollback and return. [Measurements and tradeoffs](2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions) |
 | Editor work, E2–E4 | Measure serialization, engraving, and timing together; cache only justified stable inputs | Real score-size ladder and UI-only interaction traces; no extra notation redraw for unchanged music; revision invalidation verified |
 | Histories, E5/E8 | Profile real and near-capacity stores, then use targeted reads/cursors | Read counts, elapsed query time, corruption behavior, and stale request cancellation |
 | Audio, E6 | Measure onset jitter under engraving/import load before scheduler redesign | Audible/recorded device evidence with input/output route and load stated; cancellation and offline playback unchanged |

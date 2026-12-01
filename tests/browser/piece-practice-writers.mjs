@@ -1,16 +1,18 @@
 // Run from the repository root after pnpm build. Pass the path to a Chromium executable.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { EventEmitter, once } from "node:events";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
 
 const [chrome, build = "dist", ...flags] = process.argv.slice(2);
 assert.ok(chrome, "Pass a local Chromium executable");
 const baseline = flags.includes("--baseline");
-const root = path.resolve(build);
+let root = path.resolve(build);
+const upgrade = flags.find(flag => flag.startsWith("--upgrade-to="));
 await mkdir(".dev/qa-runs", { recursive: true });
 const profile = await mkdtemp(path.resolve(".dev/qa-runs/piece-writers-"));
 if (flags.includes("--blocked-site-data")) {
@@ -20,6 +22,14 @@ if (flags.includes("--blocked-site-data")) {
 }
 let offline = false;
 let improvFault = null;
+const entryNetwork = flags.includes("--entry-network");
+const performanceRun = flags.includes("--loading-performance") || entryNetwork;
+const gzipAssets = new Map();
+if (performanceRun) {
+  for (const file of await readdir(path.join(root, "assets"))) {
+    if (/\.(js|css)$/.test(file)) gzipAssets.set(path.join(root, "assets", file), gzipSync(await readFile(path.join(root, "assets", file))));
+  }
+}
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const route = decodeURIComponent(url.pathname);
@@ -31,7 +41,8 @@ const server = createServer(async (req, res) => {
   try {
     const improvChunk = /^improv-workspace-.*\.js$/.test(path.basename(file));
     if (improvChunk && improvFault === "missing") { res.writeHead(404, { "Cache-Control": "no-store" }).end(); return; }
-    let bytes = await readFile(file);
+    let bytes = gzipAssets.get(file) ?? await readFile(file);
+    if (gzipAssets.has(file)) res.setHeader("Content-Encoding", "gzip");
     if (improvChunk && improvFault === "render") {
       // Change only the disposable server response, never the production build.
       const original = bytes.toString();
@@ -40,16 +51,18 @@ const server = createServer(async (req, res) => {
       assert.notEqual(wrapped, original);
       bytes = wrapped;
     }
-    const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webmanifest": "application/manifest+json" };
+    const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wav": "audio/wav", ".webmanifest": "application/manifest+json" };
     res.writeHead(200, { "Content-Type": types[path.extname(file)] ?? "application/octet-stream" }).end(bytes);
   } catch { res.writeHead(404).end(); }
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const url = "http://127.0.0.1:" + server.address().port + "/prelude/";
 const pending = new Map();
+const events = new EventEmitter();
 let sequence = 0;
 function launch() {
   const child = spawn(chrome, ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile,
+    ...(flags.includes("--loading-lifecycle") ? ["--enable-automation", "--enable-devtools-pwa-handler", "--bypass-os-integration-for-testing"] : []),
     "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-sync",
     "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", "about:blank"],
     { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
@@ -62,6 +75,7 @@ function launch() {
       messages = messages.slice(end + 1);
       const finish = pending.get(message.id);
       if (finish) finish(message);
+      else if (message.method) events.emit(message.method, message.params);
     }
   });
   return child;
@@ -88,8 +102,8 @@ async function until(read, label) {
   } while (Date.now() < deadline);
   throw Error("Timed out waiting for " + label);
 }
-async function tab() {
-  const { targetId } = await send("Target.createTarget", { url: "about:blank", background: true });
+async function tab(existingTarget) {
+  const targetId = existingTarget ?? (await send("Target.createTarget", { url: "about:blank", background: true })).targetId;
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const evaluate = async (fn, ...args) => {
     const expression = "(" + fn.toString() + ")(..." + JSON.stringify(args) + ")";
@@ -266,7 +280,21 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--blocked-site-data")) {
+  if (performanceRun) {
+    const { measureLoading, measureEntryNetwork } = await import("./application-loading.mjs");
+    const measurements = entryNetwork ? await measureEntryNetwork({ tab, until }) : await measureLoading({ tab, until, url, send, events });
+    const output = path.join(profile, entryNetwork ? "entries.json" : "loading.json");
+    await writeFile(output, JSON.stringify(measurements, null, 2));
+    console.log("Performance sample", output);
+  } else if (upgrade) {
+    const { verifyUpgrade } = await import("./application-loading.mjs");
+    const previousRoot = root;
+    const candidateRoot = path.resolve(upgrade.slice("--upgrade-to=".length));
+    await verifyUpgrade({ tab, until, serveCandidate: candidate => { root = candidate ? candidateRoot : previousRoot; } });
+  } else if (flags.includes("--loading-lifecycle")) {
+    const { verifyLoading } = await import("./application-loading.mjs");
+    await verifyLoading({ tab, until, send, events, url, root, goOffline: () => { offline = true; } });
+  } else if (flags.includes("--blocked-site-data")) {
     const { verifyBlockedSiteData } = await import("./storage-failures.mjs");
     await verifyBlockedSiteData({ tab, until, downloads });
   } else if (flags.includes("--storage-failures")) {

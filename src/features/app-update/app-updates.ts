@@ -337,6 +337,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "If a practice screen or Study View can’t open, you can retry it or switch modes without reloading Prelude.",
   ],
+}, {
+  id: "2026-12-01-feature-loading",
+  sequence: 33,
+  title: "What's New in Prelude v2.9.38",
+  date: "2026-12-01",
+  version: "2.9.38",
+  changes: [
+    "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

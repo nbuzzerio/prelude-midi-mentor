@@ -95,74 +95,74 @@ vi.mock("./components/midi/midi-diagnostic", () => ({
 }));
 
 describe("Remembered startup destination", () => {
-  it("restores navigation after a Focus Staff crash while retaining the hidden practice owner", () => {
+  it("restores navigation after a Focus Staff crash while retaining the hidden practice owner", async () => {
     render(<App />, { onCaughtError: () => {} });
     const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-    click("Practice Sessions"); click("Unsaved builder control"); click("Start hosted test run");
+    click("Practice Sessions"); fireEvent.click(await screen.findByRole("button", { name: "Unsaved builder control" })); click("Start hosted test run");
     click("Free Play"); click("Focus Staff"); click("Fail test feature");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Free Play encountered an error" }));
     fireEvent.keyDown(window, { key: "f" });
     expect(screen.getByRole("navigation", { name: "Prelude modes" })).toBeTruthy();
     click("Open Flashcards");
-    expect(screen.getByText("Flashcard session")).toBeTruthy();
+    expect(await screen.findByText("Flashcard session")).toBeTruthy();
     click("Piece Library");
-    expect(screen.getByText("Saved pieces workspace").getAttribute("data-microphone-available")).toBe("false");
+    expect((await screen.findByText("Saved pieces workspace")).getAttribute("data-microphone-available")).toBe("false");
     click("Practice Sessions");
     expect(screen.getByText("Unsaved edit retained")).toBeTruthy();
     click("Free Play"); expect(screen.getByText("Free Play session")).toBeTruthy();
   });
 
-  it("shows a quiet storage notice after a guarded preference write and clears it on reset", () => {
+  it("shows a quiet storage notice after a guarded preference write and clears it on reset", async () => {
     localStorage.setItem("prelude-practice-setup-destination", "unreadable");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Melody" }));
     const status = screen.getByRole("status", { name: "Practice preference storage" });
     expect(status.textContent).toContain("Reset practice preferences in Settings");
-    expect(screen.getByText("Melody session")).toBeTruthy();
+    expect(await screen.findByText("Melody session")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset practice preferences" }));
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     expect(status.textContent).toBe("");
-    expect(screen.getByText("Melody session")).toBeTruthy();
+    expect(await screen.findByText("Melody session")).toBeTruthy();
   });
-  it.each([["Flashcards", "Flashcard session"], ["Sequences", "Sequence session"]])("waits for Start before mounting restored %s", (label, session) => {
+  it.each([["Flashcards", "Flashcard session"], ["Sequences", "Sequence session"]])("waits for Start before mounting restored %s", async (label, session) => {
     const first = render(<App />);
     expect(screen.getByText("Free Play session")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: label }));
-    expect(screen.getByText(session)).toBeTruthy();
+    expect(await screen.findByText(session)).toBeTruthy();
     first.unmount();
     render(<App />);
     expect(screen.getByRole("heading", { name: label })).toBeTruthy();
     expect(screen.queryByText(session)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: `Start ${label}` }));
-    expect(screen.getByText(session)).toBeTruthy();
+    expect(await screen.findByText(session)).toBeTruthy();
   });
 
-  it("preserves guarded navigation and reopens the library after editing", () => {
+  it("preserves guarded navigation and reopens the library after editing", async () => {
     const first = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Register recording guard" }));
     fireEvent.click(screen.getByRole("button", { name: "Sequences" }));
     first.unmount();
     render(<App />);
-    expect(screen.getByText("Saved pieces workspace")).toBeTruthy();
+    expect(await screen.findByText("Saved pieces workspace")).toBeTruthy();
     expect(screen.queryByText("Staff Builder Study View")).toBeNull();
   });
 });
 
 describe("App focus mode", () => {
-  it.each([["Piece Library", "Saved pieces workspace"], ["Piano Rolodex", "Saved passages workspace"]])("opens %s directly and honors its departure guard", (label, content) => {
+  it.each([["Piece Library", "Saved pieces workspace"], ["Piano Rolodex", "Saved passages workspace"]])("opens %s directly and honors its departure guard", async (label, content) => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start hosted test run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start hosted test run" }));
     const link = screen.getByRole("button", { name: label });
     fireEvent.click(link);
     expect(link.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText(content).getAttribute("data-microphone-available")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    expect((await screen.findByText(content)).getAttribute("data-microphone-available")).toBe("false");
+    fireEvent.click(await screen.findByRole("button", { name: "Register recording guard" }));
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
     expect(link.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText(content)).toBeTruthy();
+    expect(await screen.findByText(content)).toBeTruthy();
   });
   it("opens Exports settings without remounting the feature or retained builder, preserving recording guard ownership", async () => {
     render(<App />);
@@ -171,9 +171,9 @@ describe("App focus mode", () => {
     expect(screen.getByRole("navigation", { name: "Prelude modes" }).hidden).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Unsaved builder control" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unsaved builder control" }));
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Register recording guard" }));
     const host=screen.getByText("Staff Builder Study View").closest("div");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
@@ -181,25 +181,25 @@ describe("App focus mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     expect(screen.getByText("Unsaved edit retained")).toBeTruthy();
     audioDeparture.guard.mockClear(); fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
-    expect(audioDeparture.guard).toHaveBeenCalledOnce(); expect(screen.getByText("Staff Builder Study View")).toBeTruthy();
+    expect(audioDeparture.guard).toHaveBeenCalledOnce(); expect(await screen.findByText("Staff Builder Study View")).toBeTruthy();
     audioDeparture.guard.mockClear();
   });
   it("excludes Improv while the retained hosted Practice Session is active", async () => {
     // Await the actual lazy module; cold feature compilation is not an exclusion timeout.
     await import("./features/improv/components/improv-workspace");
     render(<App />); fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start hosted test run" })); fireEvent.click(screen.getByRole("button", { name: "Improv" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start hosted test run" })); fireEvent.click(screen.getByRole("button", { name: "Improv" }));
     expect(await screen.findByText(/Finish or end the active Practice Session/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start Take" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" })); expect(screen.getByText("Practice Sessions builder")).toBeTruthy();
   });
-  it("guards top-level mode changes while temporary performance audio belongs to Staff Builder", () => {
+  it("guards top-level mode changes while temporary performance audio belongs to Staff Builder", async () => {
     audioDeparture.guard.mockReturnValue(false);
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Register recording guard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Register recording guard" }));
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
-    expect(screen.getByText("Staff Builder Study View")).toBeTruthy();
+    expect(await screen.findByText("Staff Builder Study View")).toBeTruthy();
     expect(audioDeparture.guard).toHaveBeenCalledTimes(1);
     audioDeparture.guard.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
@@ -223,13 +223,13 @@ describe("App focus mode", () => {
       cleanup(); Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
     }
   });
-  it("keeps the hidden Practice Session host and current feature mounted when updates arrive or are deferred", () => {
+  it("keeps the hidden Practice Session host and current feature mounted when updates arrive or are deferred", async () => {
     let snapshot: PwaUpdateSnapshot = { updateId: 0, available: false, activated: false, updating: false, error: null };
     const listeners = new Set<() => void>();
     const controller: PwaUpdateController = { getSnapshot: () => snapshot, subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, requestReload: vi.fn(async () => {}), checkForUpdates: vi.fn(async () => {}), dispose: vi.fn() };
     render(<App pwaUpdate={controller} />);
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Unsaved builder control" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unsaved builder control" }));
     const edited = screen.getByRole("button", { name: "Unsaved edit retained" });
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
     const practiceControl = screen.getByRole("button", { name: "Focus Staff" });
@@ -242,12 +242,12 @@ describe("App focus mode", () => {
     expect(screen.getByRole("button", { name: "Unsaved edit retained" })).toBe(edited);
     expect(controller.requestReload).not.toHaveBeenCalled();
   });
-  it("keeps the tuner standalone and blocks capture while a hidden hosted run remains active", () => {
+  it("keeps the tuner standalone and blocks capture while a hidden hosted run remains active", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start hosted test run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start hosted test run" }));
     fireEvent.click(screen.getByRole("button", { name: "Chromatic Tuner" }));
-    expect(screen.getByRole("heading", { name: "Chromatic Tuner" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Chromatic Tuner" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start Listening" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
     fireEvent.click(screen.getByRole("button", { name: "End hosted test run" }));
@@ -256,16 +256,16 @@ describe("App focus mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
     expect(screen.queryByRole("heading", { name: "Chromatic Tuner" })).toBeNull();
   });
-  it("passes the same hosted-run exclusion to acoustic Piece Practice through Staff Builder", () => {
+  it("passes the same hosted-run exclusion to acoustic Piece Practice through Staff Builder", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start hosted test run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start hosted test run" }));
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
-    expect(screen.getByText("Staff Builder Study View").getAttribute("data-microphone-available")).toBe("false");
+    expect((await screen.findByText("Staff Builder Study View")).getAttribute("data-microphone-available")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
     fireEvent.click(screen.getByRole("button", { name: "End hosted test run" }));
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder" }));
-    expect(screen.getByText("Staff Builder Study View").getAttribute("data-microphone-available")).toBe("true");
+    expect((await screen.findByText("Staff Builder Study View")).getAttribute("data-microphone-available")).toBe("true");
   });
   it("keeps one connected MIDI lifecycle while routing attacks only to the active top-level mode", async () => {
     appMidiNotes.length = 0;
@@ -287,26 +287,27 @@ describe("App focus mode", () => {
 
     render(<App />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect test MIDI" })); });
-    expect(screen.getByText("connected:Persistent Keys")).toBeTruthy();
+    expect(await screen.findByText("connected:Persistent Keys")).toBeTruthy();
     expect(requestMIDIAccess).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Sequences" }));
-    expect(screen.getByText("connected:Persistent Keys")).toBeTruthy();
+    expect(await screen.findByText("connected:Persistent Keys")).toBeTruthy();
     act(() => messageListener?.({ data: Uint8Array.from([0x90, 60, 100]) } as MIDIMessageEvent));
     expect(appMidiNotes).toEqual(["Sequence session:60"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Ear Training" }));
+    await screen.findByText("Ear Training session");
     act(() => messageListener?.({ data: Uint8Array.from([0x90, 62, 100]) } as MIDIMessageEvent));
     expect(appMidiNotes).toEqual(["Sequence session:60"]);
     fireEvent.click(screen.getByRole("button", { name: "Flashcards" }));
-    expect(screen.getByText("connected:Persistent Keys")).toBeTruthy();
+    expect(await screen.findByText("connected:Persistent Keys")).toBeTruthy();
     act(() => messageListener?.({ data: Uint8Array.from([0x90, 64, 100]) } as MIDIMessageEvent));
     expect(appMidiNotes).toEqual(["Sequence session:60", "Flashcard session:64"]);
     expect(requestMIDIAccess).toHaveBeenCalledTimes(1);
     expect(input.addEventListener).toHaveBeenCalledTimes(1);
   });
 
-  it("orders modes with compact visual labels and full accessible names", () => {
+  it("orders modes with compact visual labels and full accessible names", async () => {
     render(<App />);
     const navigation = screen.getByRole("navigation", { name: "Prelude modes" });
     expect(within(navigation).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())).toEqual([
@@ -317,7 +318,7 @@ describe("App focus mode", () => {
     expect(screen.getByRole("button", { name: "Flashcards" }).classList.contains("prelude-mode-group-start")).toBe(true);
     expect(screen.getByRole("button", { name: "Free Play" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Sequences" }));
-    expect(screen.getByText("Sequence session")).toBeTruthy();
+    expect(await screen.findByText("Sequence session")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sequences" }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -356,7 +357,7 @@ describe("App focus mode", () => {
     expect(screen.getByRole("button", { name: "Focus Staff" })).toBeTruthy();
   });
 
-  it("mounts Ear Training as a fourth mode and suppresses Focus Staff", () => {
+  it("mounts Ear Training as a fourth mode and suppresses Focus Staff", async () => {
     render(<App />);
 
     const modeNavigation = screen.getByRole("button", {
@@ -372,23 +373,23 @@ describe("App focus mode", () => {
       screen.getByRole("button", { name: "Ear Training", hidden: true }),
     );
 
-    expect(screen.getByText("Ear Training session")).toBeTruthy();
+    expect(await screen.findByText("Ear Training session")).toBeTruthy();
     expect(modeNavigation?.hidden).toBe(false);
     expect(screen.queryByRole("button", { name: "Exit Focus Staff" })).toBeNull();
 
     fireEvent.keyDown(window, { key: "f" });
 
-    expect(screen.getByText("Ear Training session")).toBeTruthy();
+    expect(await screen.findByText("Ear Training session")).toBeTruthy();
     expect(modeNavigation?.hidden).toBe(false);
     expect(screen.queryByRole("button", { name: "Exit Focus Staff" })).toBeNull();
   });
 
-  it("mounts Staff Builder as a fifth mode, exits Focus Staff, and suppresses F", () => {
+  it("mounts Staff Builder as a fifth mode, exits Focus Staff, and suppresses F", async () => {
     render(<App />);
     const modeNavigation = screen.getByRole("button", { name: "Free Play" }).parentElement;
     fireEvent.click(screen.getByRole("button", { name: "Focus Staff" }));
     fireEvent.click(screen.getByRole("button", { name: "Staff Builder", hidden: true }));
-    expect(screen.getByText("Staff Builder Study View")).toBeTruthy();
+    expect(await screen.findByText("Staff Builder Study View")).toBeTruthy();
     expect(modeNavigation?.hidden).toBe(false);
     expect(appStyles).toMatch(/body:has\(\.staff-builder-study-view\) \.prelude-mode-nav\s*\{\s*visibility: hidden;/);
     fireEvent.keyDown(window, { key: "f" });
@@ -398,30 +399,30 @@ describe("App focus mode", () => {
     expect(screen.getByText("Free Play session")).toBeTruthy();
   });
 
-  it("mounts Melody as a sixth mode without changing adjacent modes", () => {
+  it("mounts Melody as a sixth mode without changing adjacent modes", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Melody" }));
-    expect(screen.getByText("Melody session")).toBeTruthy();
+    expect(await screen.findByText("Melody session")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sequences" }));
-    expect(screen.getByText("Sequence session")).toBeTruthy();
+    expect(await screen.findByText("Sequence session")).toBeTruthy();
   });
 
-  it("mounts MIDI Diagnostic as an ordinary mode and unmounts it when leaving", () => {
+  it("mounts MIDI Diagnostic as an ordinary mode and unmounts it when leaving", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "MIDI Diagnostic" }));
-    expect(screen.getByText("MIDI Diagnostic viewer")).toBeTruthy();
+    expect(await screen.findByText("MIDI Diagnostic viewer")).toBeTruthy();
     expect(screen.getByRole("button", { name: "MIDI Diagnostic" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
     expect(screen.queryByText("MIDI Diagnostic viewer")).toBeNull();
   });
 
-  it("shows a persistently mounted but accessibility-hidden Practice Sessions builder", () => {
+  it("mounts the Practice Sessions builder on first entry and retains it hidden on departure", async () => {
     render(<App />);
     expect(screen.queryByRole("button", { name: "Unsaved builder control" })).toBeNull();
-    expect(screen.getByText("Practice Sessions builder")).toBeTruthy();
+    expect(screen.queryByText("Practice Sessions builder")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Practice Sessions" }));
-    expect(screen.getByRole("button", { name: "Unsaved builder control" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Unsaved builder control" }));
+    expect(await screen.findByRole("button", { name: "Unsaved builder control" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Unsaved builder control" }));
     expect(screen.getByText("Builder active")).toBeTruthy();
     expect(screen.queryByText("Free Play session")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sequences" }));

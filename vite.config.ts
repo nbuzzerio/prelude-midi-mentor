@@ -86,6 +86,12 @@ export default defineConfig(({ command }) => ({
               // Normalize Windows and pnpm paths without collecting app or React modules.
               test: (id) => id.replaceAll("\\", "/").includes("/node_modules/vexflow/"),
             },
+            // Keep the shell's static imports together even when deferred modes reuse them.
+            { name: "startup", tags: ["$initial"] },
+            // The weekly host and standalone routes share these four exercise engines.
+            // Group their small helpers without collecting unrelated score or device code.
+            { name: "exercise", test: /[\\/]features[\\/](flashcards|sequences|ear-training|melody)[\\/]/,
+              minShareCount: 2, entriesAware: true, entriesAwareMergeThreshold: 32 * 1024 },
           ],
         },
       },

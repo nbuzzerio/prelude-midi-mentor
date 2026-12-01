@@ -355,12 +355,19 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     expect(s.store.records.filter((r) => r.status === "completed").length).toBeGreaterThanOrEqual(2);
   });
 
-  function openLibraryPractice(store: PiecePracticeRunStore) {
+  async function enterScoreWorkspace(name: string) {
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Prelude modes" })).getByRole("button", { name }));
+      await import("@/features/staff-builder/components/staff-builder-session");
+    });
+  }
+
+  async function openLibraryPractice(store: PiecePracticeRunStore) {
     vi.spyOn(piecePracticeRunStore, "list").mockImplementation(store.list);
     vi.spyOn(piecePracticeRunStore, "save").mockImplementation(store.save);
     localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, JSON.stringify({ schemaVersion: 4, pieces: [score], practiceMetadataByPieceId: {} }));
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Piece Library" }));
+    await enterScoreWorkspace("Piece Library");
     fireEvent.click(screen.getByRole("button", { name: `Practice ${score.title}` }));
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
   }
@@ -373,7 +380,7 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
       if (record.status === status) await held;
       await store.save(record);
     });
-    openLibraryPractice({ ...store, save });
+    await openLibraryPractice({ ...store, save });
     if (status === "completed") {
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Connect MIDI" })); });
       await perform(env);
@@ -399,7 +406,7 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     const report = vi.spyOn(results, "PiecePracticeResults").mockImplementation(() => { throw Error("Report fault"); });
-    openLibraryPractice({ ...store, save: async record => {
+    await openLibraryPractice({ ...store, save: async record => {
       if (record.status === "ended-early") await held;
       await store.save(record);
     } });
@@ -424,7 +431,7 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     const env = browser(), store = memoryStore();
     let reject!: (reason: Error) => void;
     const held = new Promise<void>((_, fail) => { reject = fail; });
-    openLibraryPractice({ ...store, save: record => record.status === "ended-early" ? held : store.save(record) });
+    await openLibraryPractice({ ...store, save: record => record.status === "ended-early" ? held : store.save(record) });
     const recording = await optIn(env);
     fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
     act(() => recording.finish());
@@ -457,7 +464,7 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     render(<App />);
     const nav = within(screen.getByRole("navigation", { name: "Prelude modes" }));
     const visit = (name: string) => fireEvent.click(nav.getByRole("button", { name }));
-    visit("Staff Builder");
+    await enterScoreWorkspace("Staff Builder");
     expect(screen.getByText("Restore Draft")).toBeTruthy();
     visit("Piano Rolodex"); visit("Piece Library");
     expect(localStorage.getItem(STAFF_BUILDER_STORAGE_KEYS.draft)).toBe(draft);
@@ -479,7 +486,7 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
 
   it("uses the actual App mode guard for piano recording Cancel and Discard", async () => {
     const env = browser();
-    openLibraryPractice(memoryStore());
+    await openLibraryPractice(memoryStore());
     const recording = await optIn(env);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Free Play" }));

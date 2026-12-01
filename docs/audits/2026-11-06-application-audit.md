@@ -263,9 +263,93 @@ The generated HTML references the main JS and preloads VexFlow: those two JS ass
 
 ### E1 — P2: Reduce the initial feature graph without losing retained sessions
 
-`App.tsx:3–13` eagerly imports almost every mode; only Improv is lazy. The hidden Practice Session builder mounts immediately (`:245`). Defer heavyweight feature/setup/import/report code until needed.
+**Implemented in the 2.9.38 release candidate.** The performance comparison uses committed 2.9.37 (`510e363`) and the reviewed E1 implementation before the release metadata change. Consolidated owner device QA is pending.
 
-For Practice Sessions, defer only **until first entry**, then retain that same instance behind the current hidden wrapper. Putting it directly into the mode switch would destroy its draft/run preservation contract. Keep the root MIDI provider and input ownership unchanged. Measure cold-load bytes, parse/execute time, and first entry on a modest Chromebook; test cold/offline first entry and update transitions.
+The production entry imported VexFlow and included the standalone modes and both library owners. Rolldown assigned 85 Staff Builder, 54 Piece Practice, 52 Practice Session, 29 Melody, 14 Sequence, 13 Ear Training and 10 Flashcard modules to the entry. Improv, Study View and Workbox already had dynamic imports. The hidden preset editor opened `prelude-libraries` and read its migration receipt and four library documents on every fresh Free Play document. It also constructed a weekly definition store. Weekly program listing itself was already conditional on the selected program or a library action.
+
+The shell now selects the remembered mode before mounting a feature. Free Play, its staff and piano, MIDI transport, preferences, Settings and app notices stay eager. VexFlow accounts for 1,119,962 raw bytes, including its fonts. Keeping the existing static preload lets the default staff and shell download together. A remembered non-notation screen still pays that vendor cost. Settings reads its export preference only when opened.
+
+Practice Sessions and Weekly Practice share a deferred host that survives navigation after first entry. The score destinations import one editor and library owner. Melody, Ear Training, Flashcards, Sequences, Tuner and MIDI Diagnostic have independent entry points. Static imports from the hosted runtime still supply the native exercise components to Practice Sessions. Rolldown groups their common code by consumer and Vite preloads the dependency lists in parallel. Moving only the standalone entry imports would have left those engines reachable through the eager builder. Keeping the existing score guards above the views preserves pending saves, imports, and temporary recordings.
+
+The original entry contained 415 modules. The corrected entry contains 72, including the shared flashcard note-duration constant used by Free Play. Both entries statically import the same 97-module VexFlow chunk. Inspection matched the production JavaScript byte for byte, including the hashed dynamic entry points. Each build had an acyclic static chunk graph and one copy of each bundled module.
+
+#### Startup measurements
+
+Windows desktop, Core i9-13900KF, headless Chromium 159.0.8154.6, 4× CPU throttling. Each build ran sequentially in seven fresh browser profiles. The fixture acknowledged What's New and left the default destination at Free Play. Cold was the first app document. Warm was a new document in the same profile after native worker installation. The loopback server sent gzipped JS. Foreground Resource Timing excludes worker precaching. A usable screen had navigation, a virtual piano key, and a rendered staff followed by two animation frames. CDP script duration and V8 trace slices include mount effects through 500 ms after usability. Parse/compile sums non-overlapping intervals per thread for renderer-main compilation and background streaming parsing. The CPU measures overlap and should be read independently. Blocking is the sum of document long-task duration above 50 ms in that window.
+
+| Free Play startup | 2.9.37 cold | E1 cold | 2.9.37 warm | E1 warm |
+| --- | ---: | ---: | ---: | ---: |
+| JS resource requests | 3 | 3 | 3 | 3 |
+| JS decoded bytes | 2,424,274 | 1,411,393 | 2,424,274 | 1,411,393 |
+| Network JS bytes including Resource Timing header allowance | 1,061,428 | 780,394 | 0 | 0 |
+| V8 parse/compile ms | 128 (125–143) | 103 (94–118) | 154 (152–156) | 117 (109–131) |
+| Document script ms | 212 (205–240) | 182 (161–183) | 199 (193–205) | 164 (148–190) |
+| Usable screen ms | 427 (404–466) | 407 (377–426) | 450 (441–468) | 412 (384–476) |
+| Main-thread blocking ms | 127 (117–157) | 120 (91–124) | 124 (117–133) | 102 (81–149) |
+| Application database opens / document reads | 1 / 5 | 0 / 0 | 1 / 5 | 0 / 0 |
+
+Timings are median (minimum–maximum). The three resources are the application entry, VexFlow and the Workbox registration client. Cold JS body size fell from 1,060,528 to 779,494 gzip bytes (26.5%) and decoded size fell 41.8%. Cold medians improved by 25 ms for parsing/compilation, 30 ms for script, 20 ms to usability and 7 ms for blocking. Usability and blocking ranges overlap. The warm visit avoided network transfer on both builds.
+
+#### Entry costs
+
+The first prototype used the original Suspense-based import path unchanged. Even cached Tuner and Diagnostic entries took about 331 ms. The accepted loader shares an in-flight promise, displays the result on resolution, and retains A8's retry and immediate cached remount. Grouping the startup graph also brought the prototype's six initial JS requests back to three.
+
+| Installed cache, 4× CPU, ms | 2.9.37 first | E1 first | 2.9.37 return | E1 return |
+| --- | ---: | ---: | ---: | ---: |
+| Practice Sessions | 30 | 117 | 31 | 31 |
+| Piece Library | 48 | 82 | 31 | 32 |
+| Piano Rolodex | 32 | 34 | 31 | 32 |
+| Staff Builder | 34 | 34 | 31 | 32 |
+| Melody | 148 | 165 | 48 | 45 |
+| Ear Training | 47 | 65 | 24 | 20 |
+| Chromatic Tuner | 31 | 33 | 27 | 31 |
+| MIDI Diagnostic | 46 | 51 | 31 | 31 |
+| Flashcards | 46 | 47 | 31 | 29 |
+| Sequences | 39 | 41 | 31 | 32 |
+| Improv | 383 | 108 | 31 | 32 |
+
+These seven-profile medians measure navigation click through a painted feature. Each feature was visited twice from Free Play, in table order, in the same document. Later modes could reuse imports from earlier visits. Practice Sessions now pays for its first library read and hosted engines on entry (109–125 ms). Piece Library took 80–98 ms after Practice Sessions. Melody had the widest first-entry range at 133–183 ms, including its existing setup rendering.
+
+Five additional pairs alternated the two builds with a 10 Mbit/s link, 40 ms latency and 4× CPU slowdown. Cold native-worker Free Play startup fell from **1,469 ms** (1,426–1,545) to **1,186 ms** (1,153–1,266). Each destination then had its own fresh document. After Free Play rendered, the feature was opened over the limited link with HTTP cache and worker bypassed, then revisited. This exposes the cost when a feature is the first one chosen and its chunks must cross the network.
+
+| Independent destination | 2.9.37 first ms | E1 first ms | E1 return ms | E1 first-entry gzip JS bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Practice Sessions | 76 | 286 | 31 | 180,240 |
+| Piece Library | 99 | 339 | 29 | 219,412 |
+| Piano Rolodex | 83 | 322 | 35 | 219,412 |
+| Staff Builder | 109 | 359 | 31 | 219,412 |
+| Melody | 273 | 334 | 66 | 37,886 |
+| Ear Training | 104 | 143 | 31 | 7,624 |
+| Chromatic Tuner | 77 | 124 | 31 | 6,171 |
+| MIDI Diagnostic | 110 | 171 | 32 | 7,639 |
+| Flashcards | 165 | 224 | 49 | 9,613 |
+| Sequences | 195 | 238 | 49 | 16,049 |
+| Improv | 459 | 277 | 40 | 46,143 |
+
+On this link the 284 ms cold-start saving comes with a 210 ms first-entry increase for Practice Sessions and 238–251 ms for the three score workspaces. All three score destinations use the same import. Switching among them avoids that second transfer. Melody showed the largest spread, 185–419 ms on baseline and 291–402 ms with E1. Installed-cache visits and subsequent entries measure a different user experience. Physical-device timings remain pending.
+
+#### Offline payload and ownership
+
+| Production output, bytes unless specified | 2.9.37 | E1 |
+| --- | ---: | ---: |
+| Total dist | 8,457,655 | 8,472,286 |
+| Workbox manifest entries / distinct URLs | 36 / 32 | 53 / 49 |
+| Distinct precache asset bytes | 8,439,680 | 8,452,947 |
+| Instrument WAV files / bytes | 12 / 5,721,616 | 12 / 5,721,616 |
+
+Workbox lists four icon URLs twice. Distinct precache bytes increased by 13,267 (0.16%) during background installation. Chromium found every emitted JS and WAV in Cache Storage. A native installed standalone window launched with the origin unavailable, opened all modes twice with HTTP caching disabled, and relaunched directly into remembered Melody awaiting Start.
+
+The final 2.9.38 build, including What’s New entry 33, has **1,411,644 raw / 779,546 gzip bytes** across the three startup scripts. Its distribution totals **8,472,537 bytes** and its 53 manifest entries cover 49 distinct URLs totaling **8,453,198 bytes**. Release metadata adds 52 gzip bytes to the measured startup payload. The VexFlow preload and all 12 instrument samples match the measured build.
+
+The native worker upgrade from 2.9.37 to the final 2.9.38 build waited while the old tab held an unsaved preset. Deferring the update and canceling Reload preserved the same editor input. Saving and explicitly confirming Reload reopened the saved preset and offered only entry 33. After acknowledgment, the test opened Melody, rolled the worker back to 2.9.37 and returned to 2.9.38. Both builds reopened Melody awaiting Start and retained the entry 33 receipt. All 32 earlier catalog entries match committed 2.9.37.
+
+The production checks exercised a pending score import during navigation, all remembered destinations, a failed chunk followed by successful same-document Retry, an unsaved preset and a retained legacy exercise. One synthetic MIDI connection served Free Play, a weekly exercise and Free Play again. The same weekly queue returned with one interrupted attempt and one credited unit. A3, all five A4 fixture profiles (400 acknowledged preset additions), migration failures, A6 including native site-data denial, A8 and four U1/U2 dialog viewports passed. The recording integration suite checked pending terminal writes, Cancel/Discard, and shared score drafts. [Reproduction commands](../TESTING.md#application-loading-and-installed-offline-entry-e1)
+
+The final lifecycle tests used controlled promises to cover simultaneous StrictMode mounts, departure before success or rejection, return during the pending import, and rejection followed by explicit Retry. The first render of the shared score workspace received the latest Piano Rolodex destination and visit. In production Chromium, opening Staff Builder saved Piece Library as the U11 destination. The next cold document entered Piece Library directly, with no editor or Free Play mount. Practice Sessions still opens its first library on entry and retains its host across navigation.
+
+The implementation pass covered 221 tests in 11 focused files. The final 2.9.38 release pass covered 177 tests in 14 focused files. Full `pnpm verify` passed **5,107 tests in 334 files**, lint, type checking and the production PWA build. The maintained loading lifecycle, feature recovery and worker upgrade checks passed against that build.
+
+**Human QA.** On the target device, play a note immediately after launch. Make an unsaved preset, start its legacy exercise, switch modes and return. Leave a partially completed weekly exercise and check its saved progress. Install online, close Prelude, disconnect, launch into a remembered mode and open a previously unused score or audio feature. Confirm readiness, MIDI handoff and actual instrument sound.
 
 ### E2 — P2: Persist changed records instead of repeatedly serializing all music
 

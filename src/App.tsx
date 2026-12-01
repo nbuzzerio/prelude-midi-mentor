@@ -4,18 +4,11 @@ import { StandalonePreferences } from "./hooks/use-practice-preference";
 import { preferenceNotice, readPracticeDestination, rememberPracticeDestination, subscribePreferenceNotice } from "./lib/practice-preferences";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 
-import FlashcardSession from "./features/flashcards/components/flashcard-session";
-import SequenceSession from "./features/sequences/components/sequence-session";
 import FreeplaySession from "./features/freeplay/freeplay-session";
-import EarTrainingSession from "./features/ear-training/components/ear-training-session";
-import StaffBuilderSession, { type ScoreDestination } from "./features/staff-builder/components/staff-builder-session";
+import type { ScoreDestination } from "./features/staff-builder/components/staff-builder-session";
 import type { RolodexEntry } from "./features/piece-practice/rolodex/rolodex-types";
 import { useFocusMode } from "./hooks/use-focus-mode";
 import { MidiProvider } from "./components/midi/midi-provider";
-import MelodySession from "./features/melody/components/melody-session";
-import PracticeSessionBuilder from "./features/practice-session/components/practice-session-builder";
-import MidiDiagnostic from "./components/midi/midi-diagnostic";
-import TunerSession from "./features/tuner/components/tuner-session";
 import type { ImprovDepartureGuard } from "./features/improv/components/improv-workspace";
 import { version } from "../package.json";
 import { RUNNING_BUILD } from "./lib/build-identity";
@@ -24,7 +17,16 @@ import { AppUpdateNotices } from "./features/app-update/components/app-update-no
 import { ExportSettingsDialog } from "./components/export-settings-dialog";
 
 type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
-const ImprovWorkspace = retryableLazy(() => import("./features/improv/components/improv-workspace"), <p role="status" className="p-4 text-white">Opening Improv…</p>);
+const opening = (name: string) => <p role="status" className="p-4 text-white">Opening {name}…</p>;
+const FlashcardSession = retryableLazy(() => import("./features/flashcards/components/flashcard-session"), opening("Flashcards"));
+const SequenceSession = retryableLazy(() => import("./features/sequences/components/sequence-session"), opening("Sequences"));
+const EarTrainingSession = retryableLazy(() => import("./features/ear-training/components/ear-training-session"), opening("Ear Training"));
+const StaffBuilderSession = retryableLazy(() => import("./features/staff-builder/components/staff-builder-session"), opening("score workspace"));
+const MelodySession = retryableLazy(() => import("./features/melody/components/melody-session"), opening("Melody"));
+const PracticeSessionBuilder = retryableLazy(() => import("./features/practice-session/components/practice-session-builder"), opening("Practice Sessions"));
+const MidiDiagnostic = retryableLazy(() => import("./components/midi/midi-diagnostic"), opening("MIDI Diagnostic"));
+const TunerSession = retryableLazy(() => import("./features/tuner/components/tuner-session"), opening("Chromatic Tuner"));
+const ImprovWorkspace = retryableLazy(() => import("./features/improv/components/improv-workspace"), opening("Improv"));
 const modeNames: Record<PracticeSection, string> = {
   "staff-builder": "Staff Builder", "piece-library": "Piece Library", "piano-rolodex": "Piano Rolodex",
   flashcards: "Flashcards", sequence: "Sequences", freeplay: "Free Play", "ear-training": "Ear Training",
@@ -40,6 +42,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
   const [practiceSection, setPracticeSection] =
     useState<PracticeSection>(readPracticeDestination);
   const [awaitingStart, setAwaitingStart] = useState(practiceSection === "flashcards" || practiceSection === "sequence");
+  const [visitedPractice, setVisitedPractice] = useState(practiceSection === "practice-session");
   const [practiceRunActive, setPracticeRunActive] = useState(false);
   const [scoreVisit, setScoreVisit] = useState(0);
   const [passageDraft, setPassageDraft] = useState<RolodexEntry>();
@@ -59,6 +62,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
       setFeatureFailed(false);
       setPassageDraft(draft);
       if (next === practiceSection) setScoreVisit(visit => visit + 1);
+      if (next === "practice-session") setVisitedPractice(true);
       setPracticeSection(next);
     };
     const leavingScores = next !== "staff-builder" && next !== "piece-library" && next !== "piano-rolodex";
@@ -282,12 +286,12 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
       </nav>
 
       <PracticePreferenceStatus />
-      <div hidden={practiceSection !== "practice-session"}>
+      {visitedPractice && <div hidden={practiceSection !== "practice-session"}>
         <FeatureBoundary name="Practice Sessions" active={practiceSection === "practice-session"} onFailure={() => setPracticeRunActive(false)}
           exitLabel="Return to Free Play" onExit={() => changeSection("freeplay")}>
           <PracticeSessionBuilder active={practiceSection === "practice-session"} onActiveRunChange={setPracticeRunActive} />
         </FeatureBoundary>
-      </div>
+      </div>}
       <StandalonePreferences.Provider value={true}>
         {awaitingStart ? <section className="mx-auto grid max-w-xl gap-4 rounded-xl bg-zinc-900 p-5 text-white">
           <h1 className="text-2xl font-bold">{practiceSection === "flashcards" ? "Flashcards" : "Sequences"}</h1>

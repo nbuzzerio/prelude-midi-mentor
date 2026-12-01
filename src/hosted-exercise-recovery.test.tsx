@@ -102,12 +102,12 @@ it("releases a hidden legacy exercise without moving foreground focus or complet
   localStorage.setItem(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, JSON.stringify({ schemaVersion: 2, presets: [preset], curricula: [], lastUsedPresetId: preset.id }));
   render(<App />, { onCaughtError: () => {} });
   click("Practice Sessions");
-  fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Local daily notes" } });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Preset name" }, { timeout: 10000 }), { target: { value: "Local daily notes" } });
   click("Start Practice"); playTarget();
   const [firstOwner] = grants;
   const tuner = screen.getByRole("button", { name: "Chromatic Tuner" });
   fireEvent.click(tuner); tuner.focus();
-  expect(screen.getByText("End the active Practice Session before listening.")).toBeTruthy();
+  expect(await screen.findByText("End the active Practice Session before listening.")).toBeTruthy();
   failCard();
   expect(document.activeElement).toBe(tuner);
   expect(grants.size).toBe(0);
@@ -134,7 +134,7 @@ it("releases a mounted weekly exercise, retains its definition and records only 
   try {
     await programs.save(candidate.value, null);
     render(<App />, { onCaughtError: () => {} });
-    click("Practice Sessions"); click("View saved programs");
+    click("Practice Sessions"); fireEvent.click(await screen.findByRole("button", { name: "View saved programs" }, { timeout: 10000 }));
     fireEvent.click(await screen.findByRole("button", { name: "Flexible foundations · Revision 1" }));
     const start = async () => {
       fireEvent.click(await screen.findByRole("button", { name: "Practice current revision" }));
@@ -164,5 +164,15 @@ it("releases a mounted weekly exercise, retains its definition and records only 
     playTarget();
     const history = await attempts.list(candidate.value.programId);
     expect(history.map(row => row.kind === "attempt" && row.outcome).sort()).toEqual(["in-progress", "interrupted"]);
+    // V2 retains the queue and checkpoints the interrupted exercise on departure.
+    const queue = screen.getByRole("region", { name: "Weekly program practice" });
+    click("Chromatic Tuner");
+    expect(await screen.findByRole("button", { name: "Start Listening" })).toHaveProperty("disabled", false);
+    expect(grants.size).toBe(0);
+    click("Practice Sessions");
+    expect(screen.getByRole("region", { name: "Weekly program practice" })).toBe(queue);
+    expect(screen.queryByRole("region", { name: "Active Practice Session" })).toBeNull();
+    await waitFor(async () => expect((await attempts.list(candidate.value.programId)).filter(row =>
+      row.kind === "attempt" && row.closed && row.outcome === "interrupted" && row.prescribedUnits === 1)).toHaveLength(2));
   } finally { attempts.close(); programs.close(); }
 });

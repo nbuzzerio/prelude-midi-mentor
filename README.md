@@ -511,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.37 release candidate
+## Current Status — v2.9.38 release candidate
 
-The application version is **2.9.37**, derived from `package.json`. What’s New entry 32 covers retrying a failed practice screen or Study View and switching modes without reloading. Owner acceptance and Git integration are pending. [A8 audit](./docs/audits/2026-11-06-application-audit.md#a8--p2-feature-failures-lack-containment-and-recovery) · [Production recovery checks](./docs/TESTING.md#feature-recovery-in-production-chromium)
+The application version is **2.9.38**, derived from `package.json`. What’s New entry 33 reads “Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation.” Consolidated physical-device QA and owner acceptance are pending. [E1 measurements and first-entry costs](./docs/audits/2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions) · [Production loading checks](./docs/TESTING.md#application-loading-and-installed-offline-entry-e1)
 
 An unsaved legacy preset lasts for the current tab. Before closing or reloading, download its library JSON or copy the text. After restoring site storage, use the file as a reference to recreate the preset in Legacy Practice Sessions and choose **Save**. **Import Weekly Plan** accepts a different document format. The backup contains preset definitions and library metadata. The temporary practice report is available separately from the session summary.
 
