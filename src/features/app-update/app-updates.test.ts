@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(35);
+    expect(APP_UPDATES).toHaveLength(36);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -239,7 +239,8 @@ describe("curated product updates", () => {
     { sequence: 32, id: "2026-11-30-feature-recovery", date: "2026-11-30", releaseVersion: "2.9.37", announcement: "If a practice screen or Study View can’t open, you can retry it or switch modes without reloading Prelude." },
     { sequence: 33, id: "2026-12-01-feature-loading", date: "2026-12-01", releaseVersion: "2.9.38", announcement: "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation." },
     { sequence: 34, id: "2026-12-01-notation-rendering", date: "2026-12-01", releaseVersion: "2.9.39", announcement: "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes." },
-    { sequence: 35, id: "2026-12-01-retained-legacy-midi", date: "2026-12-01", releaseVersion: version, announcement: "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play." },
+    { sequence: 35, id: "2026-12-01-retained-legacy-midi", date: "2026-12-01", releaseVersion: "2.9.40", announcement: "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play." },
+    { sequence: 36, id: "2026-12-01-practice-history", date: "2026-12-01", releaseVersion: version, announcement: "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too." },
   ])("offers entry $sequence on upgrade and honors its acknowledgment on rollback and return", ({ sequence, id, date, releaseVersion, announcement }) => {
     const catalog = APP_UPDATES.slice(0, sequence), previous = catalog.slice(0, -1);
     const last = previous.at(-1)!, release = catalog.at(-1)!;

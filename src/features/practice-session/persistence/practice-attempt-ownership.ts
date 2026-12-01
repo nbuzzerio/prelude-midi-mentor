@@ -14,10 +14,12 @@ export class PracticeAttemptOwnership {
       }).catch(reject);
     });
   }
-  async recover(store: Pick<IndexedDbPracticeAttempts, "save" | "list">, programId: string, atMs: number): Promise<readonly ProgramHistoryRecord[]> {
+  async recover(store: Pick<IndexedDbPracticeAttempts, "save" | "list" | "refreshAfterRecovery">, programId: string, atMs: number): Promise<readonly ProgramHistoryRecord[]> {
     const rows = await store.list(programId);
+    let checkedOwnership = false;
     for (const row of rows.filter((value): value is ProgramAttempt => value.kind === "attempt" && !value.closed).slice(0, 100)) {
       if (!this.manager() && row.leaseUntilMs > atMs) continue;
+      checkedOwnership = true;
       const release = await this.acquire(row.attemptId); if (!release) continue;
       try {
         const at = new Date(Math.max(atMs, Date.parse(row.updatedAt))).toISOString();
@@ -27,6 +29,6 @@ export class PracticeAttemptOwnership {
         if (!(error instanceof Error) || !("reason" in error) || error.reason !== "conflict") throw error;
       } finally { release(); }
     }
-    return store.list(programId);
+    return checkedOwnership ? store.refreshAfterRecovery(programId, rows) : rows;
   }
 }

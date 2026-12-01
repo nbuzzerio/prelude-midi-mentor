@@ -49,7 +49,10 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
   const acceptanceRead = useRef<Promise<RolodexAcceptance | null>>(Promise.resolve(null));
   useEffect(() => {
     let active = true;
-    acceptanceRead.current = store.list().then(list => list.acceptance ?? null, () => null);
+    acceptanceRead.current = store.readAcceptance().catch(() => {
+      if (active) setNotice("Physical acceptance could not be loaded. Reopen this passage to retry. Practice can continue without qualification.");
+      return null;
+    });
     void acceptanceRead.current.then(value => { if (active) setAcceptance(value); });
     return () => { active = false; };
   }, [store]);

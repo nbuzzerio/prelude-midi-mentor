@@ -70,7 +70,7 @@ class FakeTransaction {
           const name = this.factory.requestError.name; this.factory.requestError = null; throw new DOMException("Injected request failure", name);
         }
         req.result = structuredClone(action());
-        if (method === "getAll" || method === "get") this.factory.onRead?.(store, method,
+        if (method === "getAll" || method === "get" || method === "getAllKeys") this.factory.onRead?.(store, method,
           Array.isArray(req.result) ? req.result.length : Number(req.result !== undefined));
         req.onsuccess?.();
       } catch (error) {
@@ -106,7 +106,10 @@ class FakeTransaction {
       delete: (key: Key) => this.enqueue(name, "delete", () => { table().delete(encoded(key)); return undefined; }),
       index: (index: string) => {
         const definition = schema.indexes.get(index); if (!definition) throw new DOMException("Missing index", "NotFoundError");
-        return { getAll: (query?: Key, count?: number) => this.enqueue(name, "getAll", () => all(query, count, definition.keyPath)) };
+        return {
+          getAll: (query?: Key, count?: number) => this.enqueue(name, "getAll", () => all(query, count, definition.keyPath)),
+          getAllKeys: (query?: Key, count?: number) => this.enqueue(name, "getAllKeys", () => all(query, count, definition.keyPath).map(value => keyOf(value, schema.keyPath))),
+        };
       },
     } as unknown as IDBObjectStore;
   }

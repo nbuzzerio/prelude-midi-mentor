@@ -7,6 +7,15 @@ export class PracticeAttemptStorageError extends Error {
 }
 const failure = (error: unknown) => error instanceof PracticeAttemptStorageError ? error : new PracticeAttemptStorageError("storage", "Weekly history could not be saved or loaded. Existing data is retained. Keep pending results and retry.");
 function parse(value: unknown) { try { return parseProgramHistoryRecord(value); } catch (error) { throw new PracticeAttemptStorageError("corrupt", error instanceof Error ? error.message : "Saved history is invalid; nothing was changed."); } }
+function checkCount(count: number) {
+  if (count > L.records) throw new PracticeAttemptStorageError("limit", "Weekly history exceeds its supported bound.");
+}
+function parseRows(rows: unknown[], programId: string) {
+  checkCount(rows.length);
+  const values = rows.map(parse);
+  if (values.some(value => value.programId !== programId)) throw new PracticeAttemptStorageError("corrupt", "Weekly history identity is inconsistent.");
+  return values;
+}
 const base = (value: ProgramAttempt) => {
   const { outcome: _outcome, closed: _closed, updatedAt: _updated, endedAt: _ended, activeDurationMs: _active, prescribedDurationMs: _prescribed,
     bonusDurationMs: _bonus, prescribedUnits: _units, bonusUnits: _bonusUnits, metrics: _metrics, targetMetrics: _targetMetrics, writeVersion: _version, leaseUntilMs: _lease, ...identity } = value;
@@ -70,10 +79,37 @@ export class IndexedDbPracticeAttempts {
     }));
   }
   list(programId: string): Promise<readonly ProgramHistoryRecord[]> {
-    return this.transaction("readonly", (store, read, done) => read(store.index("programId").getAll(programId, L.records + 1), (rows: unknown[]) => {
-      if (rows.length > L.records) throw new PracticeAttemptStorageError("limit", "Weekly history exceeds its supported bound.");
-      const values = rows.map(parse); if (values.some(value => value.programId !== programId)) throw new PracticeAttemptStorageError("corrupt", "Weekly history identity is inconsistent."); done(values);
-    }));
+    return this.transaction("readonly", (store, read, done) =>
+      read(store.index("programId").getAll(programId, L.records + 1), rows => done(parseRows(rows, programId))));
+  }
+  /** Only for the validated snapshot from this recovery operation. save() seals skips and closed attempts. */
+  refreshAfterRecovery(programId: string, snapshot: readonly ProgramHistoryRecord[]): Promise<readonly ProgramHistoryRecord[]> {
+    const sealed = new Map(snapshot.filter(row => row.kind === "skip" || row.closed).map(row => [row.recordId, row]));
+    return this.transaction("readonly", (store, read, done) => {
+      const index = store.index("programId");
+      read(index.getAllKeys(programId, L.records + 1), keys => {
+        checkCount(keys.length);
+        const values: ProgramHistoryRecord[] = [];
+        const missing: number[] = [];
+        keys.forEach((key, i) => {
+          const existing = typeof key === "string" && sealed.get(key);
+          if (existing) values[i] = existing; else missing.push(i);
+        });
+        // Use one bulk read if most of an active queue or a large import needs validation.
+        if (missing.length > L.queue) {
+          read(index.getAll(programId, L.records + 1), rows => done(parseRows(rows, programId)));
+          return;
+        }
+        if (!missing.length) { done(values); return; }
+        let pending = missing.length;
+        for (const i of missing) read(store.get(keys[i]!), raw => {
+          const row = parse(raw);
+          if (row.programId !== programId || row.recordId !== keys[i]) throw new PracticeAttemptStorageError("corrupt", "Weekly history identity is inconsistent.");
+          values[i] = row;
+          if (--pending === 0) done(values);
+        });
+      });
+    });
   }
   close() { this.closed = true; void this.opening?.then(db => db.close(), () => {}); }
 }

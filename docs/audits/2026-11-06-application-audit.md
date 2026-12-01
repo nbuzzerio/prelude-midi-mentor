@@ -485,9 +485,76 @@ The provider's token check already protected a newer registration from late clea
 
 ### E5 — P2: Query the needed history instead of loading entire collections
 
-Weekly recovery reads all program attempts and repeats the read (`practice-attempt-indexeddb.ts:73`, `practice-attempt-ownership.ts:18,30`), although the visible history is limited. Rolodex operations use full `getAll` and repeated validation even for targeted changes (`rolodex-store.ts:59,86`).
+**2.9.41 release candidate, compared with committed 2.9.40 (`1e8a739`).** The program index already isolated other programs. Recovery fetched, validated and cloned the selected program's complete history twice even when all attempts were closed. The 50 displayed records are only a presentation limit. Coverage and completed, incomplete and skipped counts need the entire selected week across revisions. The date picker can select earlier weeks. Recovery must also detect unfinished checkpoints outside the displayed week.
 
-Use indexed status/program/date queries, cursor pages, and targeted records while retaining corruption checks, aggregate budgets, and transactional acknowledgements. The continuous-history cursor implementation is a useful local precedent. Benchmark realistic histories and near-capacity data; avoid a new shared persistence abstraction solely to remove code duplication.
+Weekly Practice now uses one validated snapshot when there is no ownership check to await. After a lock decision or attempted recovery write, it reads the selected program's current primary keys in one readonly transaction. It reuses previously validated skips and closed attempts, which every supported writer treats as immutable. It fetches all open or newly discovered records by key in that transaction, including concurrent checkpoints, and preserves index order. More than 100 needed values uses one bulk read. The snapshot lasts for one recovery operation. The first read still rejects invalid or unsupported program history before attempting a repair. A failed refresh shows unknown coverage and supports Retry. A departed selection cannot display a late result. Attempt IDs, leases, frozen exercises, version checks, prescribed and bonus credit, queue selection and daily scheduling retain their existing contracts.
+
+Piano Rolodex reads the physical-acceptance setting directly when opening a frozen passage. Deletion reads the specified ID and checks its revision before committing. The initial fingerprint check for a native result reads one entry. Its write still rechecks acceptance, music identity and all entries in the same transaction. Save, import, progress and reactivation still validate the full library for aggregate serialized bytes and malformed evidence. Save computes the proposed duplicate key once and compares full musical keys only where range and BPM match. The library screen still refreshes its full listing after a mutation to include concurrent changes. Listing, export, backup, repertoire selection and suggestions still see their full inputs. Program definitions and the separate Piece Practice run store are outside this history change. Improv retains E8.
+
+**Native Chromium comparison.** Production Vite builds of both revisions used the same test-only validator timers. Chromium 159.0.8154.6 on Windows ran at 4× CPU throttling. Each build and size used a fresh profile, one volume pass and three timed warm passes. Small stores held 12 Weekly records (10 selected) and 4 passages. Large stores held 9,600 of 10,000 Weekly records (7,680 selected) and 248 of 256 passages. The fixture includes two programs, two revisions, two weeks, tied timestamps and both completed and interrupted attempts. The orphan workload starts with one expired checkpoint. Entries contain four frozen measures. Byte counts are UTF-8 JSON equivalents of returned values and keys, measured separately from timing. They do not measure disk or wire bytes.
+
+| Large store operation | IDB requests before → after | Values returned | Extra keys returned | Validator calls | Returned bytes before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Weekly recovery, sealed / open history UI | 2 → 1 | 15,360 → 7,680 | 0 | 15,360 → 7,680 | 18,539,522 → 9,269,761 |
+| Weekly recovery, one orphan | 4 → 5 | 15,361 → 7,682 | 7,680 | 15,362 → 7,683 | 18,540,687 → 9,395,008 |
+| Rolodex acceptance (setting absent) | 2 → 1 | 248 → 0 | 0 | 248 → 0 | 721,138 → 0 |
+| Rolodex rename | 3 → 3 | 248 → 248 | 0 | 250 → 250 | 721,138 → 721,138 |
+| Rolodex delete | 3 → 3 | 248 → 1 | 0 | 1 → 1 | 721,145 → 2,912 |
+
+Small-store request counts followed the same pattern. Sealed recovery and opening coverage returned 20 → 10 values. Orphan recovery returned 21 → 12 values plus 10 keys, with 22 → 13 validations. Acceptance returned 4 → 0 passage values, rename 4 → 4, and removal 4 → 1. The fixtures approach the record ceilings. Larger frozen scores or records near the byte ceilings may behave differently.
+
+| Operation | Small baseline ms, median [min–max] | Small E5 | Large baseline ms, median [min–max] | Large E5 |
+| --- | ---: | ---: | ---: | ---: |
+| Weekly recovery, sealed | 6.0 [2.1–9.8] | 4.3 [4.0–6.6] | 2,451 [2,420–2,636] | 1,278 [1,235–1,490] |
+| Weekly recovery, one orphan | 8.6 [7.3–10.6] | 6.7 [6.2–6.8] | 2,594 [2,319–3,030] | 1,238 [1,229–1,334] |
+| Open Weekly Practice to acknowledged coverage | 43.8 [42.9–44.0] | 47.9 [44.8–63.5] | 2,309 [2,248–2,395] | 1,172 [1,159–1,263] |
+| Read Rolodex acceptance | 10.4 [5.9–11.3] | 1.9 [1.8–12.9] | 119 [118–138] | 3.6 [3.2–4.7] |
+| Rename passage, store operation | 12.5 [11.8–12.8] | 13.1 [11.3–14.4] | 212 [175–276] | 159 [139–183] |
+| Delete passage, store operation | 3.5 [3.2–4.0] | 4.1 [3.1–5.8] | 26.1 [26.0–27.1] | 3.2 [3.2–3.3] |
+
+| Large store operation | Median summed read-request wait, ms | Median synchronous validation, ms | Median main-thread blocking above 50 ms, ms |
+| --- | ---: | ---: | ---: |
+| Weekly recovery, sealed | 359 → 171 | 1,677 → 902 | 1,989 → 1,057 |
+| Weekly recovery, one orphan | 356 → 189 | 1,873 → 836 | 2,122 → 955 |
+| Open Weekly Practice to acknowledged coverage | 340 → 175 | 1,612 → 793 | 1,827 → 904 |
+| Rolodex acceptance | 8.2 → 0.2 | 92.1 → 0 | 59 → 0 |
+| Rolodex rename | 10.7 → 8.6 | 92.7 → 111.9 | 152 → 98 |
+| Rolodex delete | 7.2 → 0.4 | 1.7 → 0.8 | 0 → 0 |
+
+Request wait includes dispatch to the browser success listener and may overlap other work. Validation includes cloning by the real validators. The UI measurement includes entry, rendering and browser polling at 30 ms intervals. The other measurements cover store calls through acknowledgment, plus the Weekly progress projection where applicable. Small-store UI, rename and deletion showed no latency gain. The integrity scan still produces about a second of large-store blocking at 4×. The existing indexes contain neither week nor closed status. Adding those indexes would require an IndexedDB upgrade and rollback decisions for installed clients. Weekly remains v1 and Rolodex v2.
+
+**Correctness and retention.** Across builds the large selected week had 1,280 completed and 1,280 incomplete attempts. All aggregate fields and the exact IDs/order of its 50 recent records agreed. Independent connections hashed all Weekly records and every bystander passage before and after the repeated workloads, then checked the same evidence on a fresh service-worker-controlled offline page. The orphan closed exactly once per seeded case. Concurrent native writes admitted one edit from a shared revision, one copy of a duplicate prescription, and exactly one insertion at each database's final slot. A corrupt target, failed read or failed commit retains its error and retry path. After four navigation rounds and forced GC, large-profile JS heap moved from 4.86 to 5.08 MiB on baseline and 4.85 to 5.07 MiB on E5. Both held 488 DOM nodes and 215 listeners at every sample. These short observations do not establish long-session or physical-device memory behavior.
+
+**Owner QA.** Open a populated Weekly program, switch to an older week and back, and compare exercise counts and recent records. Switch programs A → B → A and refresh. The final view should show unknown coverage until its own read settles. Interrupt a Weekly exercise, reopen it and confirm one interrupted attempt with the original progress. Open a saved passage, change its nickname and remove it from a disposable library. Reopen the installed app offline and check both histories. Physical-device acceptance remains deferred. [Benchmark instructions](../TESTING.md#targeted-practice-history-in-production-chromium-e5)
+
+**Implementation verification.** Focused persistence, recovery, history UI, backup, retained MIDI and Piece Practice suites passed **361 tests in 12 files**. Full `pnpm verify` passed **5,138 tests in 334 files**, lint, TypeScript and the ordinary production build (53 precache entries, 8,256.87 KiB). Production Chromium also passed the retained-MIDI, loading lifecycle, feature recovery, storage-failure and competing Piece Practice writer checks, including a browser restart offline.
+
+**Final integrity review.** The Weekly attempt database shipped in 2.9.21 (`2e5cbe6`). Its v1 store source was identical through `1e8a739`, and the candidate retains the identical `save` implementation. New starts, checkpoints, explicit skips and recovery all use that writer. Exact retries acknowledge existing data. A valid replacement that differs from a stored skip or closed attempt conflicts before a put. Weekly imports save definitions or presets. They have no attempt-history writer. A checkpoint marked completed but still open remains mutable during bonus practice and is reread after a lock decision. Tests exercised a held lock, updated active progress, a concurrently closed attempt, and arrivals in both the selected and an unrelated program.
+
+**Final query lifecycle review.** Two regressions reproduced an earlier A acknowledgment reappearing during A → B → A while the new A read was pending. The first displayed a prior success and the second displayed a prior error. The history component now associates each result with the specific query that issued it. Pending selections and explicit Refresh display unknown coverage. Deterministic tests cover older results settling after the latest acknowledgment, consecutive refreshes, unmount and reopening. In-memory query results are scoped to the mounted view and its recovery operation.
+
+**Final duplicate review.** Range endpoints and BPM are validated integers included in the canonical prescription key. The regression compares the save planner against full key equality for copies with distinct source and note identities, metadata changes, revised tempo, equal music in different measures, eligibility and differing music elsewhere in the score. A revision that returns to an existing prescription resolves to the original passage. Full-store parsing and the aggregate byte budget still apply before writes that can grow the library.
+
+**2.9.41 release verification.** Focused suites passed **440 tests in 14 files**. Full `pnpm verify` passed **5,146 tests in 334 files**, lint, TypeScript and the ordinary production build (53 precache entries, 8,257.11 KiB). Vitest emitted no expected fault-injection errors or unmocked confirmation warnings. The final production profile matched committed 2.9.40 for both fixture sizes, including aggregate fields and the exact order of the recent rows. At the larger size, closed recovery read 7,680 records once. Orphan recovery retrieved 7,682 values and 7,680 keys. The independent reader, offline history UI and competing writers at both size ceilings passed. The before-and-after timing comparison above remains the implementation measurement.
+
+The ordinary release build passed installed offline entry to every mode twice, retained MIDI, feature recovery and competing Piece Practice writers. In one native service-worker profile, canceling Reload on 2.9.40 preserved an edited preset. Saving it and activating 2.9.41 restored the preset and displayed only announcement 36. Acknowledgment survived rollback and return. All 35 earlier catalog entries matched their committed objects. Physical-device acceptance remains deferred.
+
+#### E5 changed files
+
+| Files | Responsibility |
+| --- | --- |
+| `package.json`, `README.md` | Set the authoritative candidate version and describe release status, remaining full reads and owner QA. |
+| `app-updates.ts`, `app-updates.test.ts`, `tests/browser/application-loading.mjs` | Append announcement 36, test catalog acknowledgment and exercise the actual worker upgrade, rollback and return. |
+| `practice-attempt-indexeddb.ts`, `practice-attempt-ownership.ts` | Read current program membership and changed checkpoints, and avoid duplicate reads when recovery has no work. |
+| `practice-program-history.tsx`, `practice-program-history.test.tsx` | Tie visible coverage and failures to the active query and test refresh and selection races. |
+| `practice-attempt-indexeddb.test.ts`, `improv-indexeddb-fake.ts` | Test ordered keys, lock conflicts, concurrent arrivals, corruption and read failure. The shared test database implements index key reads. |
+| `rolodex-store.ts`, `rolodex-types.ts` | Scope reads to settings, one passage or the full library. Expose the setting read and reduce repeated musical key generation. |
+| `rolodex-practice.tsx`, `rolodex-practice.test.tsx` | Capture the setting for a frozen passage, keep a pending read associated with the attempt and report a failed read with a reopening path. |
+| `rolodex-store.test.ts` | Verify targeted records, safe deletion and full integrity checks before writing progress. |
+| `rolodex-editor.test.tsx`, `rolodex-library.test.tsx`, `practice-program-morning.test.tsx` | Supply the settings-read method on injected Rolodex stores. |
+| `tests/browser/build-history-profile.mjs`, `tests/browser/fixtures/history-profile.mjs` | Build an isolated measured app, populate native databases, compute independent hashes and race writers. |
+| `tests/browser/history-retrieval.mjs`, `tests/browser/piece-practice-writers.mjs` | Measure real browser operations and run online and offline correctness checks through the existing local runner. |
+| `docs/TESTING.md`, application audit, prioritized backlog | Document reproduction commands, measurements, limitations and acceptance status. |
 
 ### E6 — P2/P3: Measure audio scheduling and main-thread contention
 

@@ -27,7 +27,7 @@ afterEach(() => { cleanup(); localStorage.clear(); capture.passage = null; captu
 const midi: AppMidiContextValue = { status: "connected", deviceName: TEST_INPUT.name, error: null, connectedInputs: [TEST_INPUT], connectMidi: async () => {}, registerConsumer: () => () => {} };
 function setup() {
   const entry = createEntry(testScore(), "piano", 0, 1, 77);
-  const store: RolodexStore = { list: async () => ({ entries: [entry], unavailableCount: 0 }), save: async e => ({ entry: e, duplicate: false }),
+  const store: RolodexStore = { readAcceptance: async () => null, list: vi.fn(), save: async e => ({ entry: e, duplicate: false }),
     remove: async () => {}, importEntries: async () => {}, acknowledge: vi.fn(async () => {}) };
   return { entry, store };
 }
@@ -37,6 +37,18 @@ function terminal(id = "attempt-1"): ContinuousAttempt {
     observedThroughMs: capture.passage!.durationMs + capture.passage!.tailMs, reason: null, attacks: [], assessment: assessContinuous(capture.passage!, []), terminalSaveAttempts: 1 };
 }
 describe("Rolodex A1 execution adapter", () => {
+  it("shows an unavailable acceptance read and retries on reopening the frozen passage", async () => {
+    const { entry, store } = setup();
+    store.readAcceptance = vi.fn<RolodexStore["readAcceptance"]>().mockRejectedValueOnce(Error("Unavailable")).mockResolvedValue(null);
+    const passage = <RolodexPractice entry={entry} store={store} onExit={vi.fn()} />;
+    const first = render(passage);
+    await screen.findByText(/Physical acceptance could not be loaded/);
+    first.unmount();
+    await act(async () => { render(passage); });
+    expect(screen.queryByText(/Physical acceptance could not be loaded/)).toBeNull();
+    expect(store.readAcceptance).toHaveBeenCalledTimes(2);
+    expect(store.list).not.toHaveBeenCalled();
+  });
   it("shares only the explicit A1 preference across standalone and hosted preparation", () => {
     const { entry, store } = setup(), host = { active: true, finished: false, onView: vi.fn(), onAcknowledged: vi.fn(), onDates: vi.fn() };
     const second = { id: "physical", name: "Same named piano" }, first = { id: "silent", name: "Same named piano" };
@@ -90,8 +102,8 @@ describe("Rolodex A1 execution adapter", () => {
   });
   it("preserves a pending pre-attempt acceptance read without retroactively enabling a run", async () => {
     const { entry, store } = setup();
-    let resolve!: (listing: Awaited<ReturnType<RolodexStore["list"]>>) => void;
-    store.list = () => new Promise(done => { resolve = done; });
+    let resolve!: (acceptance: Awaited<ReturnType<RolodexStore["readAcceptance"]>>) => void;
+    store.readAcceptance = () => new Promise(done => { resolve = done; });
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider>);
     fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
@@ -99,7 +111,8 @@ describe("Rolodex A1 execution adapter", () => {
     await act(async () => capture.view!({ phase: "starting", elapsedMs: 0, pulse: 0, attempt: { ...attempt, status: "started", endedAt: null, assessment: null }, save: "pending", error: null, midiNote: 60 }));
     await act(async () => capture.callback!(attempt)); expect(store.acknowledge).not.toHaveBeenCalled();
     const gate = { version: 1 as const, generation: "simulated-test-only", enabled: true, acceptedAt: "2026-10-19T12:00:00.000Z", inputId: TEST_INPUT.id, policy: entry.policy };
-    await act(async () => resolve({ entries: [entry], unavailableCount: 0, acceptance: gate }));
+    await act(async () => resolve(gate));
+    expect(store.list).not.toHaveBeenCalled();
     await waitFor(() => expect(store.acknowledge).toHaveBeenCalledWith(entry.id, expect.objectContaining({ summary: expect.objectContaining({ acceptance: gate }) })));
   });
   it("passes frozen music, range, BPM and exact policy without current-library lookup", () => {

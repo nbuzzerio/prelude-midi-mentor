@@ -25,6 +25,7 @@ export type RolodexEntry = Readonly<{
 export type RolodexListing = Readonly<{ entries: readonly RolodexEntry[]; unavailableCount: number; acceptance?: RolodexAcceptance | null }>;
 export type RolodexSaveResult = Readonly<{ entry: RolodexEntry; duplicate: boolean }>;
 export interface RolodexStore {
+  readAcceptance(): Promise<RolodexAcceptance | null>;
   list(): Promise<RolodexListing>;
   save(entry: RolodexEntry, expectedRevision: number | null): Promise<RolodexSaveResult>;
   remove(id: string, expectedRevision: number): Promise<void>;

@@ -7,7 +7,7 @@ import type { RolodexStore } from "./rolodex-types";
 import { piecePracticeRunStore } from "../persistence/piece-practice-runs";
 vi.mock("../continuous/continuous-score", () => ({ ContinuousScore: ({ measureIndex }: { measureIndex: number }) => <div>Authored measure {measureIndex + 1}</div> }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-const store = (save: RolodexStore["save"]): RolodexStore => ({ save, list: async () => ({ entries: [], unavailableCount: 0 }), remove: async () => {}, importEntries: async () => {}, acknowledge: async () => {} });
+const store = (save: RolodexStore["save"]): RolodexStore => ({ save, readAcceptance: async () => null, list: async () => ({ entries: [], unavailableCount: 0 }), remove: async () => {}, importEntries: async () => {}, acknowledge: async () => {} });
 describe("manual passage editor", () => {
   it("requires explicit instrument confirmation and no MIDI or performance", async () => {
     const entry = createEntry(testScore()), saved = vi.fn(), save = vi.fn(async () => ({ entry, duplicate: false }));

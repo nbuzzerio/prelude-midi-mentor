@@ -364,6 +364,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play.",
   ],
+}, {
+  id: "2026-12-01-practice-history",
+  sequence: 36,
+  title: "What's New in Prelude v2.9.41",
+  date: "2026-12-01",
+  version: "2.9.41",
+  changes: [
+    "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeImprovIndexedDb } from "../../improv/persistence/improv-indexeddb-fake";
 import { testAttempt, testSkip, testWallTime, testOwnership } from "../practice-program-test-fixtures";
 import { IndexedDbPracticeAttempts, PRACTICE_ATTEMPT_DATABASE as DB } from "./practice-attempt-indexeddb";
@@ -6,6 +6,85 @@ import { PracticeAttemptOwnership } from "./practice-attempt-ownership";
 let fake: FakeImprovIndexedDb, store: IndexedDbPracticeAttempts;
 beforeEach(() => { fake = new FakeImprovIndexedDb(); store = new IndexedDbPracticeAttempts(fake.factory); });
 describe("durable weekly attempt checkpoints", () => {
+  it("seals both skips and recovered attempts across writers, allowing identical retries", async () => {
+    const start = testAttempt(), skip = testSkip();
+    await store.save(start, null); await store.save(skip, null);
+    const rows = await testOwnership().recover(store, start.programId, testWallTime + 1000);
+    const terminal = rows.find(row => row.kind === "attempt");
+    if (terminal?.kind !== "attempt" || !terminal.closed) throw Error("Expected a recovered terminal checkpoint");
+    const other = new IndexedDbPracticeAttempts(fake.factory);
+    try {
+      expect(await other.save(skip, null)).toEqual(skip);
+      expect(await other.save(terminal, 0)).toEqual(terminal);
+      await expect(other.save({ ...skip, programRevision: 2 }, null)).rejects.toMatchObject({ reason: "conflict" });
+      await expect(other.save({ ...terminal, writeVersion: 2, prescribedUnits: 1 }, 1)).rejects.toMatchObject({ reason: "conflict" });
+      await expect(other.save({ ...start, writeVersion: 2 }, 1)).rejects.toMatchObject({ reason: "conflict" });
+      expect(await other.list(start.programId)).toEqual(rows);
+    } finally { other.close(); }
+  });
+  it("reads current active progress and selected-program arrivals while another writer holds the lock", async () => {
+    const start = testAttempt(), updated = { ...start, writeVersion: 1, prescribedUnits: 1 };
+    const skip = testSkip(), foreign = { ...testAttempt(1, "other-attempt"), programId: "other-program" };
+    await store.save(start, null);
+    const other = new IndexedDbPracticeAttempts(fake.factory);
+    const ownership = testOwnership();
+    vi.spyOn(ownership, "acquire").mockImplementationOnce(async () => {
+      await other.save(updated, 0); await other.save(skip, null); await other.save(foreign, null);
+      return null;
+    });
+    try {
+      expect(await ownership.recover(store, start.programId, testWallTime + 1000)).toEqual([updated, skip]);
+      expect(await store.list(foreign.programId)).toEqual([foreign]);
+    } finally { other.close(); }
+  });
+  it("reads a sealed program once and keeps other programs isolated", async () => {
+    const skip = testSkip();
+    await store.save(skip, null);
+    fake.set("records", "foreign", { programId: "other", schemaVersion: 99 }, DB);
+    const reads = fake.onRead = vi.fn();
+    expect(await testOwnership().recover(store, skip.programId, testWallTime)).toEqual([skip]);
+    expect(reads.mock.calls).toEqual([["records", "getAll", 1]]);
+  });
+  it("includes a new revision and a concurrent writer's checkpoint after a lock conflict", async () => {
+    const start = testAttempt(), skip = testSkip(), concurrent = new IndexedDbPracticeAttempts(fake.factory);
+    await store.save(skip, null); await store.save(start, null);
+    const terminal = { ...start, writeVersion: 1, outcome: "completed" as const, closed: true, endedAt: start.updatedAt, prescribedUnits: 1 };
+    const extra = { ...testAttempt(1, "another-attempt"), programRevision: 2 };
+    const ownership = testOwnership();
+    vi.spyOn(ownership, "acquire").mockImplementationOnce(async () => {
+      await concurrent.save(terminal, 0); await concurrent.save(extra, null);
+      return () => {};
+    });
+    const reads = fake.onRead = vi.fn();
+    const rows = await ownership.recover(store, start.programId, testWallTime + 1000);
+    expect(rows).toEqual([extra, terminal, skip]);
+    expect(reads.mock.calls.slice(-3)).toEqual([["records", "getAllKeys", 3], ["records", "get", 1], ["records", "get", 1]]);
+    expect(rows).toEqual(await concurrent.list(start.programId));
+    concurrent.close();
+  });
+  it("surfaces failed membership reads and invalid newly discovered evidence", async () => {
+    const skip = testSkip(); await store.save(skip, null);
+    const snapshot = await store.list(skip.programId);
+    fake.requestError = { store: "records", method: "getAllKeys", name: "UnknownError" };
+    await expect(store.refreshAfterRecovery(skip.programId, snapshot)).rejects.toMatchObject({ reason: "storage" });
+    const future = { ...testAttempt(), schemaVersion: 2 };
+    fake.set("records", future.recordId, future, DB);
+    await expect(store.refreshAfterRecovery(skip.programId, snapshot)).rejects.toMatchObject({ reason: "corrupt" });
+    expect(fake.get("records", future.recordId, DB)).toEqual(future);
+  });
+  it("bounds request fan-out on large concurrent arrivals and retains primary-key order", async () => {
+    const skip = testSkip(); await store.save(skip, null);
+    const snapshot = await store.list(skip.programId);
+    const start = testAttempt();
+    for (let i = 0; i < 101; i++) {
+      const id = "new-" + i;
+      fake.set("records", id, { ...start, recordId: id, occurrenceId: id, attemptId: id }, DB);
+    }
+    const reads = fake.onRead = vi.fn();
+    const rows = await store.refreshAfterRecovery(skip.programId, snapshot);
+    expect(reads.mock.calls).toEqual([["records", "getAllKeys", 102], ["records", "getAll", 102]]);
+    expect(rows).toEqual(await store.list(skip.programId));
+  });
   it("acknowledges start before terminal writes and reloads both exactly", async () => {
     const start = testAttempt(), terminal = { ...start, writeVersion: 1, closed: true, outcome: "completed" as const, prescribedUnits: 1, endedAt: start.updatedAt };
     await expect(store.save(terminal, 0)).rejects.toMatchObject({ reason: "conflict" }); await store.save(start, null); await store.save(terminal, 0);

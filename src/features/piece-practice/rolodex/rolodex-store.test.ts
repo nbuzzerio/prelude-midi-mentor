@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createEntry, editEntry } from "./rolodex-model";
+import * as model from "./rolodex-model";
+import { createEntry, editEntry, prescriptionKey } from "./rolodex-model";
 import { checkLimits, planImport, planSave, rolodexStore, savePhysicalAcceptance, reactivateRolodex, ROLODEX_DB } from "./rolodex-store";
 import { FakeImprovIndexedDb } from "../../improv/persistence/improv-indexeddb-fake";
 import { playablePassage } from "./rolodex-model";
 import { summarizeAcknowledged } from "./rolodex-qualification";
 import { assessContinuous } from "../continuous/continuous-assessment";
-import { attack, TEST_INPUT } from "../continuous/continuous-test-fixtures";
+import { attack, measure, note, TEST_INPUT } from "../continuous/continuous-test-fixtures";
 import { programCalendarNow } from "../../practice-session/practice-program-attempt";
 import { attributeProgramCalendarStart } from "../../practice-session/practice-program-calendar";
 import { testScore } from "../continuous/continuous-test-fixtures";
@@ -24,6 +25,39 @@ describe("Rolodex transaction plans", () => {
     const source = testScore("4/4", 4), a = createEntry(source, "piano", 0, 1), b = createEntry(source, "piano", 0, 1);
     expect(planSave([a], b, null)).toMatchObject({ entry: a, write: false, duplicate: true });
     expect(planSave([a], createEntry(source, "piano", 1, 2), null).write).toBe(true);
+  });
+  it("matches full prescription-key equality for copied music, repeated bars and revised prescriptions", () => {
+    const source = (id: string, secondPitch = 60) => ({ ...testScore(), id, title: id, measures: [
+      measure(id + "-a", [note(id + "-one")]), measure(id + "-b", [note(id + "-two", 0, secondPitch)]),
+    ] });
+    const first = createEntry(source("original"), "piano", 0, 0, 60);
+    const copy = createEntry(source("copy"), "piano", 0, 0, 60);
+    const candidates = [
+      [copy, true],
+      [editEntry(copy, { nickname: "Same practice", priority: true }), true],
+      [editEntry(copy, { bpm: 61 }), false],
+      [editEntry(copy, { start: 1, end: 1 }), false],
+      [editEntry(copy, { end: 1 }), false],
+      [editEntry(copy, { eligibleInstruments: ["piano", "violin"] }), false],
+      [createEntry(source("different-score", 62), "piano", 0, 0, 60), false],
+    ] as const;
+    for (const [candidate, duplicate] of candidates) {
+      expect(prescriptionKey(candidate) === prescriptionKey(first)).toBe(duplicate);
+      expect(planSave([first], candidate, null)).toMatchObject({ duplicate, write: !duplicate, entry: duplicate ? first : candidate });
+    }
+    const prior = editEntry(copy, { bpm: 72 }), revised = editEntry(prior, { bpm: 60 });
+    expect(revised.prescriptionRevision).toBeGreaterThan(first.prescriptionRevision);
+    expect(prescriptionKey(revised)).toEqual(prescriptionKey(first));
+    expect(planSave([prior, first], revised, prior.revision)).toEqual({ entry: first, write: false, duplicate: true });
+  });
+  it("includes passages excluded by the duplicate prefilter in the aggregate byte budget", () => {
+    const first = createEntry(testScore(), "piano", 0, 0, 60), next = createEntry(testScore(), "piano", 1, 1, 72);
+    // Model a full library without allocating 64 MiB in each test worker.
+    const size = vi.spyOn(model, "bytes").mockReturnValueOnce(model.ROLODEX_LIMITS.totalBytes).mockReturnValueOnce(1);
+    try {
+      expect(() => planSave([first], next, null)).toThrow(/application ceiling/);
+      expect(size.mock.calls.map(([entry]) => entry)).toEqual([first, next]);
+    } finally { size.mockRestore(); }
   });
   it("enforces optimistic revisions and immutable source on edits", () => {
     const a = createEntry(testScore(), "piano"), b = editEntry(a, { nickname: "New" });
@@ -72,8 +106,37 @@ describe("Rolodex progress transaction acknowledgements", () => {
     return { entry, summary, gate, practice: { attemptId: id, prescriptionRevision: 1, endedAt, outcome: "completed" as const, instrument: "piano" as const, inputSource: "physical-midi" as const, inputId: "piano", summary } };
   }
   it("does not write an acceptance setting merely by reading", async () => {
+    expect(await rolodexStore.readAcceptance()).toBeNull();
     expect((await rolodexStore.list()).acceptance).toBeNull();
     expect(fake.get("settings", "physical-acceptance", ROLODEX_DB)).toBeUndefined();
+  });
+  it("reads settings and removes only the selected revision alongside an unavailable passage", async () => {
+    const { entry, gate } = await fixture();
+    const bad = { id: "unavailable", schemaVersion: 99 };
+    fake.set("passages", bad.id, bad, ROLODEX_DB);
+    const reads = fake.onRead = vi.fn();
+    expect(await rolodexStore.readAcceptance()).toEqual(gate);
+    await savePhysicalAcceptance(gate, gate.generation);
+    expect(reads.mock.calls).toEqual([["settings", "get", 1], ["settings", "get", 1]]);
+    await expect(rolodexStore.remove(entry.id, entry.revision + 1)).rejects.toThrow(/changed/);
+    await expect(rolodexStore.remove(bad.id, 1)).rejects.toThrow();
+    await rolodexStore.remove(entry.id, entry.revision);
+    await rolodexStore.remove(entry.id, entry.revision);
+    expect(reads.mock.calls.filter(([store]) => store === "passages")).toEqual([
+      ["passages", "get", 1], ["passages", "get", 1], ["passages", "get", 1], ["passages", "get", 0],
+    ]);
+    expect(fake.get("passages", bad.id, ROLODEX_DB)).toEqual(bad);
+    fake.requestError = { store: "settings", method: "get", name: "AbortError" };
+    await expect(rolodexStore.readAcceptance()).rejects.toThrow();
+    expect(await rolodexStore.readAcceptance()).toEqual(gate);
+  });
+  it("hashes the selected record then checks the entire library in the atomic progress write", async () => {
+    const { entry, practice } = await fixture();
+    fake.set("passages", "unavailable", { id: "unavailable", schemaVersion: 99 }, ROLODEX_DB);
+    const reads = fake.onRead = vi.fn();
+    await expect(rolodexStore.acknowledge(entry.id, practice)).rejects.toThrow(/Unsupported/);
+    expect(reads.mock.calls.filter(([store]) => store === "passages")).toEqual([["passages", "get", 1], ["passages", "getAll", 2]]);
+    expect((await rolodexStore.list()).entries[0]!.lastPractice).toBeNull();
   });
   it("waits for transaction completion, then deduplicates the same native result", async () => {
     const f = await fixture(), hold = fake.holdNextCommit(); let acknowledged = false;

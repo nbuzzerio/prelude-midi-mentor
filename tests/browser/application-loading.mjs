@@ -420,6 +420,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes." },
     { version: "2.9.40", id: "2026-12-01-retained-legacy-midi", sequence: 35,
       announcement: "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play." },
+    { version: "2.9.41", id: "2026-12-01-practice-history", sequence: 36,
+      announcement: "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

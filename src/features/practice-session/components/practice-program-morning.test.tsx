@@ -74,7 +74,7 @@ describe("one-action morning launch through the existing V2 owner", () => {
   it("rereads acknowledged repertoire at Start, freezes it, and never inserts a V2 exercise", async () => {
     const f = await fixture(undefined, program(1, ["exercise-0"]));
     let entries = [createEntry(testScore(), "piano")];
-    const repertoireStore: RolodexStore = { list: vi.fn(async () => ({ entries, unavailableCount: 0 })), save: vi.fn(), remove: vi.fn(), importEntries: vi.fn(), acknowledge: vi.fn() };
+    const repertoireStore: RolodexStore = { readAcceptance: async () => null, list: vi.fn(async () => ({ entries, unavailableCount: 0 })), save: vi.fn(), remove: vi.fn(), importEntries: vi.fn(), acknowledge: vi.fn() };
     f.storage.getItem.mockImplementation((...args: unknown[]) => args[0] === REPERTOIRE_PREFERENCE_KEY ? JSON.stringify({ version: 1, enabled: true, instruments: ["piano"] }) : f.stored());
     render(<PracticeProgramLibrary {...f.props} repertoireStore={repertoireStore} />);
     await screen.findByText(/Optional repertoire: Synthetic piano study/);
@@ -91,7 +91,7 @@ describe("one-action morning launch through the existing V2 owner", () => {
   it("unavailable repertoire does not block the normal authored lesson", async () => {
     const f = await fixture();
     f.storage.getItem.mockImplementation((...args: unknown[]) => args[0] === REPERTOIRE_PREFERENCE_KEY ? JSON.stringify({ version: 1, enabled: true, instruments: ["piano"] }) : f.stored());
-    const repertoireStore: RolodexStore = { list: vi.fn(async () => { throw Error("unavailable"); }), save: vi.fn(), remove: vi.fn(), importEntries: vi.fn(), acknowledge: vi.fn() };
+    const repertoireStore: RolodexStore = { readAcceptance: async () => null, list: vi.fn(async () => { throw Error("unavailable"); }), save: vi.fn(), remove: vi.fn(), importEntries: vi.fn(), acknowledge: vi.fn() };
     render(<PracticeProgramLibrary {...f.props} repertoireStore={repertoireStore} />);
     fireEvent.click(await ready()); await screen.findByTestId("native");
     expect((await rows()).map(row => row.exerciseId)).toEqual(["exercise-0"]);

@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe("compact Rolodex library", () => {
   const entry = createEntry(testScore(), "piano");
   function store(): RolodexStore {
-    return { list: vi.fn(async () => ({ entries: [entry], unavailableCount: 0 })), save: vi.fn(async e => ({ entry: e, duplicate: false })),
+    return { readAcceptance: async () => null, list: vi.fn(async () => ({ entries: [entry], unavailableCount: 0 })), save: vi.fn(async e => ({ entry: e, duplicate: false })),
       remove: vi.fn(async () => {}), importEntries: vi.fn(async () => {}), acknowledge: vi.fn(async () => {}) };
   }
   function completed() {

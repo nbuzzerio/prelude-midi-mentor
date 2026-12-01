@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--retained-midi")) {
+  if (flags.includes("--history-profile")) {
+    const { verifyHistory } = await import("./history-retrieval.mjs");
+    await verifyHistory({ tab, until, profile, large: flags.includes("--large"), checkWriters: flags.includes("--history-writers"), goOffline: () => { offline = true; } });
+  } else if (flags.includes("--retained-midi")) {
     const { verifyRetainedMidi } = await import("./retained-midi.mjs");
     await verifyRetainedMidi({ tab, until, events, baseline });
   } else if (flags.includes("--notation")) {

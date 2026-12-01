@@ -26,11 +26,12 @@ export function planSave(records: readonly unknown[], entry: RolodexEntry, expec
   const previous = entries.find(e => e.id === next.id);
   if (previous && stable(previous) === stable(next)) return { entry: previous, duplicate: false, write: false };
   if (expected === null ? Boolean(previous) : !previous || previous.revision !== expected) throw Error("This passage changed in another tab. Reload before editing; existing data is preserved.");
+  const nextKey = prescriptionKey(next);
   if (previous && (next.revision !== previous.revision + 1 || next.createdAt !== previous.createdAt
     || stable(next.score) !== stable(previous.score) || next.sourceId !== previous.sourceId
     || stable(next.lastPractice) !== stable(previous.lastPractice) || stable(next.progress) !== stable(previous.progress)
-    || next.prescriptionRevision !== previous.prescriptionRevision + (prescriptionKey(next) === prescriptionKey(previous) ? 0 : 1))) throw Error("An edit cannot replace frozen music or earlier practice evidence.");
-  const duplicate = entries.find(e => e.id !== next.id && prescriptionKey(e) === prescriptionKey(next));
+    || next.prescriptionRevision !== previous.prescriptionRevision + (nextKey === prescriptionKey(previous) ? 0 : 1))) throw Error("An edit cannot replace frozen music or earlier practice evidence.");
+  const duplicate = entries.find(e => e.id !== next.id && e.bpm === next.bpm && e.start === next.start && e.end === next.end && prescriptionKey(e) === nextKey);
   if (duplicate) return { entry: duplicate, duplicate: true, write: false };
   checkLimits([...entries.filter(e => e.id !== next.id), next]);
   return { entry: next, duplicate: false, write: true };
@@ -50,43 +51,53 @@ export function planImport(records: readonly unknown[], incoming: readonly Rolod
   });
   checkLimits([...existing, ...additions]); return additions;
 }
-async function transaction<T>(mode: IDBTransactionMode, action: (records: unknown[], store: IDBObjectStore, acceptance: RolodexAcceptance | null, settings: IDBObjectStore) => T): Promise<T> {
+type PassageRead = "all" | "settings" | { id: string };
+async function transaction<T>(mode: IDBTransactionMode, selection: PassageRead, action: (records: unknown[], store: IDBObjectStore, acceptance: RolodexAcceptance | null, settings: IDBObjectStore) => T): Promise<T> {
   const db = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(["passages", "settings"], mode), store = tx.objectStore("passages");
       let result: T, failure: unknown;
-      const settings = tx.objectStore("settings"), gate = settings.get("physical-acceptance"), request = store.getAll();
-      request.onsuccess = () => { try { const acceptance = (gate.result === undefined ? null : gate.result.acceptance) as RolodexAcceptance | null; validateAcceptance(acceptance); result = action(request.result, store, acceptance, settings); } catch (error) { failure = error; tx.abort(); } };
+      const settings = tx.objectStore("settings"), gate = settings.get("physical-acceptance");
+      // Requests execute in order within this transaction. Always validate the gate before writing.
+      const request = selection === "settings" ? gate : selection === "all" ? store.getAll() : store.get(selection.id);
+      request.onsuccess = () => {
+        try {
+          const acceptance = gate.result === undefined ? null : gate.result.acceptance;
+          validateAcceptance(acceptance);
+          const records = selection === "all" ? request.result : selection === "settings" || request.result === undefined ? [] : [request.result];
+          result = action(records, store, acceptance, settings);
+        } catch (error) { failure = error; tx.abort(); }
+      };
       tx.oncomplete = () => resolve(result);
       tx.onabort = tx.onerror = () => reject(failure ?? tx.error ?? Error("Rolodex storage failed. Existing passages were preserved. Retry when storage is available."));
     });
   } finally { db.close(); }
 }
 export const rolodexStore: RolodexStore = {
-  list: () => transaction("readonly", (records, _store, acceptance) => {
+  readAcceptance: () => transaction("readonly", "settings", (_records, _store, acceptance) => acceptance),
+  list: () => transaction("readonly", "all", (records, _store, acceptance) => {
     const entries: RolodexEntry[] = []; let unavailableCount = 0;
     records.forEach(r => { try { entries.push(parseEntry(r)); } catch { unavailableCount++; } });
     return { entries, unavailableCount, acceptance };
   }),
-  save: (entry, expected) => transaction("readwrite", (records, store) => {
+  save: (entry, expected) => transaction("readwrite", "all", (records, store) => {
     const result = planSave(records, entry, expected); if (result.write) store.put(result.entry);
     return { entry: result.entry, duplicate: result.duplicate };
   }),
-  remove: (id, revision) => transaction("readwrite", (records, store) => {
-    const raw = records.find(r => typeof r === "object" && r !== null && "id" in r && r.id === id);
-    if (!raw) return; // Acknowledgement retry after an already committed removal.
+  remove: (id, revision) => transaction("readwrite", { id }, ([raw], store) => {
+    if (raw === undefined) return; // Acknowledgement retry after an already committed removal.
     const previous = parseEntry(raw);
     if (previous.revision !== revision) throw Error("This passage changed. Reload before removing it.");
     store.delete(id);
   }),
-  importEntries: entries => transaction("readwrite", (records, store) => { planImport(records, entries).forEach(e => store.add(e)); }),
+  importEntries: entries => transaction("readwrite", "all", (records, store) => { planImport(records, entries).forEach(e => store.add(e)); }),
   acknowledge: async (id, practice: RolodexPractice) => {
     // Hash outside the transaction; recheck the musical configuration inside it.
-    const checked = practice.summary ? (await rolodexStore.list()).entries.find(e => e.id === id) : undefined;
+    const checked = practice.summary ? await transaction("readonly", { id }, ([raw]) => raw === undefined ? undefined : parseEntry(raw)) : undefined;
     if (checked && practice.summary && checked.prescriptionRevision === practice.prescriptionRevision
       && await targetFingerprint(checked) !== practice.summary.target) throw Error("The saved musical target differs from this native performance. A1 evidence is preserved.");
-    return transaction("readwrite", (records, store, acceptance) => {
+    return transaction("readwrite", "all", (records, store, acceptance) => {
     validatePractice(practice);
     const entries = records.map(parseEntry), previous = entries.find(e => e.id === id);
     if (!previous) throw Error("The performance is saved in A1, but its Rolodex entry is unavailable.");
@@ -114,7 +125,7 @@ export const rolodexStore: RolodexStore = {
 /** Deliberate owner action only; absent settings mean qualification OFF. */
 export function savePhysicalAcceptance(next: RolodexAcceptance, expectedGeneration: string | null): Promise<void> {
   validateAcceptance(next);
-  return transaction("readwrite", (_records, _store, previous, settings) => {
+  return transaction("readwrite", "settings", (_records, _store, previous, settings) => {
     if (previous?.generation === next.generation && stable(previous) === stable(next)) return;
     if (previous?.generation === next.generation) throw Error("Changed acceptance requires a new activation generation.");
     if ((previous?.generation ?? null) !== expectedGeneration) throw Error("Acceptance changed in another tab. Reload before changing it.");
@@ -122,7 +133,7 @@ export function savePhysicalAcceptance(next: RolodexAcceptance, expectedGenerati
   });
 }
 export function reactivateRolodex(id: string, revision: number, resetAt: string): Promise<void> {
-  return transaction("readwrite", (records, store) => {
+  return transaction("readwrite", "all", (records, store) => {
     const entries = records.map(parseEntry), previous = entries.find(e => e.id === id);
     if (!previous) throw Error("Passage unavailable.");
     if (previous.progress?.resetAt === resetAt) return;
