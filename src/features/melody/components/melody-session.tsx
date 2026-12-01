@@ -33,7 +33,8 @@ import { createMelodyPerformanceRecorder, type MelodyPerformanceRecorder } from 
 import { shouldTryAnotherFromPedal } from "../melody-pedal-result-action";
 import { evaluateMelodyAttempt, type MelodyAttemptResult } from "../melody-scoring";
 import { getMelodyPerformancePhase } from "../melody-timing";
-import { createMelodyPracticeResult, type MelodyPracticeResultV1 } from "../melody-practice-result";
+import { createMelodyPracticeResult, type MelodyLimitedCapture, type MelodyPracticeResultV1 } from "../melody-practice-result";
+import { MelodyLimitedCaptureReport } from "./melody-limited-capture";
 import type { MelodyExercise, MelodySeed, MelodySettings } from "../melody-types";
 
 import { MelodyResults } from "./melody-results";
@@ -43,7 +44,7 @@ import {
   type MelodyReviewResultView,
 } from "./melody-timed-session-review";
 
-type MelodyPresentationState = "setup" | "ready" | "starting" | "count-in" | "performing" | "results" | "review";
+type MelodyPresentationState = "setup" | "ready" | "starting" | "count-in" | "performing" | "results" | "review" | "limited";
 type MelodyAttemptContext =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "diagnostic" }>
@@ -100,6 +101,7 @@ export default function MelodySession({
     return () => onPracticeActivityChange?.(false);
   }, [practiceSessionMode, presentation, onPracticeActivityChange]);
   const [result, setResult] = useState<MelodyAttemptResult | null>(null);
+  const [limitedCapture, setLimitedCapture] = useState<MelodyLimitedCapture | null>(null);
   const [statusMessage, setStatusMessage] = useState("Ready to start.");
   const [audioError, setAudioError] = useState<string | null>(null);
   const [interruptionNotice, setInterruptionNotice] = useState<string | null>(null);
@@ -130,6 +132,7 @@ export default function MelodySession({
   const readyStartedAtMsRef = useRef<number | null>(null);
   const animationRef = useRef<number | null>(null);
   const generationRef = useRef(0);
+  const [inputGeneration, setInputGeneration] = useState(0);
   const mountedRef = useRef(false);
   const timedRunRef = useRef(0);
   const targetAchievedRef = useRef(false);
@@ -150,6 +153,7 @@ export default function MelodySession({
   const continuousDeadlineMsRef = useRef<number | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const interruptionHeadingRef = useRef<HTMLHeadingElement>(null);
   const reviewTrialHeadingRef = useRef<HTMLHeadingElement>(null);
   const reviewFocusTargetRef = useRef<"review" | "trial">("review");
   const mobilePlayEntryRef = useRef<HTMLButtonElement>(null);
@@ -169,8 +173,8 @@ export default function MelodySession({
     continuousDeadlineMsRef.current = null;
     setContinuousDeadlineMs(null);
   }, []);
-  const publishPracticeResult = useCallback((trials: readonly MelodyContinuousDiagnosticTrial[], interrupted = false) => {
-    onPracticeResultChange?.(createMelodyPracticeResult(trials, interrupted));
+  const publishPracticeResult = useCallback((trials: readonly MelodyContinuousDiagnosticTrial[], interrupted = false, capture?: MelodyLimitedCapture) => {
+    onPracticeResultChange?.(createMelodyPracticeResult(trials, interrupted, capture));
   }, [onPracticeResultChange]);
 
   const resetReviewPresentation = useCallback(() => {
@@ -185,6 +189,7 @@ export default function MelodySession({
     trials: readonly MelodyContinuousDiagnosticTrial[],
     interrupted: boolean,
     focusTarget: "review" | "trial" = "review",
+    capture?: MelodyLimitedCapture,
   ) => {
     continuousSessionActiveRef.current = false;
     setContinuousSessionActive(false);
@@ -197,7 +202,9 @@ export default function MelodySession({
     setReviewResultView(selected && getMelodyContinuousTrialRetryCount(selected) > 0 ? "latest" : "original");
     setReviewPinnedTrialId(null);
     reviewFocusTargetRef.current = focusTarget;
-    setPresentation("review");
+    setLimitedCapture(capture ?? null);
+    presentationRef.current = capture ? "limited" : "review";
+    setPresentation(presentationRef.current);
   }, [clearContinuousDeadline]);
 
   const finishTimedTarget = useCallback((trials: readonly MelodyContinuousDiagnosticTrial[]) => {
@@ -214,6 +221,7 @@ export default function MelodySession({
     readyAttemptRef.current = null;
     clockRef.current?.cancel();
     clockRef.current = null;
+    recorderRef.current?.finish();
     recorderRef.current = null;
     if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
     animationRef.current = null;
@@ -264,9 +272,11 @@ export default function MelodySession({
   }, [cancelAttempt]);
   useEffect(() => { if (presentation === "results") resultsHeadingRef.current?.focus(); }, [presentation]);
   useEffect(() => {
-    if (presentation !== "review") return;
-    if (reviewFocusTargetRef.current === "trial") reviewTrialHeadingRef.current?.focus();
-    else reviewHeadingRef.current?.focus();
+    if (presentation === "limited") interruptionHeadingRef.current?.focus();
+    if (presentation === "review") {
+      if (reviewFocusTargetRef.current === "trial") reviewTrialHeadingRef.current?.focus();
+      else reviewHeadingRef.current?.focus();
+    }
   }, [presentation, continuousHistory]);
   useEffect(() => {
     if (previousExerciseIdRef.current === exercise.id) return;
@@ -336,7 +346,7 @@ export default function MelodySession({
     if (phase === "complete") {
       const recorder = recorderRef.current;
       if (!recorder) return;
-      const nextResult = evaluateMelodyAttempt(exerciseToPerform, recorder.getAttacks());
+      const nextResult = evaluateMelodyAttempt(exerciseToPerform, recorder.finish());
       clock.cancel();
       clockRef.current = null;
       recorderRef.current = null;
@@ -432,6 +442,7 @@ export default function MelodySession({
     readyAttemptRef.current = null;
     cancelAttempt();
     const generation = generationRef.current;
+    setInputGeneration(generation);
     setAudioError(null);
     setInterruptionNotice(null);
     setResult(null);
@@ -526,14 +537,21 @@ export default function MelodySession({
 
   const start = () => beginAttempt(exercise, { kind: "single" });
 
-  const record = useCallback((midiNumber: number, source: "midi" | "virtual") => {
+  const record = useCallback((midiNumber: number, source: "midi" | "virtual", attackVelocity?: number) => {
     const recorder = recorderRef.current;
-    if (!recorder) return;
-    recorder.recordAttack(midiNumber, source);
-    setLockedSource(recorder.getLockedSource());
-  }, []);
+    if (!recorder || inputGeneration !== generationRef.current) return;
+    const attack = recorder.recordAttack(midiNumber, source, attackVelocity);
+    if (attack?.sequenceIndex === 0) setLockedSource(source);
+    if (recorder.exceededLimit) {
+      const capture = Object.freeze({ exercise: recorder.exercise, attacks: recorder.finish() });
+      cancelAttempt();
+      setStatusMessage("");
+      enterReview(continuousHistoryRef.current, true, "review", capture);
+      publishPracticeResult(continuousHistoryRef.current, true, capture);
+    }
+  }, [inputGeneration, cancelAttempt, enterReview, publishPracticeResult]);
   const midi = useAppMidiInput({
-    onNotePlayed: (midiNumber) => record(midiNumber, "midi"),
+    onNotePlayed: (midiNumber, velocity) => record(midiNumber, "midi", velocity),
     onInputConnectionChange: change => { if (change.state === "disconnected") stopPlaying("Playing interrupted because a MIDI input disconnected."); },
     onOwnershipChange: active => { inputOwnedRef.current = active; if (!active) stopPlaying("Playing interrupted because MIDI input ownership changed."); },
     onSustainPedalSnapshot: isDown => {
@@ -613,6 +631,7 @@ export default function MelodySession({
     replaceExercise(settings, seedFactory());
   };
   const returnSettings = () => {
+    setLimitedCapture(null);
     resetTimedTarget();
     cancelAttempt(); setResult(null); setPresentation("setup"); setStatusMessage("Settings ready.");
     continuousSessionActiveRef.current = false;
@@ -625,6 +644,7 @@ export default function MelodySession({
   };
 
   const startContinuousSession = (useNewExercise = false, prepareOnly = false) => {
+    setLimitedCapture(null);
     resetTimedTarget();
     const exerciseToPerform = useNewExercise
       ? generateMelodyExercise(settings, seedFactory())
@@ -738,7 +758,11 @@ export default function MelodySession({
         preference.remember(melodySettingsToConfig(settings, { continuousPractice, continuousDurationMinutes: value }));
       }} />
     </MelodySettingsControls>}
-    {presentation !== "results" && presentation !== "review" && <div className="melody-practice" data-keyboard-visible={showVirtualKeyboard}>
+    {presentation === "limited" && limitedCapture && <div className="space-y-3">
+      <MelodyLimitedCaptureReport capture={limitedCapture} headingRef={interruptionHeadingRef} />
+      {!continuousPractice && <button className="min-h-11 rounded border border-sky-400 px-3" onClick={returnSettings} type="button">Return to settings</button>}
+    </div>}
+    {presentation !== "results" && presentation !== "review" && presentation !== "limited" && <div className="melody-practice" data-keyboard-visible={showVirtualKeyboard}>
       <div className="melody-reading-controls">
       <div className="melody-reading-transport">
       {(presentation === "setup" || presentation === "ready") && <div className="melody-ready-controls"><p className="text-sm">Ready. Study the music for as long as you need.</p><button className="min-h-11 rounded bg-sky-500 px-4 py-2 font-semibold" onClick={() => readyAttemptRef.current ? void beginAttempt(exercise, readyAttemptRef.current) : continuousPractice ? startContinuousSession() : void start()} type="button">Ready — Begin Count-in</button></div>}
@@ -758,6 +782,6 @@ export default function MelodySession({
       {interruptionNotice && <p aria-live="polite" className="text-amber-200" role="status">{interruptionNotice}</p>}
       <div className="melody-keyboard" hidden={!showVirtualKeyboard}><PianoKeyboard activeMidiNumbers={activeVirtual} failedMidiNumbers={EMPTY} lastAnswer={null} maxMidi={range.max} minMidi={range.min} onNotePress={(note) => { setActiveVirtual((current) => new Set(current).add(note)); record(note, "virtual"); }} onNoteRelease={(note) => setActiveVirtual((current) => { const next = new Set(current); next.delete(note); return next; })} onNoteToggle={(note) => record(note, "virtual")} targetMidiNumbers={EMPTY} visualMode="freeplay" /></div></div>}
     {presentation === "results" && result && <div className={practiceSessionMode ? "[&_.melody-result-settings]:hidden" : undefined}><MelodyResults compact={!!hostedPracticePresentation?.isPlayingView} continuousProgress={continuousSessionActive ? `Diagnostic trial ${continuousHistory.length} complete${continuousDeadlineMs === null ? "" : ` · Time remaining: ${formatRemainingTime(getMelodyContinuousRemainingMs(continuousDeadlineMs, timerDisplayNowMs))}`}` : undefined} exercise={exercise} onRetrySame={retrySame} onSettings={returnSettings} onTryAnother={tryAnother} ref={resultsHeadingRef} result={result} showRetrySame={!continuousSessionActive} /></div>}
-    {presentation === "review" && <MelodyTimedSessionReview durationMinutes={continuousDurationMinutes} filter={reviewFilter} interrupted={continuousInterrupted} onFilterChange={changeReviewFilter} onNewTimedSession={() => startContinuousSession(true, true)} onNextNeedsReview={nextNeedsReview} onResultViewChange={setReviewResultView} onRetryTrial={retryReviewTrial} onReviewMistakes={reviewMistakes} onSelectTrial={selectReviewTrial} onSettings={returnSettings} pinnedTrialId={reviewPinnedTrialId} ref={reviewHeadingRef} resultView={reviewResultView} selectedTrialId={reviewTrialId} showSessionActions={!practiceSessionMode} trialHeadingRef={reviewTrialHeadingRef} trials={continuousHistory} />}
+    {(presentation === "review" || (presentation === "limited" && continuousPractice)) && <MelodyTimedSessionReview durationMinutes={continuousDurationMinutes} filter={reviewFilter} interrupted={continuousInterrupted} onFilterChange={changeReviewFilter} onNewTimedSession={() => startContinuousSession(true, true)} onNextNeedsReview={nextNeedsReview} onResultViewChange={setReviewResultView} onRetryTrial={presentation === "limited" ? undefined : retryReviewTrial} onReviewMistakes={reviewMistakes} onSelectTrial={selectReviewTrial} onSettings={returnSettings} pinnedTrialId={reviewPinnedTrialId} ref={reviewHeadingRef} resultView={reviewResultView} selectedTrialId={reviewTrialId} showSessionActions={!practiceSessionMode} trialHeadingRef={reviewTrialHeadingRef} trials={continuousHistory} />}
   </section>;
 }

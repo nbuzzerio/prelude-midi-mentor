@@ -34,7 +34,7 @@ The release check also covered consecutive legacy exercises. A hidden successor 
 | Score timing, E3 | Actual 512-measure resolver: median 0.443 ms per call on this desktop | Lower urgency to P3 pending device/end-to-end profiling |
 | Legacy import, U14 | The November 6 probe lost newer text when an older read resolved and cleared the draft on oversized input | U14 was corrected before the A4 baseline. Keep its read-generation and draft-preservation tests |
 | Rolodex focus, U16 | Pausing the focused Active row removes it and leaves focus on BODY in jsdom | Add mutation focus/announcement acceptance, beyond dialogs |
-| Melody evidence, A10/E10 | MIDI source time is dropped; synthetic delayed preparation input is admitted; high-rate input has no per-attempt evidence cap | Separate timing/provenance decision from input-budget resilience work |
+| Melody evidence, A10/E10 | E10 now bounds incoming evidence per phrase, preserves the prefix and interrupts on overflow. A10's delayed source-time case remains open. | Owner QA for E10. Decide timestamp provenance separately. |
 | Melody wording, U17 | Pitch 100% / Timing 0% can intentionally earn “mastered” | Clarify pitch-only scope without silently changing grading |
 | Save/print lifecycle, U15/D6 | Save continues after closing by design; print's one-second fallback completes despite active print media in an isolated nonblocking mock | Improve save wording; add browser print acceptance before claiming a browser defect |
 
@@ -54,7 +54,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
 | 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 corrected in the 2.9.35 release candidate, pending owner acceptance. U16 remains open | Nested Escape, initial heading focus, focus return, background inertness |
 | 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
-| 9 | Clarify and protect Melody performance evidence | P2; M, separate behavior decisions | A10/E10/U17 executed synthetic cases | Timestamp clock mapping, uncertainty, accepted-evidence budget; grading unchanged unless approved |
+| 9 | Clarify and protect Melody performance evidence | P2, separate behavior decisions | E10 verified in the 2.9.42 release candidate. A10 and U17 remain open. | Remaining decisions cover source-time mapping, uncertainty and pitch-only achievement wording. |
 | 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | U12 direct entries implemented, pending owner acceptance. U13 starter program remains open. |
 
 **U11 follow-up:** The 2.9.32 release candidate includes standalone setup, safe destination restoration, storage feedback and reset protection for open exercises. Hosted MIDI choices stay local to the lesson. The UX audit records validation and remaining owner device acceptance. URL routing and browser history remain separate.
@@ -125,7 +125,11 @@ Acceptance: every enabled control changes the promised behavior; accessible labe
 
 Source clusters: `src/features/melody/components/melody-session.tsx`, `melody-performance.ts`, `melody-alignment.ts`, and separately `components/melody-timed-session-review.tsx`. Review existing low-level clock helpers without merging Melody with continuous Piece Practice.
 
-The safest first presentation improvement is explicit pitch-only achievement language. Timestamp admission and event budgets need separate plans because they affect what evidence is accepted and how incomplete attempts are reported.
+E10 preserves the first 20,000 eligible attacks per phrase. The next eligible attack ends capture, exposes the prefix for review and awards no score for that phrase. Completed trials still contribute their original results. Automated and production results are recorded in the [E10 audit](2026-11-06-application-audit.md#e10--high-volume-melody-input-and-evidence). Consolidated physical-device acceptance is pending.
+
+At 20,000 attacks, median recorder time fell from 779.1 to 6.0 ms. Median production Chromium MIDI capture at 4× CPU fell from 1,634.4 to 501.6 ms across nine samples per revision. Release verification covered all five overflow paths, accessible focus and inspector replacement, retained repairs, compact Weekly metrics with earlier credit, reconnect, installed offline entry and A8 recovery. The worker upgrade, entry 37 acknowledgment, rollback and return passed. Full verification passed 5,157 tests in 334 files. The per-phrase budget sets no proven whole-session memory ceiling.
+
+The remaining presentation decision is explicit pitch-only achievement language. A10 still needs a source-time policy for delayed events.
 
 Acceptance: delayed preparation events cannot confidently masquerade as performance evidence; mismatched/missing clock provenance has a defined uncertain path; high-rate input interrupts visibly at a documented budget with the accepted prefix retained. Pitch-perfect/Timing-0% examples clearly describe pitch achievement rather than broad mastery. Preserve original versus repair evidence and current grading unless its change is explicitly approved.
 
@@ -147,7 +151,7 @@ Acceptance: new users can start an appropriate exercise, find and practice a sav
 | Editor work, E2–E3 | Measure score serialization and playback timing before changing either path | Real score-size ladder, UI traces and revision invalidation |
 | Weekly and Rolodex histories, E5 | Verified for the 2.9.41 release candidate against committed 2.9.40. Physical-device acceptance is deferred to consolidated owner QA. | Large-program coverage opened in 1,172 ms versus 2,309 ms at 4× CPU. Deletion retrieved one passage from 248. The release checks covered A → B → A, immutable history and live checkpoints, duplicate equivalence, offline reopen, both final-slot races and the entry 36 worker upgrade, acknowledgment, rollback and return. The first Weekly integrity scan, aggregate write checks and complete Rolodex UI refresh remain. [Measurements, release verification and limits](2026-11-06-application-audit.md#e5--p2-query-the-needed-history-instead-of-loading-entire-collections) |
 | Audio, E6 | Measure onset jitter under engraving/import load before scheduler redesign | Audible/recorded device evidence with input/output route and load stated; cancellation and offline playback unchanged |
-| Idle/long sessions, E7/E10 | Remove idle rerenders; define evidence/resource policies before introducing caps | Idle render/work measurements; high-rate/long-run interruption preserves truthful results |
+| Idle/long sessions, E7 | Profile idle tuner work. | E10's per-phrase evidence budget and input-flood recovery are covered above. |
 | Print, D6 | Test long-open preview/cancel on supported browsers | Printable document survives while print is active; lifecycle finishes once; title and focus restore correctly |
 | Delivery, D1–D3 | Align pnpm/Node and maintain a small browser regression gate | Reproducible install/verify; exact test totals; tracked browser scenarios independent of ignored historical scripts |
 | Offline audio, D5 | Treat sample size as a product tradeoff | Quality, installation/storage cost, format support, and offline behavior measured before changing precache |

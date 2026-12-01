@@ -422,6 +422,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play." },
     { version: "2.9.41", id: "2026-12-01-practice-history", sequence: 36,
       announcement: "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too." },
+    { version: "2.9.42", id: "2026-12-01-melody-capture", sequence: 37,
+      announcement: "Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

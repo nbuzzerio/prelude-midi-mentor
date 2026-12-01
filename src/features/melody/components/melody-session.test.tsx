@@ -1,4 +1,5 @@
 import { StandalonePreferences } from "@/hooks/use-practice-preference";
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { createRef, StrictMode, useState } from "react";
 import * as melodyGenerator from "../melody-generator";
 import { DEFAULT_MELODY_CONFIG, melodyConfigToSettings, type MelodyConfig } from "../melody-config";
@@ -6,6 +7,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateMelodyExercise } from "../melody-generator";
 import { getMelodyTimedExpectedAttacks } from "../melody-timing";
+import { createMelodyPerformanceRecorder, MELODY_MAX_CAPTURED_ATTACKS } from "../melody-performance";
+import { MelodyLimitedCaptureReport } from "./melody-limited-capture";
+import type { MelodyAttemptResult } from "../melody-scoring";
 import { DEFAULT_MELODY_SETTINGS } from "../melody-types";
 import MelodySession, { type MelodySessionHandle } from "./melody-session";
 
@@ -23,7 +27,7 @@ vi.mock("@/hooks/use-mobile-play", async () => {
   };
 });
 
-const midi = vi.hoisted(() => ({ options: null as null | { onNotePlayed?: (midi: number) => void; onSustainPedalChanged?: (isDown: boolean) => void; onSustainPedalSnapshot?: (isDown: boolean) => void; onInputConnectionChange?: (change: { state: "connected" | "disconnected" }) => void; onOwnershipChange?: (active: boolean) => void } }));
+const midi = vi.hoisted(() => ({ options: null as null | { onNotePlayed?: (midi: number, velocity?: number) => void; onSustainPedalChanged?: (isDown: boolean) => void; onSustainPedalSnapshot?: (isDown: boolean) => void; onInputConnectionChange?: (change: { state: "connected" | "disconnected" }) => void; onOwnershipChange?: (active: boolean) => void } }));
 vi.mock("@/hooks/use-app-midi-input", () => ({ useAppMidiInput: (options: typeof midi.options) => {
   midi.options = options;
   return { status: "connected", deviceName: "Test Keys", error: null, connectMidi: vi.fn() };
@@ -141,6 +145,170 @@ describe("MelodySession", () => {
     act(() => { midi.options?.onSustainPedalChanged?.(false); midi.options?.onSustainPedalChanged?.(true); });
     expect(seeds).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Count-in")).toBeNull();
+  });
+
+  it.each(["prescribed", "bonus"])("interrupts a %s input flood once under StrictMode and retains only earned hosted credit", async phase => {
+    const audio = fakeAudio(), results = vi.fn(), target = vi.fn(), activity = vi.fn();
+    let seed = 0;
+    const handle = createRef<MelodySessionHandle>();
+    let now = 0;
+    render(<StrictMode><MelodySession ref={handle} practiceSessionMode initialConfig={timedConfig}
+      seedFactory={() => `successor-${++seed}`}
+      createAudioContext={() => audio.context} nowMs={() => now} onPracticeResultChange={results}
+      onPracticeActivityChange={activity} onPracticeTargetReached={target} /></StrictMode>);
+    await startTimed();
+    if (phase === "bonus") now = 60_000;
+    audio.setNow(20); frame();
+    const original = results.mock.lastCall![0].diagnosticTrials[0];
+    if (phase === "bonus") {
+      act(() => { expect(handle.current?.continuePractice()).toBe(true); });
+      await startTimed();
+    } else {
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try Another" })));
+    }
+    audio.setNow(24); frame();
+    const oldFrame = vi.mocked(requestAnimationFrame).mock.lastCall![0];
+    act(() => {
+      for (let i = 0; i < MELODY_MAX_CAPTURED_ATTACKS; i++) midi.options!.onNotePlayed!(60 + i % 4, 1 + i % 127);
+    });
+    expect(screen.getByText("Play")).toBeTruthy();
+    expect(screen.queryByText(/input limit reached/)).toBeNull();
+    now = 61_000;
+    act(() => { midi.options!.onNotePlayed!(80); oldFrame(0); midi.options!.onNotePlayed!(82); });
+    const end = results.mock.lastCall![0];
+    expect(end.interrupted).toBe(true);
+    expect(end.diagnosticTrials).toHaveLength(1);
+    expect(end.diagnosticTrials[0]).toBe(original);
+    expect(end.limitedCapture.attacks).toHaveLength(MELODY_MAX_CAPTURED_ATTACKS);
+    expect(end.limitedCapture.exercise.seed).toBe(`successor-${seed}`);
+    expect(end.limitedCapture.exercise.id).not.toBe(original.exercise.id);
+    expect(end.limitedCapture.attacks.at(-1).id).toBe(`${end.limitedCapture.exercise.id}-performed-19999`);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Melody input limit reached" }));
+    expect(screen.getByRole("heading", { name: "Session interrupted" })).toBeTruthy();
+    const inspector = screen.getByText("Inspect captured notes");
+    fireEvent.click(inspector);
+    fireEvent.change(screen.getByLabelText("Attack number"), { target: { value: "20000" } });
+    expect(screen.getByText(/MIDI note 63.*Velocity 61/)).toBeTruthy();
+    act(() => { oldFrame(0); midi.options!.onSustainPedalChanged!(true); });
+    expect(results.mock.calls.filter(([value]) => value.limitedCapture)).toHaveLength(1);
+    expect(activity.mock.lastCall).toEqual([false]);
+    expect(handle.current?.continuePractice()).toBe(false);
+    expect(target).toHaveBeenCalledTimes(phase === "bonus" ? 1 : 0);
+  });
+
+  it("restores a valid inspector position and resets it for replacement evidence from the same exercise", () => {
+    const exercise = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, "inspector");
+    const capture = (notes: number[]) => {
+      const recorder = createMelodyPerformanceRecorder(exercise, { performanceStartedAtSeconds: 0, evaluationEndsAtSeconds: 5, nowSeconds: () => 1 });
+      notes.forEach(note => recorder.recordAttack(note, "virtual"));
+      return { exercise, attacks: recorder.finish() };
+    };
+    const page = render(<MelodyLimitedCaptureReport capture={capture([60, 62, 64])} />);
+    fireEvent.click(screen.getByText("Inspect captured notes"));
+    const field = screen.getByRole("spinbutton") as HTMLInputElement;
+    expect(field.value).toBe("1");
+    expect(screen.getByText(/MIDI note 60/)).toBeTruthy();
+    fireEvent.change(field, { target: { value: "3" } });
+    for (const value of ["0", "4", "1.5", ""]) {
+      fireEvent.change(field, { target: { value } });
+      expect(screen.getByText(/MIDI note 64/)).toBeTruthy();
+      fireEvent.blur(field);
+      expect(field.value).toBe("3");
+    }
+    page.rerender(<MelodyLimitedCaptureReport capture={capture([72])} />);
+    expect(field.value).toBe("1");
+    expect(screen.getByText(/MIDI note 72/)).toBeTruthy();
+    expect(screen.queryByText(/MIDI note 64/)).toBeNull();
+  });
+
+  it("preserves completed diagnostics and repairs when a later repair overflows, then opens a fresh timed session", async () => {
+    const audio = fakeAudio(), results = vi.fn(), target = vi.fn();
+    let now = 0, seed = 0;
+    render(<MelodySession initialConfig={timedConfig} seedFactory={() => ++seed} nowMs={() => now}
+      createAudioContext={() => audio.context} onPracticeResultChange={results} onPracticeTargetReached={target} />);
+    await startTimed(); audio.setNow(20); frame();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try Another" })));
+    now = 60_000; audio.setNow(40); frame();
+    const trialA = results.mock.lastCall![0].diagnosticTrials[0];
+    const trialB = results.mock.lastCall![0].diagnosticTrials[1];
+    expect(trialA.exercise.id).not.toBe(trialB.exercise.id);
+    const retry = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry This Melody" }));
+      await startTimed();
+    };
+    await retry(); audio.setNow(60); frame();
+    const repaired = results.mock.lastCall![0].diagnosticTrials[0];
+    expect(repaired.retryResults).toHaveLength(1);
+    expect(repaired.originalResult).toBe(trialA.originalResult);
+    await retry(); audio.setNow(64); frame();
+    act(() => { for (let i = 0; i <= MELODY_MAX_CAPTURED_ATTACKS; i++) midi.options!.onNotePlayed!(70); });
+    const end = results.mock.lastCall![0];
+    expect(end.interrupted).toBe(true);
+    expect(end.limitedCapture.exercise).toBe(trialA.exercise);
+    expect(end.limitedCapture.attacks[0].id).toBe(`${trialA.exercise.id}-performed-0`);
+    expect(end.diagnosticTrials).toHaveLength(2);
+    expect(end.diagnosticTrials[0]).toBe(repaired);
+    expect(end.diagnosticTrials[1]).toBe(trialB);
+    expect(target).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Melody input limit reached" }));
+    fireEvent.click(screen.getByRole("button", { name: "Original" }));
+    fireEvent.click(screen.getByRole("button", { name: "Latest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next trial" }));
+    expect(screen.getByText("Diagnostic trial 2 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New Timed Session" }));
+    expect(results.mock.lastCall![0]).toMatchObject({ diagnosticTrials: [], interrupted: false });
+    expect(results.mock.lastCall![0]).not.toHaveProperty("limitedCapture");
+    expect(screen.queryByLabelText("Interrupted Melody capture")).toBeNull();
+    await startTimed(); audio.setNow(80); frame();
+    expect(results.mock.lastCall![0].diagnosticTrials).toHaveLength(1);
+    expect(results.mock.lastCall![0].diagnosticTrials[0].retryResults).toHaveLength(0);
+  });
+
+  it("rejects a cancelled frame and superseded input callback during a later performance on the same keyboard", async () => {
+    const audio = fakeAudio(), results = vi.fn();
+    render(<MelodySession createAudioContext={() => audio.context} initialConfig={timedConfig} onPracticeResultChange={results} />);
+    await startTimed(); audio.setNow(4); frame();
+    act(() => midi.options!.onNotePlayed!(61));
+    const previousFrame = vi.mocked(requestAnimationFrame).mock.lastCall![0];
+    const previousInput = midi.options!.onNotePlayed!;
+    act(() => midi.options!.onOwnershipChange!(false));
+    expect(results.mock.lastCall![0].diagnosticTrials).toEqual([]);
+    act(() => midi.options!.onOwnershipChange!(true));
+    fireEvent.click(screen.getByRole("button", { name: "New Timed Session" }));
+    await startTimed(); audio.setNow(8); frame();
+    act(() => { previousInput(81, 30); midi.options!.onNotePlayed!(65, 77); });
+    audio.setNow(30);
+    const publications = results.mock.calls.length;
+    act(() => previousFrame(0));
+    expect(results).toHaveBeenCalledTimes(publications);
+    frame();
+    const originalResult: MelodyAttemptResult = results.mock.lastCall![0].diagnosticTrials[0].originalResult;
+    const played = [...originalResult.attacks.flatMap(attack => attack.performedAttack ? [attack.performedAttack] : []), ...originalResult.extras];
+    expect(played).toMatchObject([{ midiNumber: 65, attackVelocity: 77, sequenceIndex: 0 }]);
+  });
+
+  it("seals the departed attempt on a rendering failure and waits for an explicit start after Retry", async () => {
+    const audio = fakeAudio(), results = vi.fn();
+    const fault = new Error("Injected Melody render failure");
+    function Faultable({ broken }: { broken: boolean }) {
+      if (broken) throw fault;
+      return <MelodySession initialConfig={timedConfig} createAudioContext={() => audio.context} onPracticeResultChange={results} />;
+    }
+    const view = (broken: boolean) => <FeatureBoundary name="Melody"><Faultable broken={broken} /></FeatureBoundary>;
+    const page = render(view(false), { onCaughtError: error => { if (error !== fault) throw error; } });
+    await startTimed(); audio.setNow(4); frame();
+    act(() => midi.options!.onNotePlayed!(61));
+    const oldMidi = midi.options!, oldFrame = vi.mocked(requestAnimationFrame).mock.lastCall![0];
+    page.rerender(view(true));
+    expect(screen.getByRole("heading", { name: "Melody encountered an error" })).toBeTruthy();
+    expect(audio.close).toHaveBeenCalledOnce();
+    page.rerender(view(false)); fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByText("Count-in")).toBeNull();
+    await startTimed(); audio.setNow(8); frame();
+    act(() => { oldMidi.onNotePlayed!(80); oldFrame(0); midi.options!.onNotePlayed!(65); });
+    audio.setNow(20); frame();
+    const result: MelodyAttemptResult = results.mock.lastCall![0].diagnosticTrials[0].originalResult;
+    expect([...result.attacks.flatMap(note => note.performedAttack ?? []), ...result.extras].map(note => note.midiNumber)).toEqual([65]);
   });
 
   it("contains successor generation failure without invalidating the completed original", async () => {

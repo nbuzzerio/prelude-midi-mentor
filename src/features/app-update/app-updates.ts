@@ -373,6 +373,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too.",
   ],
+}, {
+  id: "2026-12-01-melody-capture",
+  sequence: 37,
+  title: "What's New in Prelude v2.9.42",
+  date: "2026-12-01",
+  version: "2.9.42",
+  changes: [
+    "Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

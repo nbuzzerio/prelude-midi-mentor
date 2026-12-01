@@ -40,7 +40,7 @@ type MelodyTimedSessionReviewProps = Readonly<{
   onNewTimedSession: () => void;
   onNextNeedsReview: (trialId: string) => void;
   onResultViewChange: (view: MelodyReviewResultView) => void;
-  onRetryTrial: (trialId: string) => void;
+  onRetryTrial?: (trialId: string) => void;
   onReviewMistakes: () => void;
   onSelectTrial: (trialId: string) => void;
   onSettings: () => void;
@@ -180,7 +180,7 @@ export const MelodyTimedSessionReview = forwardRef<
         <h2 ref={ref} tabIndex={-1}>
           {interrupted ? "Session interrupted" : "Timed Melody Session Review"}
         </h2>
-        {interrupted && <p>Completed trials were preserved; interrupted trial was not recorded.</p>}
+        {interrupted && <p>Completed trials were preserved. The interrupted phrase received no score.</p>}
       </header>
 
       <section aria-labelledby="melody-review-overview-title" className="space-y-3">
@@ -264,7 +264,7 @@ export const MelodyTimedSessionReview = forwardRef<
             </section>}
 
             <div className="melody-review-actions flex flex-wrap gap-2">
-              <button className="min-h-11 rounded-lg bg-sky-400 px-4 py-2 font-bold text-zinc-950" onClick={() => onRetryTrial(selectedTrial.id)} type="button">Retry This Melody</button>
+              {onRetryTrial && <button className="min-h-11 rounded-lg bg-sky-400 px-4 py-2 font-bold text-zinc-950" onClick={() => onRetryTrial(selectedTrial.id)} type="button">Retry This Melody</button>}
               <button className="min-h-11 rounded-lg border border-sky-400 px-4 py-2 font-semibold text-sky-100" disabled={!nextNeedsReviewId} onClick={() => nextNeedsReviewId && onNextNeedsReview(selectedTrial.id)} type="button">Next Needs Review</button>
             </div>
           </section>

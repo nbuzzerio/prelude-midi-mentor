@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.41 release candidate
+## Current Status — v2.9.42 release candidate
 
-The application version is **2.9.41**, derived from `package.json`. What’s New entry 36 reads “Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too.” Weekly Practice still validates the selected program’s complete history on its first read. The Rolodex library still refreshes its full listing after a change. Physical-device acceptance is pending for the consolidated owner QA session. [History measurements and owner QA](./docs/audits/2026-11-06-application-audit.md#e5--p2-query-the-needed-history-instead-of-loading-entire-collections) · [Production history checks](./docs/TESTING.md#targeted-practice-history-in-production-chromium-e5)
+The application version is **2.9.42**, derived from `package.json`. What’s New entry 37 reads “Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured.”
+
+Melody can assess up to 20,000 eligible attacks in one phrase. The next eligible attack interrupts that phrase and leaves the captured notes available for inspection. Earlier completed trials and repairs retain their results. Physical-device acceptance is pending for the consolidated owner QA session. [Melody measurements and owner QA](./docs/audits/2026-11-06-application-audit.md#e10--high-volume-melody-input-and-evidence) · [Production Melody checks](./docs/TESTING.md#melody-input-evidence-e10)
 
 An unsaved legacy preset lasts for the current tab. Before closing or reloading, download its library JSON or copy the text. After restoring site storage, use the file as a reference to recreate the preset in Legacy Practice Sessions and choose **Save**. **Import Weekly Plan** accepts a different document format. The backup contains preset definitions and library metadata. The temporary practice report is available separately from the session summary.
 

@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--history-profile")) {
+  if (flags.includes("--melody-evidence")) {
+    const { verifyMelodyEvidence } = await import("./melody-evidence.mjs");
+    await verifyMelodyEvidence({ tab, until, profile, baseline });
+  } else if (flags.includes("--history-profile")) {
     const { verifyHistory } = await import("./history-retrieval.mjs");
     await verifyHistory({ tab, until, profile, large: flags.includes("--large"), checkWriters: flags.includes("--history-writers"), goOffline: () => { offline = true; } });
   } else if (flags.includes("--retained-midi")) {

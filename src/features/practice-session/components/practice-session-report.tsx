@@ -2,6 +2,7 @@ import { PracticeDiagnosticChips, type PracticeDiagnosticChip } from "@/componen
 import { selectEarTrainingDiagnosticChips, selectEarTrainingPracticeReportPhases, type EarTrainingPracticeReport } from "@/features/ear-training/ear-training-practice-result";
 import { selectFlashcardDiagnosticChips, selectFlashcardPracticeReportPhases, type FlashcardPracticeReport } from "@/features/flashcards/flashcard-practice-result";
 import { MelodyResultDetail, MelodyResultMetrics } from "@/features/melody/components/melody-result-detail";
+import { MelodyLimitedCaptureReport } from "@/features/melody/components/melody-limited-capture";
 import { getMelodyContinuousTrialLatestResult, getMelodyContinuousTrialRetryCount, isMelodyContinuousTrialMastered } from "@/features/melody/melody-continuous-practice";
 import { selectMelodyPracticeDiagnosticChips, selectMelodyPracticeReportPhases, type MelodyPracticeReport } from "@/features/melody/melody-practice-result";
 import { selectSequenceDiagnosticChips, selectSequencePracticeReportPhases, type SequencePracticeReport } from "@/features/sequences/sequence-practice-result";
@@ -134,7 +135,9 @@ export function ExerciseDiagnostics({ exercise, compactMelody = false }: Readonl
   if (exercise.engine === "flashcards") return <FlashcardDiagnostics exercise={exercise} />;
   if (exercise.engine === "sequences") return <SequenceDiagnostics exercise={exercise} />;
   if (exercise.engine === "ear-training") return <EarTrainingDiagnostics exercise={exercise} />;
-  return <MelodyDiagnostics compact={compactMelody} exercise={exercise} />;
+  const result = exercise.finalEngineResult;
+  return <>{result?.engine === "melody" && result.limitedCapture && <MelodyLimitedCaptureReport capture={result.limitedCapture} />}
+    <MelodyDiagnostics compact={compactMelody} exercise={exercise} /></>;
 }
 
 export function PracticeSessionCompletedReport({ run, onBack, renderActions }: Readonly<{ run: CompletedPracticeSessionRun; onBack: () => void; renderActions?: (report: ReturnType<typeof derivePracticeSessionReport>) => ReactNode }>) {

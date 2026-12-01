@@ -244,7 +244,7 @@ Acceptance: preparation input delivered after the downbeat; in-window input deli
 
 ## Efficiency and architecture
 
-These are source-confirmed costs or scaling characteristics, supplemented by the explicitly labeled Node microbenchmarks in E3/E9, operation-count probe in E8, and synthetic capture/evaluation probe in E10. They are not measurements of browser frame time, battery use, or network experience.
+These are source-confirmed costs or scaling characteristics, supplemented by the explicitly labeled Node microbenchmarks in E3/E9, operation-count probe in E8, and subsequent production and computation measurements under E10. Each measurement below identifies its environment and workload.
 
 ### Fresh production-build baseline
 
@@ -645,15 +645,70 @@ With Chrome's 4× CPU slowdown, the candidate exposed controls at 1.53 seconds a
 
 **2.9.29 compatibility check.** Offline Chrome 158 reopened the same 64,000-event take. With replacement preparation held pending, forced garbage collection cleared weak references to the previous loaded take, summary, gap array and staff model. Separate regression tests verified retry after a later chunk fails, live and archived FIFO release order across a pause, and review of an event-only checkpoint followed by a control-only checkpoint and lease recovery. All 43 complete summary digests matched the committed baseline on the final candidate. The 64,000-event missing-release median was 23.66 ms.
 
-### E10 — P2 resilience: Melody's short attempt duration does not bound incoming event count
+### E10 — High-volume Melody input and evidence
 
-**Executed synthetic high-rate-input probe.** `melody-performance.ts:51` copies the full attack array on every accepted attack, with no count/byte budget. `melody-alignment.ts:37–48` allocates and visits `(expected + 1) × (performed + 1)` cells. Short phrases bound expected notes and elapsed musical time, but a sequencer loop or faulty MIDI source can still deliver many messages within that time.
+**2.9.42 release candidate, measured against committed 2.9.41 (`fd3a748`).** Each eligible attack previously copied all earlier attack references into a new array. At 20,000 attacks that amounts to 199,990,000 earlier references copied before assessment. The duration of a phrase limited elapsed time but allowed an arbitrary number of input events. The original audit's six-note fixture also showed capture dominating assessment.
 
-The actual recorder accepted all 5,000, 10,000, and 20,000 synthetic attacks in a two-measure exercise with six expected attacks. Local Node capture took approximately 16, 84, and 807 ms respectively; alignment allocated 35,007, 70,007, and 140,007 cells, with evaluation completing in 8–10 ms. These are illustrative local executions, not repeated browser benchmarks or normal human-input measurements. Capture growth is the stronger concern in this sample; do not portray the small alignment timings as a demonstrated stall.
+The recorder now appends frozen entries to a private array in arrival order. Appending costs amortized O(1) per attack and O(N) across the phrase, down from O(N²) for collection. An explicit live snapshot is an independent frozen copy. Finishing seals the existing array once, rejects further attacks and hands the same frozen snapshot to assessment. A new attempt owns a separate recorder. Only the first accepted attack updates the source indicator. The audio clock drives the existing frame updates. MIDI note-on velocity is now carried into raw evidence when the provider supplies it. On-screen attacks have no synthetic velocity. No grading rule consumes velocity.
 
-Recommendation: define an explicit accepted-evidence budget and use amortized append storage. On exhaustion, visibly interrupt with the accepted prefix preserved; never report a truncated attempt as a complete assessment. Choose limits using realistic device/message rates and retain the separate Melody state machine.
+**Evidence budget.** Each phrase has one or two measures in 4/4, at most 12 written attacks and a 50–80 BPM tempo. The longest admission window is 10.2 seconds including its half-beat tail. The 1/2/3/5-minute continuous session duration bounds the diagnostic period, but neither setting limits input density. At 20,000 retained attacks the current alignment matrix requires at most 260,013 cells. Exhausting that budget even in the longest window takes over 1,960 eligible attacks per second. It preserves the entire largest measured workload and accommodates repeated notes, simultaneous notes and sequenced input. Larger streams have no finite upper bound absent a limit.
 
-Acceptance: high-rate input, exact limit/next event, interruption cleanup, retry, retained evidence, and truthful result status. This is distinct from import-file limits and the long-session journals in E7.
+Exactly 20,000 attacks can be graded as usual. The next **eligible** attack stops the attempt immediately. Count-in input, input from the other source and events at or beyond the evaluation end do not consume the budget or trigger interruption. The user can inspect any accepted note by position, pitch, relative time, source and available velocity. The prefix earns no score, mastery, diagnostic-trial completion or bonus. Other completed trials retain their evidence. The timed clock stops, and returning to setup or starting a new standalone session releases the prefix. The legacy/Weekly hosts can include it in their temporary reports. Weekly history continues to store compact metrics under the existing 64 KiB record limit. Raw evidence stays out of IndexedDB. Existing interruption policies for ownership loss, disconnects and leaving practice continue to apply.
+
+**Computation.** Identical Vite-minified fixtures ran on Node 24.18.0, one warmup and five timed samples per workload with GC between samples. Hashing runs outside the timer. Durations are milliseconds, except per-attack costs in microseconds. Paired values show baseline → candidate. Capture is timed independently of final snapshot creation, alignment, assessment and report projection.
+
+| Accepted attacks | Capture median (min–max), ms | Mean cost per attack at median, µs | Final snapshot, ms | Alignment alone, ms | Full assessment including alignment, ms | Report, details and highlights, ms |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 7, ordinary | 0.008 (0.005–0.016) → 0.010 (0.007–0.017) | 1.14 → 1.43 | 0.001 → 0.001 | 0.020 → 0.017 | 0.038 → 0.031 | 0.049 → 0.048 |
+| 100 | 0.046 (0.043–0.073) → 0.076 (0.067–0.087) | 0.46 → 0.76 | 0.002 → 0.001 | 0.144 → 0.166 | 0.161 → 0.176 | 0.045 → 0.036 |
+| 1,000 | 1.134 (1.071–1.169) → 0.535 (0.513–0.627) | 1.13 → 0.54 | 0.006 → 0.001 | 0.359 → 0.334 | 0.341 → 0.312 | 0.051 → 0.039 |
+| 5,000 | 19.418 (17.604–25.173) → 2.296 (2.221–2.597) | 3.88 → 0.46 | 0.004 → 0.002 | 1.156 → 1.045 | 1.175 → 1.108 | 0.070 → 0.051 |
+| 10,000 | 69.942 (68.059–87.447) → 4.983 (4.900–5.538) | 6.99 → 0.50 | 0.009 → 0.002 | 2.218 → 2.129 | 2.315 → 2.287 | 0.071 → 0.066 |
+| 20,000 | 779.132 (757.390–800.929) → 6.013 (5.858–8.615) | 38.96 → 0.30 | 0.040 → 0.019 | 4.610 → 4.404 | 4.807 → 4.754 | 0.070 → 0.071 |
+
+The alignment-only and full assessment columns time separate calls. Their samples vary independently. Assessment still sorts the incoming evidence and aligns every expected attack against the performed sequence. Report timing covers one completed trial. Hosted publication can additionally copy a result into the host's immutable snapshot. The measured improvement is in capture. At seven notes or 100 attacks the differences are small, and the latter workload was slower on the candidate.
+
+**Production Chromium.** Chromium 159.0.8154.6, Windows, ordinary optimized builds, separate fresh profiles, 4× CPU throttling. Each build ran three series of all five sizes per profile. Timings varied across profiles, so two additional alternating baseline/candidate runs followed the first comparison. The table includes all nine samples per size and revision for the committed and final builds. The driver explicitly starts each phrase and sends paired note-on/off messages through the application's Web MIDI listener with a controlled audio clock. Per burst it sends up to 1,000 attacks before yielding. Each assessment's matched notes plus extras reconciled to the exact input count. Values are medians with ranges shown for capture and results usability.
+
+| Attacks | Total MIDI capture median (min–max), ms | Capture blocking over 50 ms, ms | Post-GC capture heap growth, MiB | End of clock to usable results median (min–max), ms |
+| ---: | --- | --- | --- | --- |
+| 100 | 5.5 (2.2–10.1) → 5.0 (2.4–7.7) | 0 → 0 | 0.01 → 0.01 | 69.0 (29.8–80.1) → 58.4 (31.5–84.3) |
+| 1,000 | 35.1 (21.7–68.5) → 25.3 (20.6–80.0) | 0 → 0 | 0.13 → 0.13 | 49.6 (34.2–96.7) → 49.2 (33.8–88.2) |
+| 5,000 | 194.1 (118.7–405.0) → 107.0 (91.6–293.1) | 0 → 0 | 0.60 → 0.62 | 56.9 (35.5–132.4) → 81.7 (43.8–108.0) |
+| 10,000 | 475.5 (307.5–997.2) → 260.0 (170.1–508.8) | 54 → 0 | 1.19 → 1.21 | 57.4 (49.5–127.1) → 61.3 (45.5–100.4) |
+| 20,000 | 1,634.4 (953.4–2,442.3) → 501.6 (347.9–922.9) | 653 (157–1,463) → 0 (0–49) | 2.38 → 2.44 | 114.0 (58.2–184.3) → 99.8 (57.5–181.3) |
+
+Total MIDI capture sums dispatch time, including transport decoding, held-key handling and recorder calls. The blocking column sums the portion of observed capture tasks above 50 ms under this burst schedule. The results timer ends on the frame after result controls appear. Results include normal frame scheduling and randomly generated standalone score variation. The 5,000-attack median results time rose from 56.9 to 81.7 ms. Overlapping ranges and variable frame scheduling limit conclusions about results latency and ordinary playing. The sealed snapshot and separate assessment measurements show that capture work did not move to finalization.
+
+Live heap still grows with accepted evidence. Velocity and array capacity affect the candidate's footprint. Each series ended by interrupting a further 1,000-note attempt through navigation. Median whole-page JS heap after forced GC across three profiles was 5.225, 5.527 and 5.621 MiB after rounds one through three on baseline and 5.184, 5.397 and 5.503 MiB on the candidate. Third-round ranges were 5.512–5.627 and 5.466–5.587 MiB respectively. These observations include browser and React warmup. They establish neither a memory saving nor a long-session leak bound. The limit is per phrase. Completed session diagnostics and deliberate repair histories retain their existing lifetime.
+
+**Correctness and lifecycle.** Eight fixed workloads cover ordinary playing, mixed pitches and timing, silence, count-in, the final timing boundary and the five stress counts. Six SHA-256 digests per workload match the independent committed baseline for captured attacks, alignment, assessment, result detail text, event highlights and hosted report projection. The comparison uses inputs common to both versions. Separate tests inspect the newly retained MIDI velocity. StrictMode, stale frame/audio continuations, disconnect, ownership loss, feature failure and explicit Retry cover attempt isolation. The browser also inspected the last accepted note, restarted after disconnect/reconnect, opened the legacy report after a flood and independently read the Weekly interruption and zero earned units from native IndexedDB.
+
+**Human QA.** With a physical keyboard, play a one- and two-measure Melody with repeated and incorrect notes, including input during count-in. Compare pitch, highlights and timing in the report. Disconnect during a timed phrase, reconnect and deliberately start the next phrase. Try Reading Flow in a legacy preset and a Weekly queue, checking the earlier completed trial and interrupted attempt after departure. The synthetic flood check is repeatable on a desktop using the [E10 commands](../TESTING.md#melody-input-evidence-e10). Physical-device acceptance remains deferred. A10's source clock/admission policy and U17's achievement wording remain open.
+
+**Implementation verification.** Focused Melody, assessment, MIDI, hosted runtime, Weekly executor, reporting and feature recovery suites passed 403 tests in 36 files. Full `pnpm verify` passed 5,152 tests in 334 files, lint, TypeScript and the production build. The worker precached 53 entries (8,259.41 KiB). Vitest emitted no stderr. Production checks passed for legacy and Weekly MIDI ownership, A8 failure and Retry, E4 notation and installed offline launch. The installed app opened every mode twice with the origin unavailable and relaunched into remembered Melody. The Melody cursor and result-settings interactions reconstructed zero SVG roots in the E4 check.
+
+**2.9.42 release verification.** The recorder supplies the identity of the exercise it actually recorded, including generated successors and a repair of an earlier phrase. On overflow, both standalone presentations focus the input-limit heading. Its accessible description gives the retained count and explains the score outcome. Tab reaches the one-note inspector. It can show the first or last note, restore the last valid position after an invalid edit and return to note one when another capture replaces it, even for the same exercise.
+
+In the release build, Chromium assessed exactly 20,000 eligible attacks in each of three runs. Attack 20,001 interrupted single-phrase, timed diagnostic, repair, legacy and Weekly practice. Earlier diagnostics and completed repairs kept their scores and counts. The legacy End Session action retained the prefix in its report. Weekly kept the exercise open after overflow and closed it on departure. A separate native IndexedDB reader confirmed that an attempt with one earlier completed trial retained its displayed pitch, movement and timing metrics. In the final browser run the serialized row occupied 1,460 bytes, with one completed trial and its original scores (pitch 4%, movement 0%, timing 16%). The 20,000-note prefix stayed in the temporary hosted report. Executor regressions also retained a previously earned timed target after a later bonus interruption. Two successive stopped 20,000-attack arrays were collectible after restarting while Melody stayed mounted. This checks those references. The budget remains per phrase and the whole-session memory ceiling is unproven.
+
+The 48 computation digests matched committed 2.9.41. The performance tables above retain the original comparison and its limitations. Focused release suites passed **479 tests in 41 files**. Full `pnpm verify` passed **5,157 tests in 334 files**, lint, type checking and the production build (53 precache entries, 8,260.01 KiB). Vitest emitted no stderr. The installed PWA reopened all modes offline and relaunched into remembered Melody. The retained-MIDI and A8 recovery regressions passed. All 36 older catalog entries matched committed source. A native worker upgrade from 2.9.41 offered only entry 37. Acknowledgment survived rollback and return with the saved preset intact. Physical-device acceptance is pending.
+
+**Changed files.** Feature source paths below are relative to `src/features`.
+
+| Files | Responsibility |
+| --- | --- |
+| `melody/melody-performance.ts`, `melody/melody-performance.test.ts` | Append, seal, bound and verify ordered evidence and independent snapshots. |
+| `melody/components/melody-session.tsx`, `melody/components/melody-session.test.tsx` | Bind input to the current attempt, interrupt on exhaustion and verify restart, StrictMode, credit and error recovery. |
+| `melody/melody-practice-result.ts`, `melody/components/melody-limited-capture.tsx`, `melody/components/melody-timed-session-review.tsx` | Carry and inspect a prefix independently of graded trials. Keep prior trial review available after interruption. |
+| `practice-session/components/practice-session-report.tsx`, `practice-session/practice-program-executor.test.ts` | Display partial evidence in the hosted report and verify the Weekly record and credited units. |
+| `tests/browser/melody-computation.mjs`, `tests/browser/fixtures/melody-streams.mjs`, `tests/browser/fixtures/melody-2.9.41-reference.json` | Run deterministic workloads, isolate assessment cost and check all six outputs against baseline digests. |
+| `tests/browser/piece-practice-writers.mjs`, `tests/browser/melody-evidence.mjs` | Run real application MIDI capture, timing, heap sampling, reconnect and both hosted workflows in Chromium. |
+| `package.json`, `README.md` | Set the release version and describe the 2.9.42 candidate. |
+| `src/features/app-update/app-updates.ts`, `src/features/app-update/app-updates.test.ts`, `tests/browser/application-loading.mjs` | Append entry 37 and check acknowledgment across upgrades, rollback and return. |
+| `docs/TESTING.md`, this application audit, `docs/audits/2026-11-06-prioritized-backlog.md` | Reproduction commands, measured results, limits and owner acceptance status. |
+
+**What's New entry 37 in 2.9.42.** “Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured.”
 
 ## Delivery, testing, and maintainability
 
@@ -724,7 +779,7 @@ These are approval-sized candidates, not permission to implement them.
 | Interaction repair | UX U1–U6, U15/U16 | Shared modal patterns; touch/keyboard behavior; save wording | Keyboard, screen-reader, phone/zoom regression checks |
 | Improv performance | E9, then E8 in a separate change | Evidence pairing, summary ownership, integrity checks | Equivalent output with bounded work; browser responsiveness |
 | Other performance | E1–E5 in separate small changes; E3 only when profiling warrants it | Retained-host lifecycle; cache invalidation; persistence | Before/after device measurements and unchanged contracts |
-| Melody evidence | A10/E10 and UX U17 in separate plans | Clock provenance, evidence budgets, pitch-only wording | Delayed input, high-rate input, truthful incomplete and achievement states |
+| Melody evidence | E10 implemented, physical QA pending. A10 and UX U17 remain open. | Clock provenance and pitch-only wording | Delayed input and clear achievement states |
 | Product flow | UX navigation/onboarding proposals | Target users, first-use defaults, discoverability | Observed user tasks rather than opinion-only redesign |
 
 For a later product-code commit, propose the next patch version in its implementation plan; do not infer release approval from this audit. Version remains 2.9.24 here.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateMelodyExercise } from "./melody-generator";
-import { createMelodyPerformanceRecorder } from "./melody-performance";
+import { createMelodyPerformanceRecorder, MELODY_MAX_CAPTURED_ATTACKS } from "./melody-performance";
 import { evaluateMelodyAttempt } from "./melody-scoring";
 import { DEFAULT_MELODY_SETTINGS } from "./melody-types";
 
@@ -101,5 +101,40 @@ describe("Melody performance recorder", () => {
     expect(recorder.getAttacks()).toEqual([]);
     expect(recorder.getLockedSource()).toBeNull();
     expect(recorder.recordAttack(64, "virtual")?.id).toBe(`${exercise.id}-performed-0`);
+  });
+
+  it("preserves simultaneous and repeated attacks, velocity, order and independent snapshots at capacity", () => {
+    const { exercise, recorder, setNow } = setup();
+    const evidence = Array.from({ length: MELODY_MAX_CAPTURED_ATTACKS }, (_, sequenceIndex) => {
+      const audioTimeSeconds = 10 + Math.floor(sequenceIndex / 4) / 2000;
+      return { sequenceIndex, id: `${exercise.id}-performed-${sequenceIndex}`, source: "midi" as const,
+        audioTimeSeconds, relativeTimeMs: (audioTimeSeconds - 10) * 1000,
+        midiNumber: 60 + sequenceIndex % 3, attackVelocity: 1 + sequenceIndex % 127 };
+    });
+    setNow(10);
+    recorder.recordAttack(60, "midi", 1);
+    const firstOnly = recorder.getAttacks();
+    for (const note of evidence.slice(1)) {
+      setNow(note.audioTimeSeconds);
+      recorder.recordAttack(note.midiNumber, "midi", note.attackVelocity);
+    }
+    expect(firstOnly).toEqual(evidence.slice(0, 1));
+    expect(recorder.recordAttack(70, "virtual")).toBeNull();
+    setNow(14.5);
+    expect(recorder.recordAttack(70, "midi")).toBeNull();
+    expect(recorder.exceededLimit).toBe(false);
+    setNow(14.49);
+    expect(recorder.recordAttack(70, "midi")).toBeNull();
+    expect(recorder.exceededLimit).toBe(true);
+    const sealed = recorder.finish();
+    expect(sealed).toEqual(evidence);
+    expect(Object.isFrozen(sealed)).toBe(true);
+    expect(sealed.every(Object.isFrozen)).toBe(true);
+    expect(recorder.recordAttack(84, "midi")).toBeNull();
+    expect(recorder.finish()).toBe(sealed);
+    recorder.reset();
+    expect(recorder.exceededLimit).toBe(false);
+    expect(recorder.recordAttack(84, "virtual")).toMatchObject({ sequenceIndex: 0, source: "virtual" });
+    expect(sealed).toHaveLength(MELODY_MAX_CAPTURED_ATTACKS);
   });
 });

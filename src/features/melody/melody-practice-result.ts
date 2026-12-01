@@ -1,14 +1,19 @@
 import type { MelodyContinuousDiagnosticTrial } from "./melody-continuous-practice";
 import type { PracticeDiagnosticChip } from "@/components/practice-diagnostic-chips";
 import type { MelodyAttemptResult } from "./melody-scoring";
+import type { MelodyPerformedAttack } from "./melody-performance";
+import type { MelodyExercise } from "./melody-types";
 import { summarizeMelodyContinuousPractice } from "./melody-continuous-practice";
 import { summarizeMelodyRepairIntervals, summarizeMelodySightReadIntervals, type MelodyIntervalReport } from "./melody-interval-statistics";
+
+export type MelodyLimitedCapture = Readonly<{ exercise: MelodyExercise; attacks: readonly MelodyPerformedAttack[] }>;
 
 export type MelodyPracticeResultV1 = Readonly<{
   engine: "melody";
   schemaVersion: 1;
   diagnosticTrials: readonly MelodyContinuousDiagnosticTrial[];
   interrupted: boolean;
+  limitedCapture?: MelodyLimitedCapture;
 }>;
 
 export type MelodyPracticeReport = Readonly<{
@@ -29,8 +34,9 @@ export type MelodyPracticeReportPhases = Readonly<{
   recorded: MelodyPracticeReport | null;
 }>;
 
-export function createMelodyPracticeResult(diagnosticTrials: readonly MelodyContinuousDiagnosticTrial[] = [], interrupted = false): MelodyPracticeResultV1 {
-  return Object.freeze({ engine: "melody", schemaVersion: 1, diagnosticTrials: Object.freeze([...diagnosticTrials]), interrupted });
+export function createMelodyPracticeResult(diagnosticTrials: readonly MelodyContinuousDiagnosticTrial[] = [], interrupted = false, limitedCapture?: MelodyLimitedCapture): MelodyPracticeResultV1 {
+  return Object.freeze({ engine: "melody", schemaVersion: 1, diagnosticTrials: Object.freeze([...diagnosticTrials]), interrupted,
+    ...(limitedCapture ? { limitedCapture } : {}) });
 }
 
 export function selectMelodyPracticeReport(result: MelodyPracticeResultV1): MelodyPracticeReport {

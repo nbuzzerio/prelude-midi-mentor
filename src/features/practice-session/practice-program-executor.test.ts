@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeImprovIndexedDb } from "../improv/persistence/improv-indexeddb-fake";
+import { generateMelodyExercise } from "../melody/melody-generator";
+import { DEFAULT_MELODY_SETTINGS } from "../melody/melody-types";
+import { createMelodyPracticeResult } from "../melody/melody-practice-result";
+import { createMelodyPerformanceRecorder } from "../melody/melody-performance";
+import { createMelodyContinuousDiagnosticTrial } from "../melody/melody-continuous-practice";
+import { evaluateMelodyAttempt } from "../melody/melody-scoring";
+import { getMelodyTimedExpectedAttacks } from "../melody/melody-timing";
 import { IndexedDbPracticeAttempts } from "./persistence/practice-attempt-indexeddb";
 import { PracticeProgramExecutor } from "./practice-program-executor";
 import { testProgram, testWallTime, testOwnership, testConcepts } from "./practice-program-test-fixtures";
@@ -19,6 +26,78 @@ function fixture() {
   return { fake, store, executor, event, time: (ms: number) => { clock += ms; wall += ms; } };
 }
 describe("weekly execution adapter", () => {
+  it("keeps an interrupted Melody prefix in the hosted report and stores only earned Weekly metrics", async () => {
+    const { executor, store } = fixture();
+    const melody = testProgram().nativeExercises.find(entry => entry.engine === "melody")!;
+    executor.select([melody.id]); await executor.start();
+    const run = executor.getSnapshot().run!;
+    if (run.status !== "active") throw Error("Expected an active Melody exercise");
+    const exercise = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, "partial-weekly");
+    const recorder = createMelodyPerformanceRecorder(exercise, {
+      nowSeconds: () => 0.5, performanceStartedAtSeconds: 0, evaluationEndsAtSeconds: 5,
+    });
+    recorder.recordAttack(64, "midi", 72);
+    const partial = createMelodyPracticeResult([], true, { exercise, attacks: recorder.finish() });
+    executor.handle({ type: "ENGINE_RESULT_CHANGED", runId: run.runId, exerciseId: melody.id,
+      exerciseToken: run.activeExerciseToken, result: partial });
+    executor.setForeground(false); await settle();
+    const { acknowledged } = executor.getSnapshot();
+    expect(acknowledged).toHaveLength(1);
+    expect(acknowledged[0]?.report?.records[0]).toMatchObject({ latestEngineResult: partial, targetBoundaryEngineResult: null });
+    const rows = await store.list(testProgram().programId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ closed: true, outcome: "interrupted", prescribedUnits: 0, bonusUnits: 0,
+      metrics: { engine: "melody", completedUnits: 0, pitchPercent: null, timingPercent: null } });
+    expect(JSON.stringify(rows)).not.toContain("limitedCapture");
+  });
+  it.each([false, true])("preserves earned Weekly scores across a limited phrase and departure, prior timed target=%s", async earnedTarget => {
+    const { executor, store, event } = fixture();
+    const melody = testProgram().nativeExercises.find(entry => entry.engine === "melody")!;
+    executor.select([melody.id]); await executor.start();
+    const run = executor.getSnapshot().run!;
+    if (run.status !== "active") throw Error("Expected an active Melody exercise");
+    const scope = { runId: run.runId, exerciseId: melody.id, exerciseToken: run.activeExerciseToken };
+    const exercise = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, "scored-weekly");
+    let time = 0;
+    const clock = { nowSeconds: () => time, performanceStartedAtSeconds: 0, evaluationEndsAtSeconds: 12 };
+    const scored = createMelodyPerformanceRecorder(exercise, clock);
+    for (const note of getMelodyTimedExpectedAttacks(exercise)) {
+      time = note.expectedTimeMs / 1000;
+      scored.recordAttack(note.midiNumber, "midi", 84);
+    }
+    const trial = createMelodyContinuousDiagnosticTrial(1, exercise, evaluateMelodyAttempt(exercise, scored.finish()));
+    const completed = createMelodyPracticeResult([trial]);
+    executor.handle({ type: "ENGINE_RESULT_CHANGED", ...scope, result: completed });
+    if (earnedTarget) {
+      executor.handle(event("TARGET_REACHED"));
+      executor.handle(event("KEEP_PLAYING"));
+    }
+    const successor = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, "limited-weekly");
+    const recorder = createMelodyPerformanceRecorder(successor, clock);
+    for (let i = 0; i <= 20_000; i++) recorder.recordAttack(61, "midi", 82);
+    expect(recorder.exceededLimit).toBe(true);
+    const partial = createMelodyPracticeResult([trial], true, { exercise: successor, attacks: recorder.finish() });
+    executor.handle({ type: "ENGINE_RESULT_CHANGED", ...scope, result: partial });
+    await settle();
+    expect(executor.getSnapshot().run?.status).toBe("active");
+    expect(executor.getSnapshot().durable?.closed).toBe(false);
+    executor.setForeground(false); await settle();
+    const report = executor.getSnapshot().acknowledged[0]?.report?.records[0];
+    expect(report?.latestEngineResult?.engine).toBe("melody");
+    if (report?.latestEngineResult?.engine !== "melody") throw Error("Missing final Melody report");
+    expect(report.latestEngineResult.limitedCapture?.attacks).toHaveLength(20_000);
+    expect(report.latestEngineResult.diagnosticTrials).toEqual([trial]);
+    expect(report.targetBoundaryEngineResult).toEqual(earnedTarget ? completed : null);
+    const rows = await store.list(testProgram().programId);
+    const metrics = { engine: "melody", completedUnits: 1, pitchPercent: 100, timingPercent: 100 };
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ closed: true, outcome: earnedTarget ? "completed" : "interrupted",
+      prescribedUnits: 0, bonusUnits: 0, metrics, targetMetrics: earnedTarget ? metrics : null });
+    const stored = JSON.stringify(rows[0]);
+    expect(stored).not.toMatch(/limitedCapture|diagnosticTrials|performed-/);
+    expect(new TextEncoder().encode(stored).length).toBeLessThan(65536);
+  });
+
   it("retains only this selection's acknowledgements across Next/Repeat/Skip and resets for a second lesson", async () => {
     const { executor, event, store } = fixture();
     // A prior manual session on this same program/date must not enter a lesson.
