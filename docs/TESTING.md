@@ -1,5 +1,17 @@
 # Prelude: MIDI Mentor — Testing
 
+## Retained legacy MIDI ownership in production Chromium
+
+Use the same browser runner against an ordinary production build from each revision. The baseline switch expects the first correct attack after Free Play to receive zero credit and checks a separate Chromatic Tuner round trip as a positive control.
+
+```sh
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.39-build-directory>" --retained-midi --baseline
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --retained-midi
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-lifecycle
+```
+
+The corrected check drives MIDI bytes through the app's Web MIDI listener. It verifies the first returned attack, retained exercise and SVG identity, twenty consecutive Free Play trips, a superseded Staff Builder import, standalone Melody, unsaved edits and the handoff after ending the run. It also advances a two-exercise preset and grades the successor's first fresh attack after a Free Play visit. StrictMode coverage dispatches a pending Next action after the host is hidden and checks which consumer receives each attack. The loading lifecycle check repeats the Free Play trip twenty times with a Weekly queue and reads the interrupted attempt from IndexedDB. [Results and physical QA](audits/2026-11-06-application-audit.md#retained-legacy-midi-ownership-after-free-play)
+
 ## Notation engraving in production Chromium (E4)
 
 Build the production app from each revision with the same timing plugin. Select a fresh output directory for each build. The plugin times five synchronous renderer calls and leaves the release configuration untouched. The browser counts newly inserted VexFlow SVG roots independently. Use the E4 scripts from this checkout for both revisions.
@@ -24,12 +36,12 @@ pnpm build
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-performance
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --entry-network
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-lifecycle
-node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<2.9.38-build-directory>" --upgrade-to=dist
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<2.9.39-build-directory>" --upgrade-to=dist
 ```
 
 For a comparison, supply the preserved baseline build directory in place of `dist`. Run performance samples sequentially on an idle host. The performance command writes `loading.json` with native timing, trace and resource measurements for a first document and an installed-cache visit. The network command writes `entries.json` for independently opened features with the worker and HTTP cache bypassed. The lifecycle command checks remembered startup, superseded navigation, MIDI delivery, partial weekly progress, actual installed standalone relaunch and cached assets with the origin unavailable. The A3, A4, A6, A8 and U1/U2 commands below cover recovery and guard behavior across these entry points. [E1 measurements](audits/2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions)
 
-The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check starts with acknowledged entry 33 on 2.9.38, keeps a preset through a canceled reload, then confirms the upgrade to 2.9.39. It acknowledges entry 34 and explicitly switches workers back to 2.9.38 and forward again in the same profile. The same runner also accepts the archived 2.9.37 and 2.9.38 build pair.
+The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check acknowledges entry 34 on 2.9.39, cancels Reload with an edited preset, saves that preset and activates 2.9.40. It checks the exact announcement, acknowledges entry 35 and switches workers back to 2.9.39 and forward again in the same profile. The runner also accepts the earlier adjacent release pairs beginning with 2.9.37.
 
 For deterministic pending-import cases, run `pnpm test src/components/retryable-lazy.test.tsx src/app-score-loading.test.tsx src/components/feature-boundary.test.tsx`. These tests control when an import settles so navigation, remounts and Retry can be exercised in a known order.
 

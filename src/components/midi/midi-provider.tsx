@@ -6,6 +6,7 @@ import type { MidiInputConnectionChange, RawMidiMessage } from "@/lib/midi/midi-
 export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
   const activeConsumerRef = useRef<Readonly<{ token: symbol; consumer: AppMidiConsumer }> | null>(null);
   const heldNotesRef = useRef<ReadonlySet<number>>(new Set());
+  const sustainDownRef = useRef(false);
   // Pin derived callbacks to the registration that received this message. A reentrant
   // replacement must not receive the remainder of the previous consumer's delivery.
   const deliveryConsumerRef = useRef<typeof activeConsumerRef.current | undefined>(undefined);
@@ -31,6 +32,7 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
   }, [currentDeliveryConsumer]);
 
   const handleSustainPedalChanged = useCallback((isDown: boolean) => {
+    sustainDownRef.current = isDown;
     currentDeliveryConsumer()?.onSustainPedalChanged?.(isDown);
   }, [currentDeliveryConsumer]);
 
@@ -59,6 +61,7 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
     consumer.onOwnershipChange?.(true);
     if (activeConsumerRef.current?.token !== token) return () => {};
     consumer.onHeldNotesChanged?.(new Set(heldNotesRef.current));
+    if (activeConsumerRef.current?.token === token) consumer.onSustainPedalSnapshot?.(sustainDownRef.current);
     return () => {
       if (activeConsumerRef.current?.token === token) {
         activeConsumerRef.current = null;

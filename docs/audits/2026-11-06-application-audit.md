@@ -436,6 +436,53 @@ The historical Improv pause regression used a local production-server adapter an
 | `application-loading.mjs` | Native worker upgrade, acknowledgment, rollback and return for both supported release pairs. |
 | `docs/TESTING.md`, application audit and prioritized backlog | Reproduction commands, measurements and limits, release verification, and the next reliability ticket. |
 
+### Retained legacy MIDI ownership after Free Play
+
+**Baseline.** On committed 2.9.39 (`24b5283`), open the two-answer “Daily notes” legacy Note Recognition preset, rename it “Local daily notes” without saving, start practice, visit Free Play and return before answering. The real-provider integration test sent the displayed pitch and observed zero owners, zero note deliveries and zero credit. Production Chromium reproduced zero credit with the original target and SVG still mounted. A fresh run through Chromatic Tuner earned one credit on the same simulated port. The earlier 2.9.38 and E4 evidence remains in the [reliability ticket](2026-11-06-prioritized-backlog.md#next-reliability-ticket--restore-retained-legacy-midi-ownership-after-free-play).
+
+| Navigation | Baseline ownership | Corrected ownership |
+| --- | --- | --- |
+| Start a legacy exercise | The engine registers and receives input. | Same. |
+| Visit Free Play | Free Play registers. The engine receives a synchronous loss notification and stays mounted. | Same. Foreground key attacks and releases update Free Play. |
+| Return to Practice Sessions | Free Play releases its token. The retained engine's registration effect depends only on the stable provider method, so the next attack has no recipient. | The visible displaced engine claims a new token, receives the current held and pedal state, and grades the next attack once. |
+| Visit Tuner directly | Tuner leaves the existing grant alone. | The same engine can still grade input while hidden. Returning preserves its grant. |
+| End the exercise | The engine's registration is disposed. | A subsequent Free Play visit receives attacks and releases on the existing port. |
+
+The provider's token check already protected a newer registration from late cleanup. The correction makes the retained host's visibility transition available to the consumer hook. Synchronous ownership notifications tell the hook whether it still holds the grant. Only a visible, displaced engine needs to register again. The pedal snapshot on acquisition restores Melody's current pedal state without triggering its results action.
+
+**Production evidence.** Chromium 159.0.8154.6 ran the two-answer reproduction and a subsequent 23-answer exercise. The long exercise earned three credits across Tuner, a delayed Staff Builder import and standalone Melody. Twenty consecutive Free Play returns took it from **3 to 23**. Each trip preserved the exercise element, target pitch and current SVG. Holding the target in Free Play and releasing it on return earned zero credit. The complete run sent **50 attacks and 50 releases**, requested access once, attached one port listener and observed zero detachments through the final Free Play handoff. The original unsaved preset name survived. Under Weekly Practice the corresponding twenty returns preserved the queue and exactly one closed interrupted attempt with **one prescribed unit and zero bonus units**.
+
+**Recovery and verification.** Focused suites passed **593 tests in 41 files**. Full `pnpm verify` passed lint, type checks, **5,126 tests in 334 files** and the production build. StrictMode tests observed ownership grants and actual note deliveries through the real provider. Delaying the departed consumer's cleanup until after the returning engine acquired input preserved that grant. Both note-off encodings arrived once, and acquiring a held pedal triggered no gesture. Visible and hidden hosted failures released only the failed engine and preserved the unsaved preset. A separate browser hotplug check removed the listener once, reattached it once and graded the first returned target with the original access request. A8 recovered a deferred import, preserved a guarded score edit and reopened cached Improv offline. E1 reopened every mode twice in the installed app with the origin unavailable. E4 recorded zero new SVGs for 96 pitch-first mistakes and 16 Study View selections, then passed rendering recovery and delayed-font printing. [Repeat the checks](../TESTING.md#retained-legacy-midi-ownership-in-production-chromium)
+
+**2.9.40 release candidate.** What's New entry **35** reads “You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play.” The definitions of entries 1–34 match committed 2.9.39. A native worker upgrade preserved the saved preset after a canceled Reload and offered only entry 35. Acknowledging it, rolling back to 2.9.39 and returning to 2.9.40 preserved the receipt and reopened Melody awaiting Start.
+
+**Consecutive legacy exercises.** Only an explicit Next or Skip advances the preset. In StrictMode, Next retired the first engine and the visible successor received one attack and earned one credit. A stress case dispatched the saved Next action after departure. The newly mounted hidden engine made zero registrations behind either Free Play or Chromatic Tuner. Free Play retained its grant, and the successor received its first attack once on return. The ordinary Chromium workflow used a two-exercise preset and confirmed that carrying the successor's target through Free Play earned zero credit until a fresh attack. The Weekly queue still checkpointed its interrupted attempt on departure.
+
+**Piece Practice departure guard.** After a failed focused save, canceling Return correctly kept the unload guard. After explicitly accepting Return, the first committed original report showed its saved acknowledgment while the previous passive listener still canceled `beforeunload`. A commit-time probe reproduced the mismatch even on a run where the later assertion passed. Installing and removing that listener in the layout phase aligns it with the visible report. The test checks protection before confirmation, at the restored report's first commit and afterward. The focused comparison continues to report its failed save.
+
+**Test output.** The report and Improv review fault tests match the exact injected error at their React roots and still exercise recovery. The Lower Staff restart test now answers the actual pending-checkpoint confirmation and verifies a different run ID. Previously jsdom's default confirmation canceled the restart and the old run's focus could satisfy the assertion.
+
+**Final release verification.** Focused MIDI, hosted-exercise, Piece Practice, recovery and update suites passed **773 tests in 47 files**. Full `pnpm verify` passed lint, types, **5,130 tests in 334 files** and the production build. The test run emitted neither the injected React errors nor jsdom's unimplemented confirmation warning. Chromium used release entry `index-BSaU0rB5.js`. A3 exercised competing terminal writes and offline recovery. A8 recovered import and render failures with guarded work intact, and E1 exercised installed-offline entry and the Weekly queue. E4 passed delayed-font print and partial-engraving recovery, with zero new SVG roots for the 96 wrong-note attacks and 16 annotation selections. Workbox precached **53 entries (8,255.76 KiB)**.
+
+**Consolidated physical QA.** Connect a keyboard once, edit a legacy preset name without saving, start Note Recognition and play one target. Visit Free Play, hold the next target, return, release it and play it again. Check that only the new attack counts. Advance to a second exercise and repeat the Free Play trip. Visit Tuner, then end the run and play in Free Play. Carry sustain across a mode change and check the next pedal gesture. In Weekly Practice leave a partially completed exercise and confirm one interrupted attempt on return. Browser measurements used a simulated port. Hardware, drivers and pedal behavior on the owner's instrument await acceptance.
+
+#### Files in the 2.9.40 release candidate
+
+| Files | Responsibility |
+| --- | --- |
+| `package.json`, `README.md` | Authoritative version and release candidate status. |
+| `app-updates.ts`, `app-updates.test.ts` | Announcement 35 and catalog receipt behavior across versions. |
+| `midi-context.ts`, `midi-provider.tsx` | Retained-host visibility and the physical sustain snapshot at ownership grant. |
+| `use-app-midi-input.ts`, `practice-session-builder.tsx` | Reacquire displaced input when the retained legacy engine becomes visible. |
+| `melody-session.tsx`, `melody-session.test.tsx` | Synchronize the pedal on grant and handle the next genuine press in results. |
+| `midi-raw-input.test.tsx`, `hosted-exercise-recovery.test.tsx` | Exercise token cleanup, hotplug, grants, delivered notes, consecutive exercises and recovery. |
+| `piece-practice-session.tsx`, `piece-practice-session.test.tsx` | Synchronize unload protection with the committed report and verify both return and restart. |
+| `improv-workspace.test.tsx`, `piece-practice-midi-recording.test.tsx` | Recognize the injected review and report errors while exercising recording guards and Retry. |
+| `retained-midi.mjs`, `piece-practice-writers.mjs` | Run the baseline and release MIDI scenarios in production Chromium. |
+| `application-loading.mjs` | Check repeated Weekly returns and native worker transitions through 2.9.40. |
+| `docs/ARCHITECTURE.md`, `docs/TESTING.md` | Document the MIDI contract and reproducible release checks. |
+| Application audit and prioritized backlog | Preserve baseline evidence, close automated verification and track physical acceptance. |
+
 ### E5 — P2: Query the needed history instead of loading entire collections
 
 Weekly recovery reads all program attempts and repeats the read (`practice-attempt-indexeddb.ts:73`, `practice-attempt-ownership.ts:18,30`), although the visible history is limited. Rolodex operations use full `getAll` and repeated validation even for targeted changes (`rolodex-store.ts:59,86`).

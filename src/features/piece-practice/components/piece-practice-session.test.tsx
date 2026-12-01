@@ -2,7 +2,7 @@ import { StandalonePreferences } from "@/hooks/use-practice-preference";
 import { resetPracticePreferences } from "@/lib/practice-preferences";
 import { resolveStaffBuilderMeasureContext } from "@/features/staff-builder/staff-builder-score";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useEffect, useState } from "react";
+import { Profiler, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexeddb-fake";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
@@ -1249,7 +1249,14 @@ describe("PiecePracticeSession", () => {
     const original = completedSavedRun();
     const { store, rejectCompletion } = heldCompletionStore();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={original.piece} recoveredRun={original.record} runStore={store} />);
+    let returning = false;
+    const guardAtReturn: boolean[] = [];
+    render(<Profiler id="focused-return" onRender={() => {
+      // Observe the first committed original report before passive effects are flushed.
+      if (returning && !guardAtReturn.length && screen.queryByRole("region", { name: "Targeted Practice" })) {
+        guardAtReturn.push(unloadIsProtected());
+      }
+    }}><PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={original.piece} recoveredRun={original.record} runStore={store} /></Profiler>);
     fireEvent.click(screen.getByRole("button", { name: "Practice measure 2" }));
     completeBySkipping();
     await act(async () => { rejectCompletion(new Error("Storage unavailable")); });
@@ -1257,12 +1264,15 @@ describe("PiecePracticeSession", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith("The completed practice result is not safely stored. Return to Targeted Practice anyway?"));
     expect(screen.getByRole("region", { name: "Measure 2 practice comparison" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Targeted Practice" })).toBeNull();
+    expect(unloadIsProtected()).toBe(true);
+    returning = true;
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Return to Targeted Practice" }));
     await screen.findByRole("region", { name: "Targeted Practice" });
     expect(screen.getByText("Completed practice saved.")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Measure 2 practice comparison" })).getByText(/Focused result is not safely stored/)).toBeTruthy();
     expect(unloadIsProtected()).toBe(false);
+    expect(guardAtReturn).toEqual([false]);
     expect(mocks.inputOptions?.sessionState.skipEvidence).toEqual(original.record.checkpoint.skipEvidence);
     confirm.mockRestore();
   });
@@ -1869,7 +1879,9 @@ describe("PiecePracticeSession", () => {
   });
 
   it("defaults to Both Staves and fixes semantic focus for the active run and restarts", () => {
-    render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={piece()} runStore={runStore()} />);
+    const store = runStore();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    render(<PiecePracticeSession now={() => 65_000} onExit={vi.fn()} piece={piece()} runStore={store} />);
     expect((screen.getByRole("radio", { name: "Both Staves" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "Lower Staff" }));
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
@@ -1880,8 +1892,12 @@ describe("PiecePracticeSession", () => {
     expect(mocks.scoreProps?.ghostedStaff).toBe("treble");
     fireEvent.click(screen.getByRole("button", { name: "Restart Measure" }));
     expect(mocks.inputOptions?.sessionState.assessmentFocus).toBe("lower");
+    const priorRunId = store.records.at(-1)!.runId;
     fireEvent.click(screen.getByRole("button", { name: "Restart Piece" }));
+    expect(confirm.mock.calls).toEqual([["The latest practice evidence is only available in this tab. Restart Piece and discard any unsaved changes?"]]);
+    expect(store.records.at(-1)!.runId).not.toBe(priorRunId);
     expect(mocks.inputOptions?.sessionState.assessmentFocus).toBe("lower");
+    confirm.mockRestore();
   });
 
   it("retains assessment focus through completion and Practice Again", async () => {

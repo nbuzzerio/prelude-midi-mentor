@@ -511,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.39 release candidate
+## Current Status — v2.9.40 release candidate
 
-The application version is **2.9.39**, derived from `package.json`. What’s New entry 34 reads “Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes.” Consolidated physical-device QA and owner acceptance are pending. [E4 measurements and limitations](./docs/audits/2026-11-06-application-audit.md#e4--p2-keep-unchanged-notation-from-redrawing-on-ui-only-updates) · [Production notation checks](./docs/TESTING.md#notation-engraving-in-production-chromium-e4)
+The application version is **2.9.40**, derived from `package.json`. What’s New entry 35 reads “You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play.” Physical MIDI acceptance is pending for the consolidated owner QA session. [Ownership verification and physical QA](./docs/audits/2026-11-06-application-audit.md#retained-legacy-midi-ownership-after-free-play) · [Production MIDI checks](./docs/TESTING.md#retained-legacy-midi-ownership-in-production-chromium)
 
 An unsaved legacy preset lasts for the current tab. Before closing or reloading, download its library JSON or copy the text. After restoring site storage, use the file as a reference to recreate the preset in Legacy Practice Sessions and choose **Save**. **Import Weekly Plan** accepts a different document format. The backup contains preset definitions and library metadata. The temporary practice report is available separately from the session summary.
 

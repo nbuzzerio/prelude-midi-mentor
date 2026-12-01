@@ -380,11 +380,14 @@ async function verifyWeeklyMidi(tab, until) {
     return true;
   }), "play the hosted target");
   await page.waitText("1 / 2 correct");
-  await page.click("Free Play");
-  await playC();
-  await page.click("Practice Sessions");
-  await page.waitText("Saved attempt: interrupted");
-  assert.ok(await page.evaluate(() => document.querySelector('[aria-label="Weekly program practice"]') === window.weeklyQueue));
+  for (let trip = 0; trip < 20; trip++) {
+    await page.click("Free Play");
+    await playC();
+    await page.click("Practice Sessions");
+    await page.waitText("Saved attempt: interrupted");
+    assert.ok(await page.evaluate(() => document.querySelector('[aria-label="Weekly program practice"]') === window.weeklyQueue
+      && !document.querySelector('[aria-label="Active Practice Session"]')));
+  }
   assert.equal(await page.evaluate(() => window.midiRequests), 1);
   const records = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
@@ -401,7 +404,7 @@ async function verifyWeeklyMidi(tab, until) {
   });
   assert.deepEqual(records, [[true, "interrupted", 1, 0]]);
   await page.close();
-  console.log("One MIDI connection served Free Play and the weekly exercise. Navigation retained the queue and its one acknowledged partial attempt.");
+  console.log("One MIDI connection served Free Play and the weekly exercise. Twenty returns retained the queue and its single interrupted 1/2 attempt.");
 }
 
 export async function verifyUpgrade({ tab, until, serveCandidate }) {
@@ -415,9 +418,13 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation." },
     { version: "2.9.39", id: "2026-12-01-notation-rendering", sequence: 34,
       announcement: "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes." },
+    { version: "2.9.40", id: "2026-12-01-retained-legacy-midi", sequence: 35,
+      announcement: "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play." },
   ];
-  const previous = await installer.visible("What's New in Prelude v2.9.37") ? releases[0] : releases[1];
-  const next = releases[releases.indexOf(previous) + 1];
+  const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
+  const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);
+  assert.ok(previousIndex >= 0 && previousIndex + 1 < releases.length, "Expected a supported upgrade baseline, saw " + heading);
+  const previous = releases[previousIndex], next = releases[previousIndex + 1];
   await installer.waitText("What's New in Prelude v" + previous.version);
   await installer.click("Got it");
   assert.deepEqual(await installer.evaluate(acknowledgment), { id: previous.id, sequence: previous.sequence });

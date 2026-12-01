@@ -1,7 +1,7 @@
 import { FeatureBoundary } from "@/components/feature-boundary";
 import { usePracticePreference, useRememberChanges } from "@/hooks/use-practice-preference";
 import { parsePieceSetup, usePassagePreference } from "../piece-practice-preferences";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import MidiStatus from "@/components/midi/midi-status";
 import PianoKeyboard from "@/components/notation/piano-keyboard";
 import { StaffBuilderScoreView, type StaffBuilderEventHighlight } from "@/features/staff-builder/components/staff-builder-score-view";
@@ -396,7 +396,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!sessionState || (hasPiecePracticeResults(sessionState.status) && isRunDurable(runRef.current, saveProgress))) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);

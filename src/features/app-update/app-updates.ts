@@ -355,6 +355,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes.",
   ],
+}, {
+  id: "2026-12-01-retained-legacy-midi",
+  sequence: 35,
+  title: "What's New in Prelude v2.9.40",
+  date: "2026-12-01",
+  version: "2.9.40",
+  changes: [
+    "You can visit Free Play and return to your legacy Practice Session with the same target, progress and MIDI keyboard ready to play.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

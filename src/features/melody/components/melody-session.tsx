@@ -536,6 +536,10 @@ export default function MelodySession({
     onNotePlayed: (midiNumber) => record(midiNumber, "midi"),
     onInputConnectionChange: change => { if (change.state === "disconnected") stopPlaying("Playing interrupted because a MIDI input disconnected."); },
     onOwnershipChange: active => { inputOwnedRef.current = active; if (!active) stopPlaying("Playing interrupted because MIDI input ownership changed."); },
+    onSustainPedalSnapshot: isDown => {
+      sustainPedalDownRef.current = isDown;
+      if (presentationRef.current === "results") pedalReadyInResultsRef.current = !isDown;
+    },
     onSustainPedalChanged: (isDown) => {
       sustainPedalDownRef.current = isDown;
       if (presentationRef.current !== "results") return;

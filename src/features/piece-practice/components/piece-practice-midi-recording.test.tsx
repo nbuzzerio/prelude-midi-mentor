@@ -362,11 +362,11 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     });
   }
 
-  async function openLibraryPractice(store: PiecePracticeRunStore) {
+  async function openLibraryPractice(store: PiecePracticeRunStore, onCaughtError?: (error: unknown) => void) {
     vi.spyOn(piecePracticeRunStore, "list").mockImplementation(store.list);
     vi.spyOn(piecePracticeRunStore, "save").mockImplementation(store.save);
     localStorage.setItem(STAFF_BUILDER_STORAGE_KEYS.library, JSON.stringify({ schemaVersion: 4, pieces: [score], practiceMetadataByPieceId: {} }));
-    render(<App />);
+    render(<App />, { onCaughtError });
     await enterScoreWorkspace("Piece Library");
     fireEvent.click(screen.getByRole("button", { name: `Practice ${score.title}` }));
     fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
@@ -405,11 +405,12 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     const env = browser(), store = memoryStore();
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    const report = vi.spyOn(results, "PiecePracticeResults").mockImplementation(() => { throw Error("Report fault"); });
+    const fault = Error("Report fault");
+    const report = vi.spyOn(results, "PiecePracticeResults").mockImplementation(() => { throw fault; });
     await openLibraryPractice({ ...store, save: async record => {
       if (record.status === "ended-early") await held;
       await store.save(record);
-    } });
+    } }, error => expect(error).toBe(fault));
     const recording = await optIn(env);
     fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
     act(() => recording.finish());

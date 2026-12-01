@@ -8,7 +8,7 @@ Start here for the proposed work order. The [application audit](2026-11-06-appli
 
 ## Next reliability ticket — restore retained legacy MIDI ownership after Free Play
 
-**Open. Next implementation priority after the 2.9.39 release candidate.** A legacy Flashcard can remain visible and mounted after a round trip through Free Play with no MIDI consumer to accept the next note.
+**Verified for the 2.9.40 release candidate. Physical MIDI acceptance is deferred to consolidated owner QA.** On committed 2.9.39 a legacy Flashcard could remain visible and mounted after a round trip through Free Play with no MIDI consumer to accept the next note.
 
 **Exact reproduction.** Use the real provider and the connected test transport in `src/hosted-exercise-recovery.test.tsx`, in the case named “releases a hidden legacy exercise without moving foreground focus or completing the partial run.” Its schema-2 library contains the “Daily notes” preset, one named-note exercise and a two-correct-answer goal. Enter Practice Sessions, edit the preset name to “Local daily notes,” then run this sequence in the same mounted app, before the first answer:
 
@@ -21,7 +21,9 @@ playTarget();
 
 **Evidence.** On committed **2.9.38 (`9776d41`)** and the reviewed E4 implementation, the real provider's ownership notifications left `grants.size` at **0**, expected **1**, at the first assertion in `playTarget()`. The assertion fired before transport delivery. The same sequence through Chromatic Tuner retained the SVG, delivered the note once to the sole owner and advanced the count to one. This reproduction used the integration harness and virtual transport. Physical-device confirmation belongs to owner QA.
 
-**Acceptance.** Re-run that exact sequence, including multiple round trips. The original exercise and its partial progress survive, the returned owner receives one delivery per attack, the foreground Free Play owner works while selected, and weekly and A8 cleanup tests pass. Keep the fix in its own reliability change.
+**Verification.** The exact reproduction also failed in production Chromium on committed **2.9.39 (`24b5283`)**. On the corrected build the first returned attack earned one credit. Twenty consecutive round trips preserved the exercise, target and staff, and twenty returned attacks earned exactly twenty credits. Weekly Practice retained its queue with one interrupted attempt across twenty returns. [Ownership trace, regression coverage and physical QA](2026-11-06-application-audit.md#retained-legacy-midi-ownership-after-free-play)
+
+The release check also covered consecutive legacy exercises. A hidden successor left the foreground grant alone, then graded once on return. Weekly Practice kept its separate interruption policy. The Piece Practice unload-listener timing correction and the targeted warning fixes are recorded in the same audit.
 
 ## What the second pass changed
 

@@ -11,6 +11,7 @@ import {
 } from "../practice-session-library";
 import { createPracticeSessionRunSnapshot, practiceSessionRunReducer } from "../practice-session-runtime";
 import type { PracticeSessionIdFactory, PracticeSessionLibrary, PracticeSessionPreset } from "../practice-session-types";
+import { MidiHostVisible } from "@/components/midi/midi-context";
 import { PracticeSessionRuntime, PracticeSessionSummary } from "./practice-session-runtime";
 import PracticeSessionPresetEditor from "./practice-session-preset-editor";
 import WeeklyPracticeImportDialog from "./weekly-practice-import-dialog";
@@ -143,7 +144,9 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
   const closeGuide = () => { setGuideOpen(false); window.setTimeout(() => guideButtonRef.current?.focus()); };
   const returnToEditor = () => { setExerciseFailed(false); dispatchRun({ type: "CLEAR_RUN" }); };
   if (run?.status === "active") return <><FeatureBoundary name="Practice exercise" active={active} allowRetry={false} onFailure={() => setExerciseFailed(true)} exitLabel="Return to preset editor" onExit={returnToEditor}
-    recovery="This exercise stopped. Return to your preset to start a new practice session. Progress in this run may be lost."><PracticeSessionRuntime createExerciseToken={createExerciseToken} dispatch={dispatchRun} now={now} run={run} /></FeatureBoundary>{active && status && <p aria-live="polite" className="mx-auto mt-4 w-full max-w-7xl text-sm text-zinc-300" role="status">{status}</p>}</>;
+    recovery="This exercise stopped. Return to your preset to start a new practice session. Progress in this run may be lost.">
+    <MidiHostVisible.Provider value={active}><PracticeSessionRuntime createExerciseToken={createExerciseToken} dispatch={dispatchRun} now={now} run={run} /></MidiHostVisible.Provider>
+  </FeatureBoundary>{active && status && <p aria-live="polite" className="mx-auto mt-4 w-full max-w-7xl text-sm text-zinc-300" role="status">{status}</p>}</>;
   if (run?.status === "summary") return <FeatureBoundary name="Practice summary" active={active} exitLabel="Return to preset editor" onExit={returnToEditor}
     recovery="Retry to view this session’s results. Returning to the editor closes the summary."><PracticeSessionSummary onBack={returnToEditor} run={run} /></FeatureBoundary>;
   return <section aria-labelledby="practice-sessions-title" className="mx-auto w-full max-w-7xl text-white">

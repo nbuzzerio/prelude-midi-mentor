@@ -7,6 +7,8 @@ export type AppMidiConsumer = Readonly<{
   onNotePlayed?: (midiNumber: number, attackVelocity?: number, sourceTimeStampMs?: number) => void;
   onNoteReleased?: (release: MidiReleaseObservation) => void;
   onSustainPedalChanged?: (isDown: boolean) => void;
+  /** Current physical state on acquiring input. This is not a pedal gesture. */
+  onSustainPedalSnapshot?: (isDown: boolean) => void;
   /** Filters raw transport only. Omitted means all inputs; legacy normalized input stays unchanged. */
   rawInputId?: string;
   onRawMessage?: (message: RawMidiMessage) => void;
@@ -25,3 +27,6 @@ export type AppMidiContextValue = Readonly<{
 }>;
 
 export const AppMidiContext = createContext<AppMidiContextValue | null>(null);
+
+// Only a retained host changes visibility without unmounting its engine.
+export const MidiHostVisible = createContext(true);

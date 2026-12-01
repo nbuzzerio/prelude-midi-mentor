@@ -52,9 +52,9 @@ beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute("open"); } });
 });
 afterEach(async () => { cleanup(); await act(async () => { await Promise.resolve(); }); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function mount(extra: { strict?: boolean; supplied?: ImprovArchiveLibrary; available?: boolean } = {}) {
+function mount(extra: { strict?: boolean; supplied?: ImprovArchiveLibrary; available?: boolean; onCaughtError?: (error: unknown) => void } = {}) {
   const child = <MidiProvider><ImprovWorkspace library={extra.supplied ?? library} available={extra.available} onGuardChange={setGuard} /></MidiProvider>;
-  return render(extra.strict ? <StrictMode>{child}</StrictMode> : child);
+  return render(extra.strict ? <StrictMode>{child}</StrictMode> : child, { onCaughtError: extra.onCaughtError });
 }
 async function setup(activity = "first-take-sight-reading") {
   await waitFor(() => expect((screen.getByRole("button", { name: "Create collection" }) as HTMLButtonElement).disabled).toBe(false));
@@ -71,8 +71,10 @@ function send(bytes = [0x90, 60, 90], inputId = "piano") {
   act(() => midi.options?.onRawMessage?.({ provenance: "browser-midi-message", input: { id: inputId, name: inputId === "piano" ? "Room piano" : "Other keys" },
     sequence: ++sequence, bytes, dataStatus: "available", sourceTimeStampMs: performance.now(), receivedAtMs: performance.now() }));
 }
+const reviewFault = Error("Review render fault");
+const expectReviewFault = (error: unknown) => { expect(error).toBe(reviewFault); };
 function failTakeReview() {
-  const review = vi.spyOn(takeReview, "ImprovTakeReview").mockImplementation(() => { throw Error("Review render fault"); });
+  const review = vi.spyOn(takeReview, "ImprovTakeReview").mockImplementation(() => { throw reviewFault; });
   fireEvent.change(screen.getByLabelText("Display key"), { target: { value: "c-major" } });
   return () => { review.mockRestore(); fireEvent.click(screen.getByRole("button", { name: "Retry" })); };
 }
@@ -336,7 +338,7 @@ describe("playing-first Improv workspace", () => {
     expect(room.getUserMedia).not.toHaveBeenCalled(); expect(RoomRecorder.instances).toHaveLength(0);
   });
   it("keeps the room recording, its departure guard and the saved MIDI take through a review crash", async () => {
-    roomBrowser(); mount(); await setup(); await prepareRoom(); await start(); send(); await stop();
+    roomBrowser(); mount({ onCaughtError: expectReviewFault }); await setup(); await prepareRoom(); await start(); send(); await stop();
     const preview = await screen.findByLabelText("Preview room audio");
     const url = preview.getAttribute("src");
     const [collection] = await library.listCollections();
@@ -670,7 +672,7 @@ describe("playing-first Improv workspace", () => {
     ["whole take", "selected passage"].map(scope => ({ action, scope }))))("cancels $scope replay and releases voices on $action", async ({ action, scope }) => {
     const f = await performanceFixture([{}], { end: 30_000 });
     if (scope === "selected passage") insights.result = analyzeImprovTake(f.loaded);
-    const view = mount({ supplied: f.lib });
+    const view = mount({ supplied: f.lib, onCaughtError: action === "review failure" ? expectReviewFault : undefined });
     const evidence = encodeImprovBackup(await f.lib.exportCollection("book"));
     await waitFor(() => expect(screen.getByRole("option", { name: "Disney book" })).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Piece"), { target: { value: "book" } }); fireEvent.click(screen.getByText(/Take history and library/));

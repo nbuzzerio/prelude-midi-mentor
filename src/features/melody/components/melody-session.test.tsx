@@ -23,7 +23,7 @@ vi.mock("@/hooks/use-mobile-play", async () => {
   };
 });
 
-const midi = vi.hoisted(() => ({ options: null as null | { onNotePlayed?: (midi: number) => void; onSustainPedalChanged?: (isDown: boolean) => void; onInputConnectionChange?: (change: { state: "connected" | "disconnected" }) => void; onOwnershipChange?: (active: boolean) => void } }));
+const midi = vi.hoisted(() => ({ options: null as null | { onNotePlayed?: (midi: number) => void; onSustainPedalChanged?: (isDown: boolean) => void; onSustainPedalSnapshot?: (isDown: boolean) => void; onInputConnectionChange?: (change: { state: "connected" | "disconnected" }) => void; onOwnershipChange?: (active: boolean) => void } }));
 vi.mock("@/hooks/use-app-midi-input", () => ({ useAppMidiInput: (options: typeof midi.options) => {
   midi.options = options;
   return { status: "connected", deviceName: "Test Keys", error: null, connectMidi: vi.fn() };
@@ -1091,6 +1091,28 @@ describe("MelodySession", () => {
     act(() => midi.options?.onSustainPedalChanged?.(true));
     expect(screen.getByRole("heading", { name: "Melody results" })).toBeTruthy();
     act(() => midi.options?.onSustainPedalChanged?.(false));
+    act(() => midi.options?.onSustainPedalChanged?.(true));
+    expect(screen.getByRole("button", { name: "Ready — Begin Count-in" })).toBeTruthy();
+  });
+
+  it.each([true, false])("restores the physical pedal state (%s) on return without acting on a snapshot", async downOnReturn => {
+    const audio = fakeAudio();
+    render(<MelodySession createAudioContext={() => audio.context} seedFactory={() => "seed"} />);
+    act(() => midi.options?.onSustainPedalChanged?.(true));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ready — Begin Count-in" })); });
+    audio.setNow(9.6);
+    act(() => (globalThis as typeof globalThis & { runMelodyFrame: () => void }).runMelodyFrame());
+    act(() => {
+      midi.options?.onOwnershipChange?.(false);
+      midi.options?.onOwnershipChange?.(true);
+      midi.options?.onSustainPedalSnapshot?.(downOnReturn);
+    });
+    expect(screen.getByRole("heading", { name: "Melody results" })).toBeTruthy();
+    if (downOnReturn) {
+      act(() => midi.options?.onSustainPedalChanged?.(true));
+      expect(screen.getByRole("heading", { name: "Melody results" })).toBeTruthy();
+      act(() => midi.options?.onSustainPedalChanged?.(false));
+    }
     act(() => midi.options?.onSustainPedalChanged?.(true));
     expect(screen.getByRole("button", { name: "Ready — Begin Count-in" })).toBeTruthy();
   });

@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--notation")) {
+  if (flags.includes("--retained-midi")) {
+    const { verifyRetainedMidi } = await import("./retained-midi.mjs");
+    await verifyRetainedMidi({ tab, until, events, baseline });
+  } else if (flags.includes("--notation")) {
     const { verifyNotation } = await import("./notation-rendering.mjs");
     await verifyNotation({ tab, until, events, score, profile, baseline });
   } else if (performanceRun) {

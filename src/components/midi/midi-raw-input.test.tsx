@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 import { StrictMode, useContext } from "react";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MidiProvider } from "./midi-provider";
-import { AppMidiContext, type AppMidiConsumer } from "./midi-context";
+import { AppMidiContext, MidiHostVisible, type AppMidiConsumer } from "./midi-context";
 import { useAppMidiInput } from "@/hooks/use-app-midi-input";
 import type { MidiInputConnectionChange, RawMidiMessage } from "@/lib/midi/midi-transport";
 
@@ -163,6 +163,61 @@ describe("raw MIDI transport fidelity", () => {
 });
 
 describe("raw MIDI ownership and input availability", () => {
+  it("returns held and pedal state to a retained owner and survives the displaced owner's late cleanup", async () => {
+    const keys = makeInput("piano");
+    const env = installAccess([keys.input]);
+    const observe = () => ({ rawInputId: "piano", onHeldNotesChanged: vi.fn(), onNotePlayed: vi.fn(),
+      onNoteReleased: vi.fn(), onSustainPedalChanged: vi.fn(), onSustainPedalSnapshot: vi.fn(),
+      onInputConnectionChange: vi.fn(), onOwnershipChange: vi.fn() });
+    const legacy = observe(), standalone = observe();
+    function Listener({ consumer }: { consumer: AppMidiConsumer }) {
+      const midi = useAppMidiInput(consumer);
+      return <button onClick={() => void midi.connectMidi()}>Connect</button>;
+    }
+    const view = (visible: boolean, foreground: boolean) => <StrictMode><MidiProvider>
+      <MidiHostVisible.Provider value={visible}><Listener consumer={legacy} /></MidiHostVisible.Provider>
+      {foreground && <Listener consumer={standalone} />}
+    </MidiProvider></StrictMode>;
+    const page = render(view(true, false));
+    await act(async () => { fireEvent.click(screen.getByRole("button")); });
+    act(() => { keys.emit(bytes(0x90, 60, 84)); keys.emit(bytes(0xb0, 64, 127)); });
+    const grants = legacy.onOwnershipChange.mock.calls.length;
+    page.rerender(view(false, false)); // An inputless foreground does not displace the engine.
+    page.rerender(view(true, false));
+    expect(legacy.onOwnershipChange).toHaveBeenCalledTimes(grants);
+    page.rerender(view(false, true));
+    expect(standalone.onHeldNotesChanged).toHaveBeenLastCalledWith(new Set([60]));
+    expect(standalone.onSustainPedalSnapshot).toHaveBeenLastCalledWith(true);
+    expect(standalone.onSustainPedalChanged).not.toHaveBeenCalled();
+    act(() => { keys.emit(bytes(0x80, 60, 45)); keys.emit(bytes(0xb0, 64, 0)); keys.emit(bytes(0x90, 64, 85)); });
+    // Keep the displaced component mounted until *after* the retained host claims.
+    page.rerender(view(true, true));
+    expect(legacy.onHeldNotesChanged).toHaveBeenLastCalledWith(new Set([64]));
+    expect(legacy.onSustainPedalSnapshot).toHaveBeenLastCalledWith(false);
+    expect(legacy.onSustainPedalChanged.mock.calls).toEqual([[true]]);
+    expect(legacy.onNotePlayed.mock.calls).toEqual([[60, 84, 10]]);
+    page.rerender(view(true, false));
+    act(() => { keys.emit(bytes(0x90, 64, 0)); keys.emit(bytes(0xb0, 64, 127)); keys.emit(bytes(0xb0, 64, 127)); });
+    expect(legacy.onNoteReleased.mock.calls).toEqual([[expect.objectContaining({ midiNumber: 64, encoding: "note-on-zero" })]]);
+    expect(standalone.onNoteReleased.mock.calls).toEqual([[expect.objectContaining({ midiNumber: 60, releaseVelocity: 45 })]]);
+    expect(standalone.onNotePlayed.mock.calls).toEqual([[64, 85, 10]]);
+    expect(standalone.onSustainPedalChanged.mock.calls).toEqual([[false]]);
+    expect(legacy.onSustainPedalChanged.mock.calls).toEqual([[true], [true]]);
+    const reconnected = makeInput("piano");
+    act(() => { env.inputs.delete("piano"); env.change(); keys.emit(bytes(0x90, 65, 80)); });
+    expect(legacy.onSustainPedalChanged).toHaveBeenLastCalledWith(false);
+    act(() => { env.inputs.set("piano", reconnected.input); env.change(); reconnected.emit(bytes(0x90, 67, 88)); });
+    expect(legacy.onNotePlayed.mock.calls).toEqual([[60, 84, 10], [67, 88, 10]]);
+    expect(legacy.onInputConnectionChange.mock.calls.map(([c]) => [c.input.id, c.state])).toEqual([
+      ["piano", "connected"], ["piano", "disconnected"], ["piano", "connected"],
+    ]);
+    expect(env.request).toHaveBeenCalledOnce();
+    expect(keys.attach).toHaveBeenCalledOnce();
+    expect(keys.detach).toHaveBeenCalledOnce();
+    expect(reconnected.attach).toHaveBeenCalledOnce();
+    page.unmount();
+    expect(reconnected.detach).toHaveBeenCalledOnce();
+  });
   it("selects only one raw input while legacy normalized behavior remains aggregated", async () => {
     const first = makeInput("first", "First"); const second = makeInput("second", "Second"); installAccess([first.input, second.input]);
     const onRawMessage = vi.fn(); const onNotePlayed = vi.fn(); const onInputConnectionChange = vi.fn();
