@@ -1,6 +1,8 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
+import { retryableLazy } from "@/components/retryable-lazy";
 import { StandalonePreferences } from "./hooks/use-practice-preference";
 import { preferenceNotice, readPracticeDestination, rememberPracticeDestination, subscribePreferenceNotice } from "./lib/practice-preferences";
-import { lazy, Suspense, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 
 import FlashcardSession from "./features/flashcards/components/flashcard-session";
 import SequenceSession from "./features/sequences/components/sequence-session";
@@ -22,7 +24,12 @@ import { AppUpdateNotices } from "./features/app-update/components/app-update-no
 import { ExportSettingsDialog } from "./components/export-settings-dialog";
 
 type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
-const ImprovWorkspace = lazy(() => import("./features/improv/components/improv-workspace"));
+const ImprovWorkspace = retryableLazy(() => import("./features/improv/components/improv-workspace"), <p role="status" className="p-4 text-white">Opening Improv…</p>);
+const modeNames: Record<PracticeSection, string> = {
+  "staff-builder": "Staff Builder", "piece-library": "Piece Library", "piano-rolodex": "Piano Rolodex",
+  flashcards: "Flashcards", sequence: "Sequences", freeplay: "Free Play", "ear-training": "Ear Training",
+  melody: "Melody", "practice-session": "Practice Sessions", "midi-diagnostic": "MIDI Diagnostic", tuner: "Chromatic Tuner", improv: "Improv",
+};
 
 function PracticePreferenceStatus() {
   const message = useSyncExternalStore(subscribePreferenceNotice, preferenceNotice);
@@ -36,6 +43,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
   const [practiceRunActive, setPracticeRunActive] = useState(false);
   const [scoreVisit, setScoreVisit] = useState(0);
   const [passageDraft, setPassageDraft] = useState<RolodexEntry>();
+  const [featureFailed, setFeatureFailed] = useState(false);
   const [exportsOpen, setExportsOpen] = useState(false);
   const audioDepartureGuard = useRef<((proceed?: () => void, leavingScores?: boolean) => boolean) | null>(null);
   const registerAudioDepartureGuard = useCallback((guard: ((proceed?: () => void, leavingScores?: boolean) => boolean) | null) => { audioDepartureGuard.current = guard; }, []);
@@ -48,6 +56,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
       rememberPracticeDestination(next);
       setAwaitingStart(false);
       exitFocusMode();
+      setFeatureFailed(false);
       setPassageDraft(draft);
       if (next === practiceSection) setScoreVisit(visit => visit + 1);
       setPracticeSection(next);
@@ -60,7 +69,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
     proceed();
   };
   const { exitFocusMode, isFocusMode, toggleFocusMode } = useFocusMode(
-    !awaitingStart && practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
+    !featureFailed && !awaitingStart && practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
   );
 
   let content;
@@ -120,7 +129,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
       break;
 
     case "improv":
-      content = <Suspense fallback={<p role="status" className="p-4 text-white">Opening Improv…</p>}><ImprovWorkspace available={!practiceRunActive} onGuardChange={registerImprovGuard} /></Suspense>;
+      content = <ImprovWorkspace available={!practiceRunActive} onGuardChange={registerImprovGuard} />;
       break;
 
     default:
@@ -274,7 +283,10 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
 
       <PracticePreferenceStatus />
       <div hidden={practiceSection !== "practice-session"}>
-        <PracticeSessionBuilder active={practiceSection === "practice-session"} onActiveRunChange={setPracticeRunActive} />
+        <FeatureBoundary name="Practice Sessions" active={practiceSection === "practice-session"} onFailure={() => setPracticeRunActive(false)}
+          exitLabel="Return to Free Play" onExit={() => changeSection("freeplay")}>
+          <PracticeSessionBuilder active={practiceSection === "practice-session"} onActiveRunChange={setPracticeRunActive} />
+        </FeatureBoundary>
       </div>
       <StandalonePreferences.Provider value={true}>
         {awaitingStart ? <section className="mx-auto grid max-w-xl gap-4 rounded-xl bg-zinc-900 p-5 text-white">
@@ -282,10 +294,15 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           <button className="min-h-11 rounded bg-sky-700 px-4 font-semibold" type="button" onClick={() => changeSection(practiceSection)}>
             Start {practiceSection === "flashcards" ? "Flashcards" : "Sequences"}
           </button>
-        </section> : content}
+        </section> : <FeatureBoundary key={scoreWorkspace ? "scores" : practiceSection} name={modeNames[practiceSection]}
+          onFailure={() => { exitFocusMode(); setFeatureFailed(true); }} onRetry={() => setFeatureFailed(false)}
+          exitLabel={practiceSection === "freeplay" ? "Open Flashcards" : "Return to Free Play"}
+          onExit={() => changeSection(practiceSection === "freeplay" ? "flashcards" : "freeplay")}>{content}</FeatureBoundary>}
       </StandalonePreferences.Provider>
-      <AppUpdateNotices controller={pwaUpdate} />
-      {exportsOpen && <ExportSettingsDialog onClose={() => setExportsOpen(false)} />}
+      <FeatureBoundary name="App updates" recovery="You can keep using this tab and check for updates again later."><AppUpdateNotices controller={pwaUpdate} /></FeatureBoundary>
+      {exportsOpen && <FeatureBoundary name="Settings" recovery="You can close Settings and continue working." exitLabel="Close Settings" onExit={() => setExportsOpen(false)}>
+        <ExportSettingsDialog onClose={() => setExportsOpen(false)} />
+      </FeatureBoundary>}
     </main></MidiProvider>
   );
 }

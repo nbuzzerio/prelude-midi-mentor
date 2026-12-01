@@ -2,7 +2,7 @@ import { StaffBuilderGuideHelp } from "./staff-builder-guide-dialog";
 import { StaffBuilderClefControls } from "./staff-builder-clef-controls";
 import { StaffBuilderCopyScore } from "./staff-builder-copy-score";
 import { shouldSustainPedalLock, type StaffBuilderCaptureState } from "../staff-builder-capture";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ALL_STAFF_BUILDER_ANNOTATION_LAYERS, type StaffBuilderAnnotationLayer } from "../staff-builder-annotation-layers";
 import { useStaffBuilderEditor, type StaffBuilderEditorPass, type StaffBuilderPersistedEditorState } from "../hooks/use-staff-builder-editor";
 import { useStaffBuilderInput } from "../hooks/use-staff-builder-input";
@@ -27,7 +27,7 @@ import { StaffBuilderTempoControl } from "./staff-builder-tempo-control";
 import { StaffBuilderValidationPanel } from "./staff-builder-validation-panel";
 import { StaffBuilderLyricCuesPass } from "./staff-builder-lyric-cues-pass";
 
-const StaffBuilderStudyView = lazy(() => import("./staff-builder-study-view").then((module) => ({ default: module.StaffBuilderStudyView })));
+import { RecoverableStudyView } from "./recoverable-study-view";
 
 export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, initialEditorPass, initialRhythmState, onDraftChange, onValidatedSave, onClose, onGuardChange, onPracticePiece, savePending = false, savingAvailable, sustainPedalLocksInput, onSustainPedalLocksInputChange, validatedSavedSnapshot }: Readonly<{
   onGuardChange?: (guard: (() => boolean) | null) => void;
@@ -134,7 +134,7 @@ export function StaffBuilderWorkspacePlaceholder({ score, initialCaptureState, i
     if (exitedStudyView) requestAnimationFrame(() => (studyViewButtonRef.current ?? workspaceHeadingRef.current)?.focus({ preventScroll: true }));
   }, [studyViewOpen]);
 
-  if (studyViewOpen) return <Suspense fallback={<p role="status">Opening Study View...</p>}><StaffBuilderStudyView onExit={() => setStudyViewOpen(false)} onHideAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set())} onLayerVisibilityChange={setAnnotationLayerVisibility} onShowAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} score={editor.score} visibleAnnotationLayers={visibleAnnotationLayers} /></Suspense>;
+  if (studyViewOpen) return <RecoverableStudyView onExit={() => setStudyViewOpen(false)} onHideAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set())} onLayerVisibilityChange={setAnnotationLayerVisibility} onShowAllAnnotationLayers={() => setVisibleAnnotationLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} score={editor.score} visibleAnnotationLayers={visibleAnnotationLayers} />;
 
   return <section className={`staff-builder-panel${showMobileKeyboard ? " staff-builder-mobile-keyboard-open" : ""}`} aria-labelledby="staff-builder-workspace-title">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold" id="staff-builder-workspace-title" ref={workspaceHeadingRef} tabIndex={-1}>{editor.score.title}</h2><p className={savingAvailable ? "text-sky-300" : "text-amber-300"}>{savePending ? "Saving draft…" : savingAvailable ? `${editor.validation.issues.length === 0 ? "Ready to save" : "Needs validation"} · Draft saved automatically.` : "In memory · Local saving unavailable"}</p></div><div className="flex flex-wrap items-start gap-2"><div><button aria-describedby={!practiceReadiness.ready ? practiceReasonId : undefined} className="staff-builder-primary-button" disabled={!practiceReadiness.ready} onClick={() => onPracticePiece(editor.score)} type="button">Practice Piece</button>{!practiceReadiness.ready ? <p className="mt-1 max-w-xs text-sm text-amber-200" id={practiceReasonId}>{practiceReadiness.reason}</p> : null}</div><StaffBuilderCopyScore score={editor.score} /><StaffBuilderGuideHelp /><button className="staff-builder-secondary-button" onClick={onClose} type="button">Piece Library</button></div></div>

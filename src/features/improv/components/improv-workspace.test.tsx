@@ -1,3 +1,5 @@
+import * as takeReview from "./improv-take-review";
+import * as sessions from "../improv-workspace-session";
 // @vitest-environment jsdom
 import { Profiler, StrictMode, useEffect } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -68,6 +70,11 @@ async function setup(activity = "first-take-sight-reading") {
 function send(bytes = [0x90, 60, 90], inputId = "piano") {
   act(() => midi.options?.onRawMessage?.({ provenance: "browser-midi-message", input: { id: inputId, name: inputId === "piano" ? "Room piano" : "Other keys" },
     sequence: ++sequence, bytes, dataStatus: "available", sourceTimeStampMs: performance.now(), receivedAtMs: performance.now() }));
+}
+function failTakeReview() {
+  const review = vi.spyOn(takeReview, "ImprovTakeReview").mockImplementation(() => { throw Error("Review render fault"); });
+  fireEvent.change(screen.getByLabelText("Display key"), { target: { value: "c-major" } });
+  return () => { review.mockRestore(); fireEvent.click(screen.getByRole("button", { name: "Retry" })); };
 }
 async function start() { fireEvent.click(screen.getByRole("button", { name: "Start Take" })); await screen.findByRole("button", { name: "Stop Take" }); }
 async function stop() { fireEvent.click(screen.getByRole("button", { name: "Stop Take" })); await screen.findByText("Saved locally"); await screen.findByRole("button", { name: "Replay take" }); }
@@ -328,6 +335,26 @@ describe("playing-first Improv workspace", () => {
     const room = roomBrowser(); mount({ strict: true }); await setup(); await start(); send(); await stop();
     expect(room.getUserMedia).not.toHaveBeenCalled(); expect(RoomRecorder.instances).toHaveLength(0);
   });
+  it("keeps the room recording, its departure guard and the saved MIDI take through a review crash", async () => {
+    roomBrowser(); mount(); await setup(); await prepareRoom(); await start(); send(); await stop();
+    const preview = await screen.findByLabelText("Preview room audio");
+    const url = preview.getAttribute("src");
+    const [collection] = await library.listCollections();
+    const before = await library.exportCollection(collection.collectionId);
+    const recover = failTakeReview();
+    expect(screen.getByRole("heading", { name: "Improv take review encountered an error" })).toBeTruthy();
+    const proceed = vi.fn();
+    act(() => guard?.(proceed));
+    fireEvent.click(screen.getByRole("button", { name: "Stay in Improv" }));
+    recover();
+    expect(screen.getByLabelText("Preview room audio")).toBe(preview);
+    expect(preview.getAttribute("src")).toBe(url);
+    expect(revokeUrl).not.toHaveBeenCalled();
+    expect(proceed).not.toHaveBeenCalled();
+    expect(unload()).toBe(true);
+    expect(await library.exportCollection(collection.collectionId)).toEqual(before);
+    expect(sound.start).not.toHaveBeenCalled();
+  });
   it("records/finalizes room audio independently, protects replacement, and keeps it out of JSON", async () => {
     const room = roomBrowser(); mount({ strict: true }); await setup(); await prepareRoom(); expect(await records()).toEqual([]);
     await start(); send(); RoomRecorder.finalize = false; await stop();
@@ -514,6 +541,26 @@ describe("playing-first Improv workspace", () => {
     const reopened = new IndexedDbImprovLibrary({ factory: fake.factory });
     await waitFor(async () => expect((await reopened.loadTake(id)).record.status).toBe("interrupted")); expect(midi.owners).toBe(0); expect(unload()).toBe(false); reopened.close();
   });
+  it("keeps the departure guard usable after an unexpected stop rejection", async () => {
+    const create = sessions.createImprovWorkspaceSession;
+    vi.spyOn(sessions, "createImprovWorkspaceSession").mockImplementation(options => {
+      const session = create(options);
+      return { ...session, stop: vi.fn(session.stop).mockRejectedValueOnce(Error("Stop interrupted")) };
+    });
+    mount(); await setup(); await start(); send();
+    const proceed = vi.fn();
+    act(() => guard?.(proceed));
+    fireEvent.click(screen.getByRole("button", { name: "Stop / Retry Save and Leave" }));
+    expect(await screen.findByText("Stop interrupted")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(proceed).not.toHaveBeenCalled();
+    expect(unload()).toBe(true);
+    act(() => guard?.(proceed));
+    fireEvent.click(screen.getByRole("button", { name: "Stop / Retry Save and Leave" }));
+    await waitFor(() => expect(proceed).toHaveBeenCalledOnce());
+    expect(await records()).toHaveLength(1);
+  });
+
   it("offers Stay or Stop/Save before in-app departure, and restores focus on Stay", async () => {
     mount(); await setup(); await start(); const stopButton = screen.getByRole("button", { name: "Stop Take" }); stopButton.focus(); const proceed = vi.fn();
     act(() => guard?.(proceed)); expect(screen.getByRole("dialog")).toBeTruthy(); expect(document.activeElement).toBe(screen.getByRole("button", { name: "Stay in Improv" }));
@@ -619,7 +666,7 @@ describe("playing-first Improv workspace", () => {
     fireEvent.click(screen.getByText(/Take history and library/)); fireEvent.click(await screen.findByRole("button", { name: "Review Take 1" }));
     await screen.findByRole("button", { name: "Replay take" }); expect((await reopened.listCollections())[0].nextTakeNumber).toBe(2);
   });
-  it.each(["stop", "background", "freeze", "visibility", "review", "collection", "departure", "unmount"].flatMap(action =>
+  it.each(["stop", "background", "freeze", "visibility", "review", "review failure", "collection", "departure", "unmount"].flatMap(action =>
     ["whole take", "selected passage"].map(scope => ({ action, scope }))))("cancels $scope replay and releases voices on $action", async ({ action, scope }) => {
     const f = await performanceFixture([{}], { end: 30_000 });
     if (scope === "selected passage") insights.result = analyzeImprovTake(f.loaded);
@@ -635,6 +682,17 @@ describe("playing-first Improv workspace", () => {
     await waitFor(() => expect(sound.start).toHaveBeenCalledOnce()); expect(sound.start.mock.calls[0][0]).toMatchObject({ pitch: 60, velocity: 90 });
     expect((screen.getByRole("slider", { name: "Review time position" }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Start Take" }) as HTMLButtonElement).disabled).toBe(true);
+    if (action === "review failure") {
+      const recover = failTakeReview();
+      expect(screen.getByRole("heading", { name: "Improv take review encountered an error" })).toBeTruthy();
+      expect(sound.dispose).toHaveBeenCalledOnce();
+      expect(sound.stop).toHaveBeenCalledOnce();
+      recover();
+      await screen.findByRole("button", { name: "Replay take" });
+      expect(screen.getByRole("button", { name: "Stop Playback" })).toHaveProperty("disabled", true);
+      expect(sound.start).toHaveBeenCalledOnce();
+      expect(screen.getByLabelText("Piece")).toHaveProperty("value", "book");
+    }
     if (action === "stop") fireEvent.click(screen.getByRole("button", { name: "Stop Playback" }));
     if (action === "background") act(() => window.dispatchEvent(new Event("pagehide")));
     if (action === "freeze") act(() => document.dispatchEvent(new Event("freeze")));

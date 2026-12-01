@@ -41,8 +41,11 @@ function TestSession({
   onToggleFocusMode,
 }: SessionProps & Readonly<{ label: string }>) {
   const midi = useAppMidiInput({ onNotePlayed: (midiNumber) => appMidiNotes.push(`${label}:${midiNumber}`) });
+  const [failed, setFailed] = useState(false);
+  if (failed) throw Error("Test feature failure");
   return (
     <div>
+      <button onClick={() => setFailed(true)}>Fail test feature</button>
       <span>{label}</span>
       <span>{midi.status}:{midi.deviceName}</span>
       <button onClick={() => void midi.connectMidi()} type="button">Connect test MIDI</button>
@@ -92,6 +95,23 @@ vi.mock("./components/midi/midi-diagnostic", () => ({
 }));
 
 describe("Remembered startup destination", () => {
+  it("restores navigation after a Focus Staff crash while retaining the hidden practice owner", () => {
+    render(<App />, { onCaughtError: () => {} });
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Practice Sessions"); click("Unsaved builder control"); click("Start hosted test run");
+    click("Free Play"); click("Focus Staff"); click("Fail test feature");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Free Play encountered an error" }));
+    fireEvent.keyDown(window, { key: "f" });
+    expect(screen.getByRole("navigation", { name: "Prelude modes" })).toBeTruthy();
+    click("Open Flashcards");
+    expect(screen.getByText("Flashcard session")).toBeTruthy();
+    click("Piece Library");
+    expect(screen.getByText("Saved pieces workspace").getAttribute("data-microphone-available")).toBe("false");
+    click("Practice Sessions");
+    expect(screen.getByText("Unsaved edit retained")).toBeTruthy();
+    click("Free Play"); expect(screen.getByText("Free Play session")).toBeTruthy();
+  });
+
   it("shows a quiet storage notice after a guarded preference write and clears it on reset", () => {
     localStorage.setItem("prelude-practice-setup-destination", "unreadable");
     render(<App />);

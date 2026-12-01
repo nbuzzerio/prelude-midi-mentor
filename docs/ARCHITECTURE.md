@@ -1,5 +1,13 @@
 # Prelude: MIDI Mentor — ARCHITECTURE
 
+## Feature recovery and state ownership
+
+The application root catches shell rendering failures. Inside the MIDI provider, the retained Practice Sessions host and the selected standalone destination have independent boundaries. The three score destinations share one outer boundary identity. Their library session, draft queue, import controller and navigation guard live above the replaceable score view. Study View has its own boundary under each score owner.
+
+Place a boundary below any owner that needs to finish a save, guard departure, or retain a recording. Piece Practice notation and reports, the current Continuous Tempo report, and Improv notation and take review use this arrangement. Retrying these views leaves their controllers mounted. The Improv review boundary stops its parent-owned replay when the Stop control unmounts after a fault. Retry requires a new Play action for sound. A crash in the controller itself can destroy volatile state. Recovery then depends on the existing acknowledged checkpoint, saved result, draft or take prefix. Pending exports require the user to verify delivery. Weekly and legacy exercise failures return to setup for a deliberate new attempt.
+
+The two lazy features use a per-mounted-attempt React lazy type. A rejected load runs again on explicit retry. Successfully loaded modules reopen synchronously. The browser may retain a failed module URL or an old document may reference a removed asset. Recovery offers a fresh document in a separate tab so live owners stay in the current one. PWA activation and in-place reload continue to use the existing update controller. Operation rejections belong to the initiating feature. React boundaries handle render and lifecycle errors.
+
 ## v2.9.24 release metadata checkpoint
 
 The owner-reviewed A1 reliability fix is committed at `5e26c2a`. The following metadata-only candidate changes package/UI identity to **2.9.24** and appends What's New sequence **19**, preserving all 18 prior records and browser-local acknowledgement semantics. The popup explains MIDI piano selection/remembering, note confirmation before performing and zero-captured-note warnings. Provider ownership, A1 verification/selection, music, grading, native records, preferences, dependencies and PWA activation logic remain unchanged. Release metadata does not grant physical acceptance or establish deployment.

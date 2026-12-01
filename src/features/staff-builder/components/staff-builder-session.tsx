@@ -1,6 +1,7 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { useLibrarySession } from "@/lib/storage/use-library-session";
 import { sameLibraryValue } from "@/lib/storage/library-mutations";
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { PiecePracticeSession } from "@/features/piece-practice/components/piece-practice-session";
 import { projectStaffBuilderPieceForPractice } from "@/features/piece-practice/piece-practice-projection";
 import type { PiecePracticePiece } from "@/features/piece-practice/piece-practice-types";
@@ -22,7 +23,7 @@ import { RolodexLibrary } from "@/features/piece-practice/rolodex/rolodex-librar
 import { createEntry } from "@/features/piece-practice/rolodex/rolodex-model";
 import type { RolodexEntry } from "@/features/piece-practice/rolodex/rolodex-types";
 
-const StaffBuilderStudyView = lazy(() => import("./staff-builder-study-view").then((module) => ({ default: module.StaffBuilderStudyView })));
+import { RecoverableStudyView } from "./recoverable-study-view";
 
 const unavailableStorage: StaffBuilderStorage = {
   getItem: () => { throw new Error("unavailable"); },
@@ -95,7 +96,10 @@ function StaffBuilderEditorSession({ storage = browserStorage(), destination = "
       <button type="button" className="staff-builder-secondary-button" onClick={() => setImportFile(null)}>Cancel import</button></div>}
     {importNotice && <div className="staff-builder-storage-notice"><span role={importNotice.failed ? "alert" : "status"}>{importNotice.message}</span>{" "}
       <button type="button" className="staff-builder-secondary-button" aria-label="Dismiss import message" onClick={() => setImportNotice(null)}>Dismiss</button></div>}
-    <ScoreWorkspace importPending={!!importFile} onImportFile={file => { setImportNotice(null); setImportFile(file); }} key={`${destination}-${visit}`} {...props} onAudioGuardChange={registerGuard} allowViewExit={() => !state.isPending() && (viewGuard.current?.() ?? true)} storage={storage} destination={destination} state={state} filters={filters} onFiltersChange={setFilters} editFromLibraryRef={editFromLibraryRef} />
+    <FeatureBoundary key={`${destination}-${visit}`} name={destination === "staff-builder" ? "Staff Builder" : destination === "piece-library" ? "Piece Library" : "Piano Rolodex"}
+      recovery="You can retry this workspace and check the library for saved drafts or practice checkpoints. Unsaved practice and temporary recordings in the failed view may be lost.">
+      <ScoreWorkspace importPending={!!importFile} onImportFile={file => { setImportNotice(null); setImportFile(file); }} {...props} onAudioGuardChange={registerGuard} allowViewExit={() => !state.isPending() && (viewGuard.current?.() ?? true)} storage={storage} destination={destination} state={state} filters={filters} onFiltersChange={setFilters} editFromLibraryRef={editFromLibraryRef} />
+    </FeatureBoundary>
   </>;
 }
 
@@ -323,6 +327,6 @@ function ScoreWorkspace({ storage, destination, state, importPending, onImportFi
       {download && <DownloadDialog snapshot={download} onCancel={() => setDownload(null)} onRequested={filename => {
         setDownload(null); setPieceFileStatus({ kind: "success", message: `Download requested: ${filename}.` });
       }} onSaved={filename => { setDownload(null); setPieceFileStatus({ kind: "success", message: `Saved: ${filename}.` }); }} />}
-    </div>{studyPiece && <Suspense fallback={<p role="status">Opening Study View...</p>}><StaffBuilderStudyView score={studyPiece} visibleAnnotationLayers={studyLayers} onLayerVisibilityChange={(layer, visible) => setStudyLayers((current) => { const next = new Set(current); if (visible) next.add(layer); else next.delete(layer); return next; })} onShowAllAnnotationLayers={() => setStudyLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} onHideAllAnnotationLayers={() => setStudyLayers(new Set())} onExit={() => { setStudyPiece(null); requestAnimationFrame(() => studyOpenerRef.current?.focus({ preventScroll: true })); }} /></Suspense>}</>
+    </div>{studyPiece && <RecoverableStudyView score={studyPiece} visibleAnnotationLayers={studyLayers} onLayerVisibilityChange={(layer, visible) => setStudyLayers((current) => { const next = new Set(current); if (visible) next.add(layer); else next.delete(layer); return next; })} onShowAllAnnotationLayers={() => setStudyLayers(new Set(ALL_STAFF_BUILDER_ANNOTATION_LAYERS))} onHideAllAnnotationLayers={() => setStudyLayers(new Set())} onExit={() => { setStudyPiece(null); requestAnimationFrame(() => studyOpenerRef.current?.focus({ preventScroll: true })); }} />}</>
   );
 }

@@ -1,3 +1,4 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { usePracticePreference, useRememberChanges } from "@/hooks/use-practice-preference";
 import { parsePieceSetup, usePassagePreference } from "../piece-practice-preferences";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -630,8 +631,10 @@ function PiecePracticeSessionView({ conflict, leaveWithoutSaving, onEndEarly, re
         <div><dt className="text-sm text-zinc-400">Mistakes</dt><dd className="text-xl font-bold">{progress.incorrectAttemptCount}</dd></div>
         <div><dt className="text-sm text-zinc-400">Elapsed</dt><dd className="text-xl font-bold">{formatElapsed(progress.elapsedMs)}</dd></div>
       </dl>
-      {recommendations}
-      <PiecePracticeResults displayScore={displayScore} piece={piece} rangeText={rangeText} state={sessionState} title={piece.title} />
+      <FeatureBoundary name="Piece Practice report" recovery="Your practice results and recording controls are still open. Retry to view the report.">
+        {recommendations}
+        <PiecePracticeResults displayScore={displayScore} piece={piece} rangeText={rangeText} state={sessionState} title={piece.title} />
+      </FeatureBoundary>
       {input.kind === "microphone" && <><PiecePracticeRecordingControls pieceTitle={piece.title} listening={false} recording={input.controller.recording} /><AcousticAnalysisExportControls control={input.controller.analysis} capturing={false} /></>}
       {input.kind === "keyboard" && <PiecePracticeRecordingControls pieceTitle={piece.title} listening={input.audio.capturing} recording={input.audio.recording} keyboard={input.audio} />}
       {endedEarly ? returnToTargetedPractice : targetedPracticeMeasureIndex === null
@@ -695,7 +698,9 @@ function PiecePracticeSessionView({ conflict, leaveWithoutSaving, onEndEarly, re
             ? <p key={check.id}>Normal {check.attackedPitches.map(writtenPitchName).join(", ")} — {progress?.completed ? "complete" : "pending"}</p>
             : <div key={check.id}><p>Rolled upward:</p><ul className="flex flex-wrap gap-x-3">{check.attackedPitches.map((pitch) => <li key={pitch.sourcePitchId}>{writtenPitchName(pitch)} {progress?.accumulatedMidiNumbers.includes(pitch.midiNumber) ? "✓" : "pending"}</li>)}</ul></div>)}
         </div> : null}
-        <StaffBuilderScoreView eventHighlights={eventHighlights} measureIndex={sessionState.currentMeasureIndex} score={displayScore} ghostedStaff={sessionState.assessmentFocus === "upper" ? "bass" : sessionState.assessmentFocus === "lower" ? "treble" : undefined} />
+        <FeatureBoundary name="Practice score" recovery="Practice input and recording controls are still active. Retry to see the score or use Exit Piece Practice.">
+          <StaffBuilderScoreView eventHighlights={eventHighlights} measureIndex={sessionState.currentMeasureIndex} score={displayScore} ghostedStaff={sessionState.assessmentFocus === "upper" ? "bass" : sessionState.assessmentFocus === "lower" ? "treble" : undefined} />
+        </FeatureBoundary>
         {feedback.status === "incorrect" ? <div className="grid gap-1 rounded-md border border-red-600 bg-red-950 p-3 text-red-100"><p className="font-semibold">Incorrect — try the same target again.</p><details><summary className="min-h-11 cursor-pointer py-2">Practice Details - Last played attempt</summary><p>Expected: {expectedNames.join(", ")}</p><p>Played: {received.join(", ") || "No new notes"}</p>{missing.length ? <p>Missing: {missing.join(", ")}</p> : null}{extra.length ? <p>Extra: {extra.join(", ")}</p> : null}{grade?.unexpectedHeldMidiNumbers.length ? <p>Other notes still held: {grade.unexpectedHeldMidiNumbers.map(feedbackPitchName).join(", ")}</p> : null}</details></div> : null}
         {target && sessionState.currentTargetIndex !== null && sessionState.currentTargetIndex >= 0 ? <div aria-label="Target options" className="flex justify-end border-t border-zinc-800 pt-2"><button className="min-h-11 rounded-lg px-3 py-2 text-sm text-zinc-300 underline hover:text-zinc-100 focus-visible:outline-2" disabled={sessionState.clockPaused} onClick={input.controller.skipCurrentTarget} type="button">Skip Target</button></div> : null}
         {sessionState.status === "awaiting-explicit-measure-advance" ? <button className="justify-self-start rounded-lg bg-sky-600 px-4 py-2 font-semibold" disabled={sessionState.clockPaused} onClick={() => {

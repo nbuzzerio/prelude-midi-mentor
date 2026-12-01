@@ -1,3 +1,4 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { usePassagePreference } from "../piece-practice-preferences";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
@@ -217,7 +218,9 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
       setSaveDraft(parseEntry({ ...createEntry(passage.score, "piano", passage.start, passage.end, passage.bpm), policy: passage.policy }));
     }}>Save to Practice Rolodex</button>}
     {saveDraft && <RolodexEditor entry={saveDraft} onGuardChange={registerPassageGuard} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex."); }} />}
-    {view.phase === "results" && view.attempt && <ContinuousResults attempt={view.attempt} />}
+    {view.phase === "results" && view.attempt && <FeatureBoundary name="Continuous Tempo report" recovery="Your attempt is still open. Check its save status before leaving.">
+      <ContinuousResults attempt={view.attempt} />
+    </FeatureBoundary>}
     {view.phase === "results" && <nav aria-label="Review measure" className="flex flex-wrap gap-2">{Array.from({ length: passage.end - passage.start + 1 }, (_, i) =>
       <button type="button" className={button} aria-pressed={reviewMeasure === passage.start + i} key={i} onClick={() => setReviewMeasure(passage.start + i)}>Measure {passage.start + i + 1}</button>)}</nav>}
     <ContinuousReadingView passage={passage} measureIndex={measureIndex} offsetTicks={playing ? offsetTicks : undefined} highlights={highlights} review={view.phase === "results"} />

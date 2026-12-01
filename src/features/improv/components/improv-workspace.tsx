@@ -1,3 +1,4 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IndexedDbImprovLibrary } from "../persistence/improv-indexeddb";
 import type { ImprovArchiveLibrary, ImprovCollection, ImprovLoadedTake, ImprovStoredTake } from "../improv-library";
@@ -106,10 +107,14 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
   }, [capture.session, onGuardChange, stopReplay, audio.controller]);
   const clearReview = () => { reviewGeneration.current++; replay.stop(); capture.resetCompleted(); setTake(null); setError(""); setMessage(""); };
   const selectCollection = (id: string) => { if (unsafe || audio.controller.needsGuard()) { setError("Stay and handle or cancel temporary room audio before changing collections."); return; } clearReview(); catalog.select(id); };
-  const stop = async () => { await capture.stop(); };
+  const showCaptureError = (failure: unknown) => { if (mounted.current) setError(improvErrorMessage(failure)); };
+  const stop = () => capture.stop().catch(showCaptureError);
   const saveAndLeave = async () => {
-    setLeavingSave(true); setError(""); const state = await capture.stop(); setLeavingSave(false);
+    setLeavingSave(true); setError("");
+    const state = await stop();
     if (!mounted.current) return;
+    setLeavingSave(false);
+    if (!state) { setLeave(null); return; }
     if (state.storageStatus === "saved" && !audio.controller.needsGuard()) { replay.stop(); leave?.(); }
     else if (state.storageStatus === "saved") { setLeave(null); setError("MIDI saved. Stay to review/download room audio, then explicitly discard it before leaving."); }
     else setError("The take is not safely saved yet. Stay here and retry, or explicitly leave without saving.");
@@ -192,7 +197,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
       <button className={IMPROV_BUTTON} disabled={busy}>Create collection</button>
     </form> : <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="min-w-0 flex-1 break-words text-lg font-semibold">{selected.title}</h2><button className={IMPROV_BUTTON} disabled={busy || audioProtected || audio.state.phase === "ready"} onClick={() => selectCollection("")}>New collection</button></div>)}
     <div className="improv-playing grid min-w-0 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <div className="order-2 min-w-0 lg:order-1"><ImprovLiveStaff pitches={capture.display.pitches} context={context} source={capture.session.timeline} /></div>
+      <div className="order-2 min-w-0 lg:order-1"><FeatureBoundary name="Improv notation" recovery="Recording and take controls are still available."><ImprovLiveStaff pitches={capture.display.pitches} context={context} source={capture.session.timeline} /></FeatureBoundary></div>
       <div className="order-1 min-w-0 rounded-xl border border-white/10 bg-white/5 p-4 lg:order-2">
         {recording ? <p className="break-words text-sm">Physical MIDI input: <strong>{capture.selectedInput?.name ?? "Selected input unavailable"}</strong></p> : <label className="block text-sm">Physical MIDI input<select className={IMPROV_SELECT} value={capture.selectedInputId} disabled={unsafe} onChange={(e) => capture.selectInput(e.target.value)}>
           <option value="">Select a physical input</option>{capture.selectedInputId && !capture.selectedInput && <option value={capture.selectedInputId}>Selected source disconnected</option>}
@@ -207,7 +212,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
         {recording ? <div className="flex flex-wrap gap-2">
           <button className={`${IMPROV_BUTTON} min-w-0 flex-1 border-sky-400 text-lg`}
             disabled={phase === "pausing" || phase === "resuming" || (phase === "paused" && Boolean(save.failure || save.pendingControlCount)) || (phase === "recording" && audio.controller.active() && !audio.controller.canPause())}
-            onClick={() => void (phase === "paused" ? capture.resume(audio.controller) : capture.pause(audio.controller))}>
+            onClick={() => void (phase === "paused" ? capture.resume(audio.controller) : capture.pause(audio.controller)).catch(showCaptureError)}>
             {phase === "paused" ? "Resume" : phase === "pausing" ? "Pausing…" : phase === "resuming" ? "Resuming…" : "Pause"}</button>
           <button className={`${IMPROV_BUTTON} min-w-0 flex-1 border-red-400 bg-red-700 text-lg`} onClick={() => void stop()}>Stop Take</button>
         </div>
@@ -218,7 +223,7 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
         {capture.display.transitionError && <p role="alert" className="mt-2 text-amber-200">{capture.display.transitionError}</p>}
         {save.failure && <p role="alert" className="mt-2 text-red-200">{improvErrorMessage(new ImprovLibraryError(save.failure))}</p>}
         {save.captureFailure && <p role="alert" className="mt-2 text-amber-200">Capture ended at the unsaved-data limit. The retained prefix remains available; later events were not recorded.</p>}
-        {save.storageStatus === "failed" && <button className={`${IMPROV_BUTTON} mt-2 w-full`} onClick={() => void capture.retry()}>Retry Save</button>}
+        {save.storageStatus === "failed" && <button className={`${IMPROV_BUTTON} mt-2 w-full`} onClick={() => void capture.retry().catch(showCaptureError)}>Retry Save</button>}
         {unsafe && <p className="mt-2 text-xs text-amber-200">Pending evidence may be lost on navigation or browser termination. Wait for confirmed local save.</p>}
         {!recording && <p className="mt-3 text-xs text-zinc-400">{activity === "first-take-sight-reading" ? "Read from your physical book. No entered score or accuracy grading is required." : "Explore freely. Every delivered event is preserved, including notes outside the display key."}</p>}
       </div>
@@ -238,7 +243,9 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
     {(error || catalog.error) && <p role="alert" className="my-3 rounded-lg bg-red-950 p-3 text-red-100">{error || catalog.error}</p>}
     {message && <p role="status" className="my-3 text-sm text-zinc-300">{message}</p>}
     <div className="mt-4 grid min-w-0 gap-3 lg:grid-cols-2">
-      <ImprovTakeReview take={reviewObsolete ? null : take} context={context} playing={replay.playing} transport={replay.transport} disabled={!reviewVerified || recording || busy || audio.controller.needsGuard()} error={replay.error} onPlay={(range) => { if (take && reviewVerified && !verified?.signal.aborted && !audio.controller.needsGuard()) replay.play(take, range); }} onStop={replay.stop} onMidi={downloadMidi} />
+      <FeatureBoundary name="Improv take review" onFailure={stopReplay} recovery="Playback is stopped. Your recording controls and take library are still available. Retry to reopen the review.">
+        <ImprovTakeReview take={reviewObsolete ? null : take} context={context} playing={replay.playing} transport={replay.transport} disabled={!reviewVerified || recording || busy || audio.controller.needsGuard()} error={replay.error} onPlay={(range) => { if (take && reviewVerified && !verified?.signal.aborted && !audio.controller.needsGuard()) replay.play(take, range); }} onStop={replay.stop} onMidi={downloadMidi} />
+      </FeatureBoundary>
       <ImprovLibraryView history={history} selected={selected} refreshDisabled={navigationDisabled} disabled={busy || audioProtected || audio.state.phase === "ready"}
         onReview={(item) => { if (verified) void review(item.takeId, { row: item, signal: verified.signal }); }} onRefresh={() => void catalog.refresh()}
         onRecover={(item) => { if (verified && !verified.signal.aborted) void catalog.act(async () => { await library.recoverTake(item.takeId); await review(item.takeId); }); }}

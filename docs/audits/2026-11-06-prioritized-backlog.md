@@ -31,7 +31,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 2 | Make every selectable arpeggio configuration safe | P1; S/M | A1: implemented, owner QA pending | Preserve theory spelling and unsupported-double-accidental boundary |
 | 3 | Preserve library changes and import drafts | P1; S for U14, L for A4 | A4 transactional correction verified in 2.9.34, awaiting owner QA and integration. U14 delivered earlier | Production two-tab and offline draft regression |
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
-| 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 verified in the 2.9.36 release candidate, pending owner QA. A8 remains open | Separate preference fallback from feature-boundary design |
+| 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 implemented in 2.9.36. A8 verified in the 2.9.37 candidate, pending owner QA | Separate preference fallback from feature-boundary design |
 | 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
 | 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 corrected in the 2.9.35 release candidate, pending owner acceptance. U16 remains open | Nested Escape, initial heading focus, focus return, background inertness |
 | 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
@@ -68,7 +68,9 @@ Acceptance: the C4-MIDI/E4-written example cannot appear fully validated while s
 
 ### 5. Keep failures recoverable
 
-**A6 is ready for owner QA in 2.9.36.** The release check completed a one-target local preset under storage denial and compared the downloaded file with the unsaved editor contents. It also verified independent volume retries in the same mounted screen. The application audit records storage integrity, offline use, compatibility checks and the 2.9.35 reproduction. A8 still owns render exceptions and failed lazy imports.
+**A6 is ready for owner QA in 2.9.36.** The release check completed a one-target local preset under storage denial and compared the downloaded file with the unsaved editor contents. It also verified independent volume retries in the same mounted screen. The application audit records storage integrity, offline use, compatibility checks and the 2.9.35 reproduction.
+
+**A8 is ready for owner QA in 2.9.37.** Production Chromium covered a rejected import, an unavailable versioned asset, a render defect and offline cached entry. A failed Improv review stops playback. Mounted legacy and weekly exercise failures release MIDI and preserve their setup. Recovery preserves independent owners and routes departure through surviving guards. The application audit and testing guide record the reproduction and state-loss limits. E1 can build on these boundaries after owner acceptance.
 
 Source clusters: `src/lib/audio/instrument-volume.ts`, `feedback.ts`, their consumers, and separately `src/App.tsx`/`main.tsx` plus feature recovery presentation.
 

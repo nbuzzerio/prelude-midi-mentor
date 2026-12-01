@@ -328,6 +328,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Prelude tells you when a volume change applies only to this visit. If your browser can’t open your saved presets, you can still create, practice with, and download a local preset.",
   ],
+}, {
+  id: "2026-11-30-feature-recovery",
+  sequence: 32,
+  title: "What's New in Prelude v2.9.37",
+  date: "2026-11-30",
+  version: "2.9.37",
+  changes: [
+    "If a practice screen or Study View can’t open, you can retry it or switch modes without reloading Prelude.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

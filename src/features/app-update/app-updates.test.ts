@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(31);
+    expect(APP_UPDATES).toHaveLength(32);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -234,20 +234,24 @@ describe("curated product updates", () => {
     expect(readAppUpdateAcknowledgment(local)).toEqual({ id: release.id, sequence: 30 });
     expect(unseenAppUpdates(catalog, readAppUpdateAcknowledgment(local))).toEqual([]);
   });
-  it("shows only entry 31 after 2.9.35 and preserves its acknowledgment through rollback and return", () => {
-    const previous = APP_UPDATES.slice(0, 30), last = previous[29]!, release = APP_UPDATES[30]!;
-    expect(release).toEqual({ id: "2026-11-30-storage-failure-resilience", sequence: 31, date: "2026-11-30",
-      version, title: `What's New in Prelude v${version}`, changes: ["Prelude tells you when a volume change applies only to this visit. If your browser can’t open your saved presets, you can still create, practice with, and download a local preset."] });
+  it.each([
+    { sequence: 31, id: "2026-11-30-storage-failure-resilience", releaseVersion: "2.9.36", announcement: "Prelude tells you when a volume change applies only to this visit. If your browser can’t open your saved presets, you can still create, practice with, and download a local preset." },
+    { sequence: 32, id: "2026-11-30-feature-recovery", releaseVersion: version, announcement: "If a practice screen or Study View can’t open, you can retry it or switch modes without reloading Prelude." },
+  ])("offers entry $sequence on upgrade and honors its acknowledgment on rollback and return", ({ sequence, id, releaseVersion, announcement }) => {
+    const catalog = APP_UPDATES.slice(0, sequence), previous = catalog.slice(0, -1);
+    const last = previous.at(-1)!, release = catalog.at(-1)!;
+    expect(release).toEqual({ id, sequence, date: "2026-11-30", version: releaseVersion,
+      title: "What's New in Prelude v" + releaseVersion, changes: [announcement] });
     const storage = new Map<string, string>();
     const local = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => { storage.set(key, value); } };
     expect(acknowledgeAppUpdates(local, [last])).toBe(true);
-    expect(unseenAppUpdates(APP_UPDATES, readAppUpdateAcknowledgment(local))).toEqual([release]);
+    expect(unseenAppUpdates(catalog, readAppUpdateAcknowledgment(local))).toEqual([release]);
     expect(acknowledgeAppUpdates(local, [release])).toBe(true);
-    expect(unseenAppUpdates(APP_UPDATES, readAppUpdateAcknowledgment(local))).toEqual([]);
+    expect(unseenAppUpdates(catalog, readAppUpdateAcknowledgment(local))).toEqual([]);
     expect(unseenAppUpdates(previous, readAppUpdateAcknowledgment(local))).toEqual([]);
     expect(acknowledgeAppUpdates(local, [last])).toBe(true);
-    expect(readAppUpdateAcknowledgment(local)).toEqual({ id: release.id, sequence: 31 });
-    expect(unseenAppUpdates(APP_UPDATES, readAppUpdateAcknowledgment(local))).toEqual([]);
+    expect(readAppUpdateAcknowledgment(local)).toEqual({ id, sequence });
+    expect(unseenAppUpdates(catalog, readAppUpdateAcknowledgment(local))).toEqual([]);
   });
   it("collects multiple missed known updates newest first without changing the catalog", () => {
     expect(unseenAppUpdates(updates, { id: "update-2", sequence: 2 }).map((update) => update.id)).toEqual(["update-4", "update-3"]);

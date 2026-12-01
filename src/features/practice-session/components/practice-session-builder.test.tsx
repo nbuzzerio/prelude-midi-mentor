@@ -1,3 +1,5 @@
+import * as runtime from "./practice-session-runtime";
+import * as presetLibrary from "../practice-session-library";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PRACTICE_SESSION_LIBRARY_STORAGE_KEY, type PracticeSessionStorage } from "../practice-session-library";
@@ -54,6 +56,24 @@ describe("Practice Session builder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Test End" })); expect(screen.getByText("Summary")).toBeTruthy();
     expect(onActiveRunChange.mock.calls).toEqual([[false], [true], [false]]);
   });
+  it("releases input after a hosted exercise crashes and returns to the unsaved preset", () => {
+    const storage = new MemoryStorage();
+    storage.values.set(PRACTICE_SESSION_LIBRARY_STORAGE_KEY, JSON.stringify(readyLibrary()));
+    const ownership = vi.fn();
+    const exercise = vi.spyOn(runtime, "PracticeSessionRuntime").mockImplementation(() => { throw Error("Exercise fault"); });
+    try {
+      render(<PracticeSessionBuilder onActiveRunChange={ownership} storage={storage} />, { onCaughtError: () => {} });
+      fireEvent.change(screen.getByRole("textbox", { name: "Preset name" }), { target: { value: "Local exercise" } });
+      fireEvent.click(screen.getByRole("button", { name: "Start Practice" }));
+      expect(screen.getByRole("heading", { name: "Practice exercise encountered an error" })).toBeTruthy();
+      expect(ownership).toHaveBeenLastCalledWith(false);
+      fireEvent.click(screen.getByRole("button", { name: "Return to preset editor" }));
+      expect(screen.getByDisplayValue("Local exercise")).toBeTruthy();
+      expect(screen.getByText("Unsaved changes")).toBeTruthy();
+      expect(storage.setItem).not.toHaveBeenCalled();
+    } finally { exercise.mockRestore(); }
+  });
+
   it("opens the adjacent AI guide without storage changes and restores its own trigger focus", async () => {
     const storage = new MemoryStorage(); render(<PracticeSessionBuilder storage={storage} />);
     const help = screen.getByRole("button", { name: "How to generate a Weekly Practice plan with AI" });
@@ -117,6 +137,23 @@ describe("Practice Session builder", () => {
     expect(screen.getAllByRole("button", { name: "Remove Ear Intervals" })).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button", { name: "Remove Ear Intervals" })[0]!);
     expect(screen.getByText("Removed Ear Intervals.")).toBeTruthy();
+  });
+
+  it("retains the local backup and permits retry after an unexpected rejected save", async () => {
+    const storage = new MemoryStorage();
+    const save = vi.spyOn(presetLibrary, "savePracticeSessionLibrary").mockRejectedValueOnce(Error("Interrupted"));
+    try {
+      render(<PracticeSessionBuilder createId={ids("local")} storage={storage} />);
+      fireEvent.click(screen.getByRole("button", { name: "New Preset" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText(/could not confirm that your presets were saved/)).toBeTruthy();
+      const backup = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Local practice library JSON" });
+      expect(JSON.parse(backup.value).presets[0].id).toBe("local");
+      expect(storage.values.has(PRACTICE_SESSION_LIBRARY_STORAGE_KEY)).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Practice Sessions saved.")).toBeTruthy();
+      expect(save).toHaveBeenCalledTimes(2);
+    } finally { save.mockRestore(); }
   });
 
   it("keeps conflicting preset work copyable until the user confirms reopening saved presets", async () => {

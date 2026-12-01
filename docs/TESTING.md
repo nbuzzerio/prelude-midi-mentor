@@ -17,6 +17,16 @@ Local runs, CI and Husky use the same Vitest dot reporter. GitHub Actions also r
 
 VexFlow renders real SVG in the notation suites and uses a scratch 2D canvas to measure text. Vitest loads `src/test/setup-jsdom.ts` before the test modules. Each jsdom canvas gets a stable measurement context with a writable font and deterministic character widths and bounding boxes. Other context types use jsdom's own implementation. This supports assertions about score structure, glyphs and layout relationships without a native Canvas dependency. Use the existing real-browser checks for font metrics, visual spacing, print layout and pixel-level rendering. Browser runs use their native Canvas implementation.
 
+## Feature recovery in production Chromium
+
+Build with `pnpm build` and run the local harness from the repository root.
+
+```sh
+node tests/browser/piece-practice-writers.mjs "<path-to-chromium>" dist --feature-recovery
+```
+
+The harness uses a disposable profile. It disconnects an uncached Improv import, serves a missing chunk (HTTP 404), and injects a render exception into a test-server response. It checks keyboard focus, explicit retry, navigation, an unsaved preset and a live exercise in the retained host, a pending Staff Builder draft during Study View failure, and cached offline startup and feature entry. Pass the committed 2.9.36 build directory and add `--baseline` to reproduce the empty root. Component tests inject a failed report with a pending checkpoint and temporary audio, and exercise the existing departure guard. Improv tests fail the review during whole-take and passage playback and check disposal before Retry. Hosted recovery tests play a target through the real MIDI provider with simulated input, fail a mounted Note Recognition card, and check input ownership, focus, restart and interrupted weekly history.
+
 ## Pitch-first early-stop acceptance
 
 Select a passage starting at measure 7. Play one target, make a mistake, skip one target, then use **End Practice Early**. Check the focused results heading, completed measures, completed targets, skips, mistakes and unattempted targets. Use **Generate Report** and check the suggested PDF name ends in `_early_stop_msgr_07.pdf`. After the save acknowledgment, reload and open the report from **Early-ended practice**. Repeat before playing, with a paused microphone, and after completing the passage normally. Check keyboard activation and button placement in Mobile Play at 320 px.

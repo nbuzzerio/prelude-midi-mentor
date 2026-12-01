@@ -1,3 +1,4 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { useLibrarySession } from "@/lib/storage/use-library-session";
 import { runLibraryTransaction } from "@/lib/storage/library-database";
 import { DownloadDialog } from "@/components/download-dialog";
@@ -46,7 +47,8 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
   const importButtonRef = useRef<HTMLButtonElement>(null);
   const guideButtonRef = useRef<HTMLButtonElement>(null);
   const [run, dispatchRun] = useReducer(practiceSessionRunReducer, null);
-  const runActive = run?.status === "active";
+  const [exerciseFailed, setExerciseFailed] = useState(false);
+  const runActive = run?.status === "active" && !exerciseFailed;
   const [weeklyBusy, setWeeklyBusy] = useState(false);
   const [weeklyInputActive, setWeeklyInputActive] = useState(false);
   // A hidden active host still owns its engine. Report only this fact; do not alter the run.
@@ -79,6 +81,9 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
           setSelectedPresetId(result.value.presets[0]?.id ?? null); setStatus("");
         } else setLoadBlock(result);
       });
+    }).catch(() => {
+      pending.current = false; setSaving(false);
+      setStatus("Could not reopen the stored presets. Your local working copy is still available.");
     });
   };
   const startFresh = () => {
@@ -112,6 +117,9 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
         setSaveFailed(true); setConflict(result.reason === "conflict");
         setStatus((starting ? "Practice started, but the last-used preference could not be saved. " : "") + result.message + " Your unsaved changes remain in this tab.");
       }
+    }).catch(() => {
+      setSaveFailed(true);
+      setStatus("Prelude could not confirm that your presets were saved. Your local working copy is available to download.");
     }).finally(() => { pending.current = false; setSaving(false); });
   };
   const save = () => persist(workingLibrary);
@@ -133,9 +141,13 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
   };
   const closeImport = () => { setImportOpen(false); window.setTimeout(() => importButtonRef.current?.focus()); };
   const closeGuide = () => { setGuideOpen(false); window.setTimeout(() => guideButtonRef.current?.focus()); };
-  if (run?.status === "active") return <><PracticeSessionRuntime createExerciseToken={createExerciseToken} dispatch={dispatchRun} now={now} run={run} />{active && status && <p aria-live="polite" className="mx-auto mt-4 w-full max-w-7xl text-sm text-zinc-300" role="status">{status}</p>}</>;
-  if (run?.status === "summary") return <PracticeSessionSummary onBack={() => dispatchRun({ type: "CLEAR_RUN" })} run={run} />;
+  const returnToEditor = () => { setExerciseFailed(false); dispatchRun({ type: "CLEAR_RUN" }); };
+  if (run?.status === "active") return <><FeatureBoundary name="Practice exercise" active={active} allowRetry={false} onFailure={() => setExerciseFailed(true)} exitLabel="Return to preset editor" onExit={returnToEditor}
+    recovery="This exercise stopped. Return to your preset to start a new practice session. Progress in this run may be lost."><PracticeSessionRuntime createExerciseToken={createExerciseToken} dispatch={dispatchRun} now={now} run={run} /></FeatureBoundary>{active && status && <p aria-live="polite" className="mx-auto mt-4 w-full max-w-7xl text-sm text-zinc-300" role="status">{status}</p>}</>;
+  if (run?.status === "summary") return <FeatureBoundary name="Practice summary" active={active} exitLabel="Return to preset editor" onExit={returnToEditor}
+    recovery="Retry to view this session’s results. Returning to the editor closes the summary."><PracticeSessionSummary onBack={returnToEditor} run={run} /></FeatureBoundary>;
   return <section aria-labelledby="practice-sessions-title" className="mx-auto w-full max-w-7xl text-white">
+    <FeatureBoundary name="Practice libraries" active={active} recovery="Your working presets are still in this tab. Retry to return to the libraries.">
     <PracticeProgramLibrary active={active} onBusyChange={setWeeklyBusy} onInputChange={setWeeklyInputActive}>
     {saving && <p role="status">Saving Practice Sessions…</p>}
     <div inert={weeklyBusy || saving || undefined} hidden={weeklyBusy}>
@@ -160,5 +172,6 @@ function PracticeSessionEditor({ localOnly, active = true, onActiveRunChange, st
     {guideOpen && <WeeklyPracticeGuideDialog onClose={closeGuide} />}
     </div>
     </PracticeProgramLibrary>
+    </FeatureBoundary>
   </section>;
 }

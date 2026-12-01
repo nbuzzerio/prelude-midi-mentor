@@ -1,3 +1,4 @@
+import * as results from "./piece-practice-results";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -391,6 +392,32 @@ describe("piano recording through real physical MIDI and Piece Practice owners",
     await act(async () => {});
     const reports = screen.getByRole("region", { name: status === "completed" ? "Last completed practice" : "Early-ended practice" });
     expect(within(reports).getByRole("button", { name: "Open Report" })).toBeTruthy();
+  });
+
+  it("retains the recording guard and pending terminal write when report rendering fails", async () => {
+    const env = browser(), store = memoryStore();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const report = vi.spyOn(results, "PiecePracticeResults").mockImplementation(() => { throw Error("Report fault"); });
+    openLibraryPractice({ ...store, save: async record => {
+      if (record.status === "ended-early") await held;
+      await store.save(record);
+    } });
+    const recording = await optIn(env);
+    fireEvent.click(screen.getByRole("button", { name: "End Practice Early" }));
+    act(() => recording.finish());
+    expect(screen.getByRole("heading", { name: "Piece Practice report encountered an error" })).toBeTruthy();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Free Play" }));
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => release());
+    expect(store.records.filter(record => record.status === "ended-early")).toHaveLength(1);
+    expect(confirm.mock.lastCall?.[0]).toMatch(/audio is temporary/);
+    expect(screen.getByText("Performance Recordings (1)")).toBeTruthy();
+    report.mockRestore();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByRole("button", { name: "Copy Report" })).toBeTruthy();
+    expect(env.revokeURL).not.toHaveBeenCalled();
   });
 
   it("keeps a failed early-stop report and its temporary audio when the user cancels a deferred departure", async () => {

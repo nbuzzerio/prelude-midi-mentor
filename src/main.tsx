@@ -1,3 +1,4 @@
+import { FeatureBoundary } from "@/components/feature-boundary";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
@@ -8,6 +9,8 @@ const pwaUpdate = registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App pwaUpdate={pwaUpdate} />
+    <FeatureBoundary name="Prelude" application>
+      <App pwaUpdate={pwaUpdate} />
+    </FeatureBoundary>
   </StrictMode>,
 );

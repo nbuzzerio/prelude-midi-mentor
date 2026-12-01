@@ -19,6 +19,7 @@ if (flags.includes("--blocked-site-data")) {
   await writeFile(path.join(directory, "Preferences"), JSON.stringify({ profile: { default_content_setting_values: { cookies: 2 } } }));
 }
 let offline = false;
+let improvFault = null;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const route = decodeURIComponent(url.pathname);
@@ -28,7 +29,17 @@ const server = createServer(async (req, res) => {
     return;
   }
   try {
-    const bytes = await readFile(file);
+    const improvChunk = /^improv-workspace-.*\.js$/.test(path.basename(file));
+    if (improvChunk && improvFault === "missing") { res.writeHead(404, { "Cache-Control": "no-store" }).end(); return; }
+    let bytes = await readFile(file);
+    if (improvChunk && improvFault === "render") {
+      // Change only the disposable server response, never the production build.
+      const original = bytes.toString();
+      const wrapped = original.replace(/export\{(\w+) as default\};?\s*$/, (_, component) =>
+        'function FaultFixture(props){if(globalThis.failImprovRender)throw Error("QA render fault");return ' + component + '(props)}export{FaultFixture as default};');
+      assert.notEqual(wrapped, original);
+      bytes = wrapped;
+    }
     const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webmanifest": "application/manifest+json" };
     res.writeHead(200, { "Content-Type": types[path.extname(file)] ?? "application/octet-stream" }).end(bytes);
   } catch { res.writeHead(404).end(); }
@@ -261,6 +272,9 @@ try {
   } else if (flags.includes("--storage-failures")) {
     const { verifyStorageFailures } = await import("./storage-failures.mjs");
     await verifyStorageFailures({ tab, until, downloads, baseline, goOffline: () => { offline = true; } });
+  } else if (flags.includes("--feature-recovery")) {
+    const { verifyFeatureRecovery } = await import("./feature-recovery.mjs");
+    await verifyFeatureRecovery({ tab, until, score, baseline, setImprovFault: value => { improvFault = value; }, goOffline: () => { offline = true; } });
   } else if (flags.includes("--dialogs")) {
     const { verifyReportDialogs } = await import("./report-dialogs.mjs");
     await verifyReportDialogs({ tab, until, score, baseline });
