@@ -139,7 +139,14 @@ button {
 .piece-practice-result-legend i[data-result-presentation="mistake"] { border-color: rgb(248 113 113); }
 .piece-practice-result-legend i[data-result-presentation="hesitation"] { border-color: rgb(250 204 21); }
 .piece-practice-result-legend i[data-result-presentation="both"] { border-color: rgb(251 146 60); }
-.piece-practice-report-options { position: fixed; z-index: 95; inset: 50% auto auto 50%; display: grid; width: min(34rem, calc(100vw - 2rem)); max-height: min(90vh, 46rem); overflow-y: auto; gap: 1rem; transform: translate(-50%, -50%); border: 1px solid rgb(82 82 91); border-radius: 0.75rem; background: rgb(24 24 27); padding: 1rem; box-shadow: 0 1rem 3rem rgb(0 0 0 / 65%); }
+.piece-practice-report-options, .practice-session-report-options, .staff-builder-print-options {
+  position: fixed; inset: 0; margin: auto; display: grid; width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem); overflow: auto; overscroll-behavior: contain; gap: 1rem;
+  border: 1px solid rgb(82 82 91); border-radius: 0.75rem; background: rgb(24 24 27);
+  color: inherit; padding: 1rem; box-shadow: 0 1rem 3rem rgb(0 0 0 / 50%);
+}
+.piece-practice-report-options { width: min(34rem, calc(100% - 2rem)); }
+.piece-practice-report-options::backdrop, .practice-session-report-options::backdrop, .staff-builder-print-options::backdrop { background: rgb(0 0 0 / 65%); }
 .piece-practice-report-options fieldset { display: grid; gap: 0.5rem; }
 .piece-practice-report-options label { display: flex; min-height: 2.75rem; align-items: center; gap: 0.5rem; }
 .piece-practice-report-document { display: none; color: black; background: white; }
@@ -501,10 +508,7 @@ button {
 .staff-builder-lyric-pass { display: grid; gap: 0.65rem; border: 1px solid rgb(63 63 70); border-radius: 0.5rem; padding: 0.75rem; }
 .staff-builder-lyric-pass > label, .staff-builder-print-options > label { display: grid; gap: 0.25rem; font-weight: 700; }
 .staff-builder-lyric-pass fieldset, .staff-builder-print-options fieldset { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-.staff-builder-print-options { position: fixed; z-index: 95; inset: 50% auto auto 50%; display: grid; width: min(32rem, calc(100vw - 2rem)); gap: 1rem; transform: translate(-50%, -50%); border: 1px solid rgb(82 82 91); border-radius: 0.75rem; background: rgb(24 24 27); padding: 1rem; box-shadow: 0 1rem 3rem rgb(0 0 0 / 50%); }
 .staff-builder-print-document { display: none; color: black; background: white; }
-.practice-session-report-dialog-backdrop { position: fixed; z-index: 95; inset: 0; display: grid; place-items: center; overflow-y: auto; background: rgb(0 0 0 / 65%); padding: 1rem; }
-.practice-session-report-options { display: grid; width: min(32rem, 100%); max-height: calc(100dvh - 2rem); gap: 1rem; overflow-y: auto; border: 1px solid rgb(82 82 91); border-radius: 0.75rem; background: rgb(24 24 27); padding: 1rem; box-shadow: 0 1rem 3rem rgb(0 0 0 / 50%); }
 .practice-session-report-options fieldset { display: grid; gap: 0.25rem; }
 .practice-session-report-options label { display: flex; min-height: 2.75rem; align-items: center; gap: 0.65rem; }
 .practice-session-print-document { display: none; }

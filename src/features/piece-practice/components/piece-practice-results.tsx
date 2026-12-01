@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ModalDialog } from "@/components/modal-dialog";
+import { useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
 import { PracticeDiagnosticChips } from "@/components/practice-diagnostic-chips";
 import { StaffBuilderPrintScore } from "@/features/staff-builder/components/staff-builder-print-score";
@@ -105,31 +106,16 @@ function ResultMeasure({ displayScore, result, state, presentation }: Readonly<{
 
 function ReportOptionsDialog({ endedEarly, onCancel, onGenerate }: Readonly<{ endedEarly: boolean; onCancel: () => void; onGenerate: (options: ReportOptions) => void }>) {
   const [options, setOptions] = useState<ReportOptions>({ ...DEFAULT_REPORT_OPTIONS, scope: endedEarly ? "excerpt" : DEFAULT_REPORT_OPTIONS.scope });
+  const dialogId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-      if (event.key !== "Tab" || !dialog.current) return;
-      const controls = [...dialog.current.querySelectorAll<HTMLElement>('button, input:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-      if (!controls.length) return;
-      const first = controls[0]!;
-      const last = controls.at(-1)!;
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
-  }, [onCancel]);
   const toggle = (key: keyof Omit<ReportOptions, "scope">) => setOptions((current) => ({ ...current, [key]: !current[key] }));
-  return <div aria-labelledby="piece-practice-report-options-title" aria-modal="true" className="piece-practice-report-options" ref={dialog} role="dialog"><h2 id="piece-practice-report-options-title" ref={heading} tabIndex={-1}>Generate Report</h2>
-    <fieldset><legend>Report scope</legend><label><input checked={options.scope === "problems"} name="report-scope" onChange={() => setOptions({ ...options, scope: "problems" })} type="radio" />Problem measures only</label><label><input checked={options.scope === "excerpt"} name="report-scope" onChange={() => setOptions({ ...options, scope: "excerpt" })} type="radio" />Full practiced excerpt</label></fieldset>
+  return <ModalDialog labelledBy={`${dialogId}-title`} describedBy={`${dialogId}-scope`} initialFocus={heading} onDismiss={onCancel} className="piece-practice-report-options"><h2 id={`${dialogId}-title`} ref={heading} tabIndex={-1}>Generate Report</h2>
+    <fieldset><legend id={`${dialogId}-scope`}>Report scope</legend><label><input checked={options.scope === "problems"} name={`${dialogId}-scope-choice`} onChange={() => setOptions({ ...options, scope: "problems" })} type="radio" />Problem measures only</label><label><input checked={options.scope === "excerpt"} name={`${dialogId}-scope-choice`} onChange={() => setOptions({ ...options, scope: "excerpt" })} type="radio" />Full practiced excerpt</label></fieldset>
     <fieldset><legend>Report content</legend>{([
       ["sessionSummary", "Session summary"], ["notation", "Rendered notation"], ["mistakeHighlights", "Highlight mistakes on notation"], ["hesitationHighlights", "Highlight hesitations on notation"], ["chronologicalMistakes", "Detailed chronological mistakes"], ["measureTimes", "Measure practice times"],
     ] as const).map(([key, label]) => <label key={key}><input checked={options[key]} onChange={() => toggle(key)} type="checkbox" />{label}</label>)}</fieldset>
     <div><button className="staff-builder-primary-button" onClick={() => onGenerate(options)} type="button">Print / Save PDF</button><button className="staff-builder-secondary-button" onClick={onCancel} type="button">Cancel</button></div>
-  </div>;
+  </ModalDialog>;
 }
 
 function PracticeReport({ displayScore, options, rangeText, state, title, includeAttackStrength, presentation }: Readonly<{ displayScore: StaffBuilderScore; options: ReportOptions; rangeText: string; state: PiecePracticeSessionState; title: string; includeAttackStrength: boolean; presentation: PiecePracticeReportPresentation }>) {
@@ -161,7 +147,7 @@ export function PiecePracticeResults({ displayScore, piece, rangeText, state, ti
   const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");
   const [fallbackText, setFallbackText] = useState("");
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (copyStatus === "failed") { fallbackRef.current?.focus(); fallbackRef.current?.select(); }
   }, [copyStatus, fallbackText]);
   const copyReport = async () => {

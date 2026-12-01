@@ -47,6 +47,9 @@ describe("Practice Session printable report", () => {
     const generate = screen.getByRole("button", { name: "Generate Report" });
     fireEvent.click(generate);
     const dialog = screen.getByRole("dialog", { name: "Generate Report" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Generate Report" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
     const checks = within(dialog).getAllByRole("checkbox") as HTMLInputElement[];
     expect(checks).toHaveLength(6); expect(checks.every(({ checked }) => checked)).toBe(true);
     checks.forEach((check) => fireEvent.click(check)); expect(checks.every(({ checked }) => !checked)).toBe(true);

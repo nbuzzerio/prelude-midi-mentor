@@ -32,7 +32,7 @@ export function useFocusMode(enabled = true) {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) {
+      if (event.repeat || event.defaultPrevented || document.querySelector("dialog[open]")) {
         return;
       }
 

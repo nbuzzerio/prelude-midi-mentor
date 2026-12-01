@@ -33,6 +33,23 @@ describe("useFocusMode", () => {
     act(() => result.current.toggleFocusMode());
     expect(result.current.isFocusMode).toBe(false);
   });
+  it("leaves document-level keys to an open dialog when its focused control is disabled", () => {
+    const { result } = renderHook(() => useFocusMode());
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+      dispatchKeyDown("f", {}, document.body);
+      expect(result.current.isFocusMode).toBe(false);
+      act(() => result.current.toggleFocusMode());
+      dispatchKeyDown("Escape", {}, document.body);
+      expect(result.current.isFocusMode).toBe(true);
+      dialog.close();
+      dispatchKeyDown("Escape");
+      expect(result.current.isFocusMode).toBe(false);
+    } finally { dialog.remove(); }
+  });
+
   it("toggles focus mode with unmodified F", () => {
     const { result } = renderHook(() => useFocusMode());
 

@@ -21,23 +21,60 @@ The recommended sequence is:
 
 ## Findings with current-source evidence
 
+### Storage compatibility checked before U1/U2
+
+At `55de338`, the four production key literals occur only in `src/lib/storage/library-database.ts`. The storage session reads the retained localStorage documents for first-launch migration and later comparison with its migration receipt. The following paths consume the IndexedDB documents.
+
+| Migrated document | Production readers and writers |
+| --- | --- |
+| Staff Builder piece library and practice metadata | Staff Builder and Piece Library enter through `StaffBuilderSession` and `useStaffBuilderLibrary`. Study View, printing, export, Piece Practice and Rolodex source checks receive scores through this owner. |
+| Primary Staff Builder draft | The library hook reads, restores, saves and discards through the session and draft writer. |
+| Competing Staff Builder drafts | The same hook and `staff-builder-draft-copies.ts` provide conflict recovery, download and explicit discard. |
+| Legacy presets, curricula and selection | `PracticeSessionBuilder` opens a library session and passes it to the editor. Preset mutations, weekly plan import and last-used updates pass through `savePracticeSessionLibrary`. |
+
+Hosted weekly repertoire reads a frozen Rolodex entry from its own IndexedDB store. Weekly Program V2 and saved performance evidence also use their own stores. The inventory found no production caller using a retained snapshot as its current library.
+
 ### U1 — High: Print options do not behave like a modal
 
-`src/features/staff-builder/components/staff-builder-print-options.tsx:19` declares `role="dialog"` and `aria-modal="true"`, but does not move focus, contain Tab navigation, make background controls inert, or handle Escape. `staff-builder-print-flow.tsx` adds none of those behaviors.
+**Corrected in the 2.9.35 release candidate.** On commit `55de338`, production Chromium left focus on the Study View Print button when options opened. One Escape exited Study View. The options panel was a positioned div with ARIA attributes. Its parent handled Escape on the window.
 
-In Study View, the parent installs unconditional Escape-to-exit behavior (`staff-builder-study-view.tsx:32–40`). An Escape intended to dismiss print options can therefore exit Study View. This is source-confirmed; the exact browser interaction was not reproduced here.
-
-**Recommendation:** use the established native-dialog pattern from Download/Export Settings. Focus a meaningful title or first control, keep Tab/Shift+Tab inside, close only the topmost overlay on Escape, and return focus to the opener. Give long print options a viewport-height limit and internal scroll; the current `.staff-builder-print-options` rule lacks these protections (`src/index.css:504`).
-
-**Acceptance:** open from both library and Study View; immediately Shift+Tab; Tab through all controls; Escape once; confirm Study View remains and focus returns to Print. Repeat at phone landscape height and 200% text zoom.
+Library and Study View printing now open a native modal with initial focus on the Print / Save PDF heading. Shift+Tab reaches Cancel, Tab returns to the selected radio button, and Escape returns to the Print button. A second Escape exits Study View. The panel scrolls its own content at short viewport heights.
 
 ### U2 — High: Report dialogs have an initial backwards-focus gap
 
-`practice-session-print-report.tsx:23–30` and `piece-practice-results.tsx:109–120` initially focus a heading but wrap Shift+Tab only from the first form control. The heading is outside that control list. Immediate Shift+Tab can therefore leave the intended dialog boundary. These custom dialogs lack native modal background inertness.
+**Corrected in the 2.9.35 release candidate.** In an early-ended Piece Practice report on `55de338`, Chromium moved focus into the page on the first Shift+Tab from Generate Report. Both Piece Practice and Practice Sessions focused a heading but only wrapped backwards from the first input.
 
-**Recommendation:** standardize a proven dialog primitive/pattern with initial heading support, Escape isolation, background inertness, and focus return. This is a narrowly shared presentation concern; it does not justify merging feature workflows.
+The shared native dialog now contains both report forms, Download, Export Settings, Weekly Practice guides and import review, and the Practice Complete decision. Each workflow chooses its initial control and owns its dismissal rules. The browser makes the background inert. Closing an inner dialog restores the parent control. If that action disappeared after saving, the dialog looks for a surviving control in the same context.
 
-**Acceptance:** test the initial focus state as well as first/last controls. Existing control-loop tests are insufficient. Verify the actual browser focus sequence and screen-reader reading order.
+During the dialog inventory, Continuous Tempo results and the lesson print document proved to be inline or printable views. Temporary recording and library recovery downloads use the shared filename dialog. Piece Practice conflict recovery uses the same report and clipboard controls as saved runs. The existing What's New and Improv departure dialogs use the native top layer. Destructive save/discard confirmations and the operating system print and file pickers retain their own dismissal behavior.
+
+**Final candidate check.** Reusable print, report, weekly and completion dialogs now generate their own accessible IDs. Two native modal instances mounted together in Chromium resolved their names and descriptions to four distinct elements. Escape restored the child opener in the parent, then the original page opener. In the production app, Practice Complete required an explicit choice. Export Settings retained its pending folder operation through keyboard Escape and a native close request. Dismissing the picker released the busy state. The catalog comparison with commit `55de338` preserved all 29 earlier entries exactly. An acknowledgment of entry 30 survived rollback and return to 2.9.35.
+
+**Verification and owner acceptance.** The initial U1/U2 review passed 232 focused tests in 21 files. The final 2.9.35 release check passed 209 focused tests in 15 files and all 5,076 tests in 330 files. Full verification also passed lint, type checks and the production PWA build. The existing A3 Chromium check passed for conflicting completed and early-ended reports and offline recovery. The production accessibility check in Chromium 159.0.8154.6 exercises both report forms, Study View, print, download retry and manual clipboard copying. It inspects the accessibility tree and drives real Tab, Shift+Tab and Escape at desktop, tablet and phone sizes. Nested dialogs and removal of their opener also have deterministic component coverage. Screen-reader announcements, system print and file-picker interaction, and physical-device ergonomics await owner acceptance. See [the browser procedure](../TESTING.md#report-and-dialog-accessibility).
+
+<details>
+<summary>U1/U2 changed files by responsibility</summary>
+
+| Files | Change |
+| --- | --- |
+| `src/components/modal-dialog.tsx`, `src/index.css` | Native dialog lifecycle, keyboard containment and focus restoration. Shared print panel bounds, scrolling and backdrop. |
+| `download-dialog.tsx`, `export-settings-dialog.tsx` | Use the dialog with filename or Close Settings as initial focus. Existing native picker, retry, delivery and cancellation callbacks still own the operation. |
+| `staff-builder-print-options.tsx`, `staff-builder-study-view.tsx` | Focus the print heading and apply Escape to the active layer. |
+| `piece-practice-results.tsx`, `practice-session-print-report.tsx` | Put report options in the native top layer. Pitch-first reports also focus and select manual-copy text as it appears. |
+| `practice-session-runtime.tsx`, `weekly-practice-dialog.tsx` | Present the required completion decision and weekly import or guide flows with their existing actions and focus targets. |
+| `weekly-practice-guide-dialog.tsx`, `staff-builder-guide-dialog.tsx`, `staff-builder-copy-score.tsx` | Focus and select clipboard fallback text during the render that reveals it. |
+| `use-focus-mode.ts`, `continuous-workspace.tsx` | Defer global keyboard shortcuts to open dialogs, including when controls lose focus. |
+| `modal-dialog.test.tsx`, `use-focus-mode.test.ts`, `setup-jsdom.ts` | Test nested dismissal, lost openers, shortcut isolation and the dialog lifecycle. |
+| `staff-builder-study-view.test.tsx`, `practice-session-print-report.test.tsx`, `weekly-practice-guide-dialog.test.tsx` | Cover the first backwards Tab, two-layer Escape, and traversal through the guide disclosure. |
+| `tests/browser/report-dialogs.mjs`, `tests/browser/piece-practice-writers.mjs` | Exercise production keyboard, pointer, accessibility-tree and viewport behavior using the existing isolated Chromium harness. |
+| `docs/ARCHITECTURE.md`, `docs/TESTING.md` | Document dialog ownership, production replay commands and owner checks. |
+| `2026-11-06-ux-ui-audit.md`, `2026-11-06-prioritized-backlog.md` | Record the compatibility inventory, reproduced findings, correction and outstanding owner acceptance. |
+| `weekly-practice-import-dialog.tsx` | Connect each import text area to its own dialog description. |
+| `export-settings-dialog.test.tsx`, `practice-session-runtime.test.tsx`, `staff-builder-print-options.test.tsx` | Verify mandatory and busy decisions and independent accessible IDs and radio selections. |
+| `tests/browser/fixtures/nested-dialogs.tsx` | Provide two real dialog instances for native top-layer verification. |
+| `package.json`, `README.md`, `app-updates.ts`, `app-updates.test.ts` | Prepare version 2.9.35, document candidate status, append announcement 30 and test upgrade and rollback acknowledgments. |
+
+</details>
 
 ### U3 — Medium: Two modes expose a checkbox that cannot change
 

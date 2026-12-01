@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ModalDialog } from "@/components/modal-dialog";
+import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
 import { printFilenameTitle } from "@/lib/files/print-filename";
@@ -17,25 +18,14 @@ const optionLabels = [
 function duration(ms: number) { const seconds = Math.round(ms / 1_000); return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`; }
 function OptionsDialog({ onCancel, onGenerate }: Readonly<{ onCancel: () => void; onGenerate: (options: PracticeSessionPrintOptions) => void }>) {
   const [options, setOptions] = useState(DEFAULT_PRACTICE_SESSION_PRINT_OPTIONS);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => titleRef.current?.focus(), []);
-  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") { event.preventDefault(); onCancel(); return; }
-    if (event.key !== "Tab") return;
-    const controls = [...(dialogRef.current?.querySelectorAll<HTMLElement>('button, input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])];
-    const first = controls[0]; const last = controls.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  };
-  return <div className="practice-session-report-dialog-backdrop">
-    <div aria-describedby="practice-session-report-options-description" aria-labelledby="practice-session-report-options-title" aria-modal="true" className="practice-session-report-options" onKeyDown={keyDown} ref={dialogRef} role="dialog">
-      <header><h2 id="practice-session-report-options-title" ref={titleRef} tabIndex={-1}>Generate Report</h2><p id="practice-session-report-options-description">Choose what to include in the printable Practice Session report.</p></header>
+  return <ModalDialog labelledBy={`${dialogId}-title`} describedBy={`${dialogId}-description`}
+    initialFocus={titleRef} onDismiss={onCancel} className="practice-session-report-options">
+      <header><h2 id={`${dialogId}-title`} ref={titleRef} tabIndex={-1}>Generate Report</h2><p id={`${dialogId}-description`}>Choose what to include in the printable Practice Session report.</p></header>
       <fieldset><legend>Printable report contents</legend>{optionLabels.map(([key, label]) => <label key={key}><input checked={options[key]} onChange={() => setOptions((current) => ({ ...current, [key]: !current[key] }))} type="checkbox" />{label}</label>)}</fieldset>
       <div className="flex flex-wrap gap-3"><button className="min-h-11 rounded bg-sky-500 px-4 font-semibold" onClick={() => onGenerate(options)} type="button">Generate printable report</button><button className="min-h-11 rounded border border-zinc-600 px-4" onClick={onCancel} type="button">Cancel</button></div>
-    </div>
-  </div>;
+  </ModalDialog>;
 }
 
 function ExercisePrintSection({ exercise, options, total }: Readonly<{ exercise: PracticeSessionExerciseReport; options: PracticeSessionPrintOptions; total: number }>) {

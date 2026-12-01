@@ -27,6 +27,22 @@ afterEach(() => { cleanup(); resize = null; observed = null; vi.restoreAllMocks(
 
 describe("StaffBuilderStudyView", () => {
   const viewProps = { visibleAnnotationLayers: ALL_STAFF_BUILDER_ANNOTATION_LAYERS, onLayerVisibilityChange: vi.fn(), onShowAllAnnotationLayers: vi.fn(), onHideAllAnnotationLayers: vi.fn() };
+  it("dismisses Print before Study View and returns to its Print button", () => {
+    const exit = vi.fn();
+    render(<StaffBuilderStudyView {...viewProps} onExit={exit} score={score} />);
+    const print = screen.getByRole("button", { name: "Print / Save PDF" });
+    print.focus();
+    fireEvent.click(print);
+    const dialog = screen.getByRole("dialog", { name: "Print / Save PDF" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(exit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(print);
+    fireEvent.keyDown(print, { key: "Escape" });
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
   it("keeps the print document through print and removes it on afterprint", () => {
     vi.useFakeTimers();
     const print = vi.fn();

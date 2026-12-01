@@ -31,13 +31,13 @@ export function StaffBuilderStudyView({ score, visibleAnnotationLayers, onLayerV
   useEffect(() => { exitRef.current?.focus(); }, []);
   useEffect(() => {
     const exitOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.repeat || printOptionsOpen || document.querySelector("dialog[open]")) return;
       event.preventDefault();
       onExit();
     };
     window.addEventListener("keydown", exitOnEscape);
     return () => window.removeEventListener("keydown", exitOnEscape);
-  }, [onExit]);
+  }, [onExit, printOptionsOpen]);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;

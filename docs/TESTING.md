@@ -1361,6 +1361,23 @@ For Human QA, use two updated tabs in the same browser profile with a disposable
 3. Start another run, record a checkpoint, then close the tab. With Prelude cached, go offline, reopen and explicitly resume. Check the original passage, assessment focus and input configuration, then end early and reopen the saved report.
 4. For the audio correction, resume a disposable active run in tab B and record a segment there. Save a new checkpoint in A. Choose Exit in B and accept both prompts. Check that B stays open, shows the conflict and lets you finish, play and download the segment. Cancel the next audio-discard prompt and verify the download is still available. For Return to Targeted Practice, start the focused run in B and resume that run in A before making the competing save.
 
+### Report and dialog accessibility
+
+Build the application and run the local Chromium check with its disposable profile.
+
+```sh
+pnpm build
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --dialogs
+```
+
+The test opens Print from both the library and Study View. It checks the accessible dialog name, description and modal state in Chromium's accessibility tree, tries to focus a background control, traverses both ends with real keyboard events and closes each layer separately. Viewports cover 1280×800, 768×1024, 320×360 and 640×320 with 200% root text in the short landscape case. It checks canceled and failed downloads, successful retry, two native print requests with the absolute early-stop filename, clipboard denial with selected report text, and the legacy Practice Session report.
+
+The release check answers one displayed flashcard on the virtual keyboard, presses Escape twice at Practice Complete, then explicitly finishes the session. It holds the export folder picker promise while sending Escape and a native close request to Settings, then settles the picker and closes Settings. A separate browser fixture builds two instances of the weekly dialog in memory, opens one inside the other, checks all four accessible references and restores the child and parent openers in order. The fixture is only loaded by the browser test.
+
+To replay the original failures, give the runner a production build of commit `55de338` and add `--baseline`. The baseline probe checks the observed failure in each workflow. Running the ordinary acceptance assertions on those same assets fails on the initial Print focus.
+
+Owner QA uses a screen reader to check dialog names, descriptions and return focus. At a narrow viewport, open Print from Study View, press Shift+Tab, then Escape twice. Try canceling a file picker with a temporary recording, retrying its download, and canceling the system print sheet for an early-ended run. Confirm the recording or report remains available.
+
 ### Library concurrency and draft recovery (A4)
 
 Run `pnpm test src/features/staff-builder src/features/practice-session src/features/app-update src/lib/storage src/App.test.tsx` and `pnpm verify`. The production runner starts a disposable Chromium profile and a localhost server for each invocation.

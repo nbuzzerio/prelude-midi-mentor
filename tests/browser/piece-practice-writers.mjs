@@ -114,7 +114,9 @@ async function tab() {
     await send("Page.enable", {}, sessionId);
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "(" + fn.toString() + ")()" }, sessionId);
   };
-  return { atOrigin, preload, navigate, click, rows, visible, waitText, evaluate, close: () => send("Target.closeTarget", { targetId }) };
+  return { atOrigin, preload, navigate, click, rows, visible, waitText, evaluate,
+    protocol: (method, params) => send(method, params, sessionId),
+    close: () => send("Target.closeTarget", { targetId }) };
 }
 
 const score = {
@@ -243,7 +245,10 @@ async function verifyPiecePracticeWriters() {
 }
 
 try {
-  if (flags.includes("--migration-errors")) {
+  if (flags.includes("--dialogs")) {
+    const { verifyReportDialogs } = await import("./report-dialogs.mjs");
+    await verifyReportDialogs({ tab, until, score, baseline });
+  } else if (flags.includes("--migration-errors")) {
     const { verifyInvalidMigration } = await import("./library-migration.mjs");
     await verifyInvalidMigration({ tab, until });
   } else if (flags.includes("--library")) {

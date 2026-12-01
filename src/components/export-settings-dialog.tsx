@@ -1,5 +1,6 @@
+import { ModalDialog } from "./modal-dialog";
 import { resetPracticePreferences } from "@/lib/practice-preferences";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useExportPreferences } from "@/hooks/use-export-preferences";
 import { exportNativeApi } from "@/lib/files/native-save";
 import type { ExportPreferences } from "@/lib/files/export-preferences";
@@ -7,25 +8,10 @@ import type { ExportPreferences } from "@/lib/files/export-preferences";
 export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClose: () => void; preferences?: ExportPreferences }>) {
   const { state, store } = useExportPreferences(preferences);
   const [resetMessage, setResetMessage] = useState("");
-  const supported = Boolean(exportNativeApi()), id = useId(), dialog = useRef<HTMLDialogElement>(null), close = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current;
-    try { element?.showModal(); } catch { element?.setAttribute("open", ""); }
-    close.current?.focus();
-    return () => { element?.close?.(); if (previous?.isConnected) previous.focus(); };
-  }, []);
+  const supported = Boolean(exportNativeApi()), id = useId(), close = useRef<HTMLButtonElement>(null);
   const button = "min-h-11 rounded border border-zinc-500 px-3 py-2 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-300";
-  return <dialog ref={dialog} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} className="fixed inset-0 m-auto grid max-h-[90dvh] w-[calc(100%_-_2rem)] min-w-0 max-w-lg gap-3 overflow-auto rounded-xl border border-zinc-600 bg-zinc-950 p-4 text-white backdrop:bg-black/70" onCancel={event => { event.preventDefault(); if (!state.busy) onClose(); }} onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!state.busy) onClose(); }
-      if (event.key !== "Tab") return;
-      const controls = [...dialog.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-      const first = controls[0], last = controls.at(-1);
-      if (!controls.length) { event.preventDefault(); dialog.current?.focus(); }
-      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }} tabIndex={-1}>
+  return <ModalDialog labelledBy={`${id}-title`} describedBy={`${id}-help`} initialFocus={close} onDismiss={state.busy ? undefined : onClose}
+    className="fixed inset-0 m-auto grid max-h-[90dvh] w-[calc(100%_-_2rem)] min-w-0 max-w-lg gap-3 overflow-auto rounded-xl border border-zinc-600 bg-zinc-950 p-4 text-white backdrop:bg-black/70">
       <h2 id={`${id}-title`} className="text-xl font-bold">Settings</h2>
       <h3 className="font-semibold">Exports</h3>
       <p id={`${id}-help`}>The preferred folder suggests where Save As starts. It does not save automatically or change Chrome’s global download location. This preference is local to this browser/device and may need renewed permission.</p>
@@ -46,5 +32,5 @@ export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClos
       <div>
         <button ref={close} className={button} type="button" disabled={state.busy} onClick={onClose}>Close Settings</button>
       </div>
-  </dialog>;
+  </ModalDialog>;
 }

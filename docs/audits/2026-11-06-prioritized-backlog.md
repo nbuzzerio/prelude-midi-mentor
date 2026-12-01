@@ -33,7 +33,7 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5: executed parser/validator/projection disagreement | Owner-approved import/music contract and repair policy |
 | 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 executed; A8 source-confirmed | Separate preference fallback from feature-boundary design |
 | 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
-| 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 source; U16 component probe | Nested Escape, initial heading focus, focus return, background inertness |
+| 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 corrected in the 2.9.35 release candidate, pending owner acceptance. U16 remains open | Nested Escape, initial heading focus, focus return, background inertness |
 | 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
 | 9 | Clarify and protect Melody performance evidence | P2; M, separate behavior decisions | A10/E10/U17 executed synthetic cases | Timestamp clock mapping, uncertainty, accepted-evidence budget; grading unchanged unless approved |
 | 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | U12 direct entries implemented, pending owner acceptance. U13 starter program remains open. |
@@ -83,6 +83,8 @@ Source clusters: `src/features/improv/improv-performance.ts`, `components/improv
 Acceptance: summary outputs remain equivalent for overlaps, missing releases, velocity-zero releases, pauses, cross-channel notes, and unmatched events. Scaling checks cover large valid evidence without arbitrary truncation or optimistic certainty. Opening a take remains responsive on a supported modest device. For pagination, preserve corruption/identity checks and ordering while eliminating whole-collection rereads per page; superseded refreshes stop between awaits. Changes to a worker message contract need explicit type/lifecycle review.
 
 ### 7. Repair focus behavior
+
+U1 and U2 now have a shared native dialog and a production Chromium regression for the initial backwards Tab, nested Study View Escape, background inertness, focus return and small-screen scrolling. Owner screen-reader and physical-device acceptance is pending. U16 still requires work on focus after Rolodex list mutations.
 
 Source clusters: Staff Builder's `staff-builder-print-options.tsx`, `staff-builder-print-flow.tsx`, `staff-builder-study-view.tsx`; `practice-session-print-report.tsx`; Piece Practice's `piece-practice-results.tsx` and `rolodex/rolodex-library.tsx`.
 

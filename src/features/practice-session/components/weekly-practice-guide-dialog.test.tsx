@@ -28,10 +28,10 @@ describe("Weekly Practice AI guide dialog", () => {
 
   it("contains focus in both directions and preserves Escape cancellation", () => {
     const onClose = vi.fn(); render(<WeeklyPracticeGuideDialog onClose={onClose} writeText={vi.fn(async () => undefined)} />);
-    const heading = screen.getByRole("heading", { name: "Generate a plan with AI" }); const copy = screen.getByRole("button", { name: "Copy for AI" }); const close = screen.getByRole("button", { name: "Close" });
+    const heading = screen.getByRole("heading", { name: "Generate a plan with AI" }); const disclosure = screen.getByText("What does the guide contain?"); const close = screen.getByRole("button", { name: "Close" });
     fireEvent.keyDown(heading, { key: "Tab", shiftKey: true }); expect(document.activeElement).toBe(close);
-    fireEvent.keyDown(close, { key: "Tab" }); expect(document.activeElement).toBe(copy);
-    fireEvent.keyDown(copy, { key: "Tab", shiftKey: true }); expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab" }); expect(document.activeElement).toBe(disclosure);
+    fireEvent.keyDown(disclosure, { key: "Tab", shiftKey: true }); expect(document.activeElement).toBe(close);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }); expect(onClose).toHaveBeenCalledOnce();
   });
 });

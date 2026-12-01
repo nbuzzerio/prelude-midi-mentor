@@ -105,7 +105,8 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
   const { exitMobilePlay } = focus;
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") exitMobilePlay();
+      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape" && !e.repeat) exitMobilePlay();
       if (e.key !== "Tab" || !focus.isMobilePlayMode) return;
       const controls = [...(playerRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') ?? [])]
         .filter(el => !el.closest("[inert]") && el.getClientRects().length > 0);

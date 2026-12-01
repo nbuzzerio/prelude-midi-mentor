@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import { serializeStaffBuilderPiece } from "../persistence/staff-builder-piece-file";
 import type { StaffBuilderScore } from "../staff-builder-types";
 
@@ -14,7 +14,7 @@ export function StaffBuilderCopyScore({ score, writeText = writeToClipboard }: R
   const [fallbackText, setFallbackText] = useState("");
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const fallbackId = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (copyState === "failed") {
       fallbackRef.current?.focus();
       fallbackRef.current?.select();

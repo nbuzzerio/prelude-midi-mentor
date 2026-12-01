@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { beforeEach, vi } from "vitest";
 
 // Component fixtures supply their own storage. Native commit/abort and migration run in Chromium.
 vi.mock("@/lib/storage/use-library-session", () => ({
@@ -42,6 +42,11 @@ function createMeasurementContext() {
 }
 
 if (typeof window !== "undefined" && window.navigator.userAgent.includes("jsdom")) {
+  beforeEach(() => {
+    const dialog = window.HTMLDialogElement.prototype;
+    dialog.showModal ??= function () { this.open = true; };
+    dialog.close ??= function () { this.open = false; };
+  });
   const prototype = window.HTMLCanvasElement.prototype;
   const getContext = prototype.getContext;
   const contexts = new WeakMap<HTMLCanvasElement, ReturnType<typeof createMeasurementContext>>();

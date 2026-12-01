@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createWeeklyPracticeLlmSpecification } from "../import/weekly-practice-specification";
 import { createPracticeProgramLlmSpecification } from "../import/practice-program-specification";
 import WeeklyPracticeDialog from "./weekly-practice-dialog";
@@ -10,7 +10,7 @@ export default function WeeklyPracticeGuideDialog({ onClose, writeText = writeTo
   const guide = useMemo(() => version === 2 ? createPracticeProgramLlmSpecification() : createWeeklyPracticeLlmSpecification(), [version]);
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (copyState === "failed") { fallbackRef.current?.focus(); fallbackRef.current?.select(); } }, [copyState]);
+  useLayoutEffect(() => { if (copyState === "failed") { fallbackRef.current?.focus(); fallbackRef.current?.select(); } }, [copyState]);
   const copy = async () => {
     setCopyState("copying");
     try { await writeText(guide); setCopyState("copied"); }

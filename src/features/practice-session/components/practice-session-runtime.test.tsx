@@ -120,9 +120,11 @@ describe("Practice Session runtime", () => {
     const endSession = screen.getByRole("button", { name: "End Session" });
     expect(document.activeElement).toBe(next);
     expect(engine).toBeTruthy();
-    expect(dialog.parentElement?.previousElementSibling?.getAttribute("inert")).not.toBeNull();
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    expect(screen.getByRole("dialog", { name: "Practice Complete" })).toBeTruthy();
+    expect(dialog.previousElementSibling?.hasAttribute("inert")).toBe(true);
+    expect(fireEvent.keyDown(next, { key: "Escape" })).toBe(false);
+    expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+    expect(screen.getByRole("dialog", { name: "Practice Complete" })).toBe(dialog);
+    expect(document.activeElement).toBe(next);
     keepPlaying.focus();
     fireEvent.keyDown(dialog, { key: "Tab" });
     expect(document.activeElement).toBe(keepPlaying);

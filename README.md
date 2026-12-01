@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.34 release candidate
+## Current Status — v2.9.35 release candidate
 
-The application version is **2.9.34**, derived from `package.json`. What’s New entry 29 announces cross-tab protection for pieces, recovery drafts and legacy practice presets. The production concurrency and offline recovery gates passed. Close older Prelude tabs before updating so all editors use the migrated library. Owner Human QA and Git integration are pending. [Migration and rollback](./docs/LIBRARY_MIGRATION.md) · [A4 validation](./docs/audits/2026-11-06-application-audit.md#a4--p1-whole-library-snapshots-can-overwrite-unrelated-changes)
+The application version is **2.9.35**, derived from `package.json`. What’s New entry 30 announces keyboard navigation and focus return for print, report and download dialogs. Physical-device and screen-reader acceptance and owner Git integration are pending. [U1/U2 audit](./docs/audits/2026-11-06-ux-ui-audit.md#u1--high-print-options-do-not-behave-like-a-modal) · [Browser and owner checks](./docs/TESTING.md#report-and-dialog-accessibility)
+
+When upgrading from before 2.9.34, close older Prelude tabs so all editors use the migrated library. [Migration and rollback](./docs/LIBRARY_MIGRATION.md)
 
 Version 2.9.33 introduced competing-tab protection for pitch-first Piece Practice. If a final save fails during Exit or Return to Targeted Practice, you can download temporary audio from the open run and retry the save. Physical MIDI acceptance is pending.
 

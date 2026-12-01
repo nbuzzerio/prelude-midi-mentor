@@ -310,6 +310,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "You can save different pieces and practice presets from two tabs. If both tabs edit the same score, Prelude keeps the saved version and lets you recover or download your draft.",
   ],
+}, {
+  id: "2026-11-30-report-dialog-accessibility",
+  sequence: 30,
+  title: "What's New in Prelude v2.9.35",
+  date: "2026-11-30",
+  version: "2.9.35",
+  changes: [
+    "When you print a score, generate a practice report, or download a file, Tab stays within the options. Escape closes the dialog and returns you to your work.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

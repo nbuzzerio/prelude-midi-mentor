@@ -38,3 +38,26 @@ it("traps keyboard focus, supports Escape, restores the opener and explains unsu
   fireEvent.keyDown(reset, { key: "Tab", shiftKey: true }); expect(document.activeElement).toBe(button);
   fireEvent.keyDown(button,{key:"Escape"});expect(close).toHaveBeenCalledOnce();view.unmount();expect(document.activeElement).toBe(opener);opener.remove();
 });
+
+it("keeps a pending folder choice open through Escape and native cancellation", async () => {
+  const pending = Promise.withResolvers<never>();
+  const choose = vi.fn(() => pending.promise), close = vi.fn();
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("showDirectoryPicker", choose);
+  vi.stubGlobal("showSaveFilePicker", vi.fn());
+  const store = new ExportPreferences({ read: async () => undefined, write: vi.fn() });
+  render(<ExportSettingsDialog onClose={close} preferences={store} />);
+  await act(async () => { await store.load(); });
+  fireEvent.click(screen.getByRole("button", { name: "Choose Preferred Folder" }));
+  const dialog = screen.getByRole("dialog", { name: "Settings" });
+  expect(store.getSnapshot().busy).toBe(true);
+  expect(fireEvent.keyDown(dialog, { key: "Escape" })).toBe(false);
+  expect(fireEvent(dialog, new Event("cancel", { cancelable: true }))).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  expect(store.getSnapshot().busy).toBe(true);
+  await act(async () => pending.reject(new DOMException("Canceled in the picker", "AbortError")));
+  expect(store.getSnapshot().busy).toBe(false);
+  expect(choose).toHaveBeenCalledOnce();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+});

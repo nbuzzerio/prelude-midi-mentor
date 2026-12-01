@@ -1,3 +1,4 @@
+import { ModalDialog } from "./modal-dialog";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { requestBrowserDownload, type DownloadSnapshot } from "@/lib/files/browser-download";
 import { downloadFilename, formatDownloadNumber, sanitizeDownloadName } from "@/lib/files/download-filename";
@@ -26,7 +27,7 @@ export function DownloadDialog({ snapshot, onCancel, onRequested, onSaved, prefe
   const [delivered, setDelivered] = useState(false);
   const [outcome, setOutcome] = useState<NativeSaveResult | null>(null);
   const operation = useRef<AbortController | null>(null), mounted = useRef(false), generation = useRef(0);
-  const dialog = useRef<HTMLDialogElement>(null), nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const requested = useRef(false);
   const id = useId();
   const valid = formatDownloadNumber(number) !== null;
@@ -54,14 +55,11 @@ export function DownloadDialog({ snapshot, onCancel, onRequested, onSaved, prefe
   const acknowledge = () => setSuggestion(source.counters.acknowledge(name, source.extension, source.fallback, number));
   useLayoutEffect(() => {
     mounted.current = true; generation.current++;
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current;
-    try { element?.showModal(); } catch { element?.setAttribute("open", ""); }
-    nameInput.current?.focus(); nameInput.current?.select();
+    nameInput.current?.select();
     const epoch = generation;
     const active = mounted;
     const pending = operation;
-    return () => { active.current = false; epoch.current++; pending.current?.abort(); element?.close?.(); if (previous?.isConnected) previous.focus(); };
+    return () => { active.current = false; epoch.current++; pending.current?.abort(); };
   }, []);
   const saveAs = (elsewhere: boolean) => {
     const current = store.getSnapshot();
@@ -102,15 +100,8 @@ export function DownloadDialog({ snapshot, onCancel, onRequested, onSaved, prefe
     downloadNormally();
   };
   const control = "min-h-11 w-full min-w-0 rounded border border-zinc-500 bg-zinc-950 px-3 focus-visible:outline-2 focus-visible:outline-sky-300";
-  return <dialog ref={dialog} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`} className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-auto rounded-xl border border-zinc-600 bg-zinc-950 p-4 text-white backdrop:bg-black/70" onCancel={event => { event.preventDefault(); cancel(); }} onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); }
-      if (event.key !== "Tab") return;
-      const controls = [...dialog.current!.querySelectorAll<HTMLElement>("input:not(:disabled), button:not(:disabled)")];
-      const first = controls[0], last = controls.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }}>
+  return <ModalDialog labelledBy={`${id}-title`} describedBy={`${id}-help`} initialFocus={nameInput} onDismiss={cancel}
+    className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-auto rounded-xl border border-zinc-600 bg-zinc-950 p-4 text-white backdrop:bg-black/70">
     <form className="grid min-w-0 gap-3" onSubmit={event => {
       event.preventDefault(); submitFilename();
     }} onKeyDown={event => {
@@ -149,5 +140,5 @@ export function DownloadDialog({ snapshot, onCancel, onRequested, onSaved, prefe
         <button className="min-h-11 rounded border border-zinc-500 px-4 focus-visible:outline-2 focus-visible:outline-sky-300" type="button" onClick={cancel}>Cancel</button>
       </div>
     </form>
-  </dialog>;
+  </ModalDialog>;
 }

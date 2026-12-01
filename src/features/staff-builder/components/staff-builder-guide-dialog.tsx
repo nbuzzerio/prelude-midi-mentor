@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 import WeeklyPracticeDialog from "@/features/practice-session/components/weekly-practice-dialog";
 import { createStaffBuilderLlmSpecification } from "../staff-builder-llm-specification";
 
@@ -11,7 +11,7 @@ export function StaffBuilderGuideDialog({ onClose, writeText = writeToClipboard 
   const fallback = useRef<HTMLTextAreaElement>(null);
   const fallbackId = useId();
   const inFlight = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (copyState === "failed") { fallback.current?.focus(); fallback.current?.select(); }
   }, [copyState]);
   const copy = async () => {

@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
+import { ModalDialog } from "@/components/modal-dialog";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useId, useRef, useState, type Dispatch } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
 import EarTrainingSession from "@/features/ear-training/components/ear-training-session";
 import FlashcardSession from "@/features/flashcards/components/flashcard-session";
@@ -46,7 +47,7 @@ export function PracticeSessionRuntime({ run, dispatch, createExerciseToken, now
   const melodyRef = useRef<MelodySessionHandle>(null);
   const mobilePlayEntryRef = useRef<HTMLButtonElement>(null);
   const exerciseContextRef = useRef<HTMLHeadingElement>(null);
-  const completionDialogRef = useRef<HTMLDivElement>(null);
+  const dialogId = useId();
   const completionPrimaryActionRef = useRef<HTMLButtonElement>(null);
   const previousExerciseTokenRef = useRef(run.activeExerciseToken);
   const entryFocused = useRef<string | null>(null);
@@ -155,27 +156,6 @@ export function PracticeSessionRuntime({ run, dispatch, createExerciseToken, now
     mobilePlay.exitMobilePlay();
     window.setTimeout(() => mobilePlayEntryRef.current?.focus(), 0);
   };
-  const containCompletionFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const controls = Array.from(completionDialogRef.current?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) ?? []);
-    if (controls.length === 0) return;
-    const first = controls[0]!;
-    const last = controls[controls.length - 1]!;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
   let engine: React.ReactNode;
   switch (entry.engine) {
     case "flashcards":
@@ -227,18 +207,17 @@ export function PracticeSessionRuntime({ run, dispatch, createExerciseToken, now
     </header>
     <div hidden={!!lesson && targetComplete} inert={!!lesson && targetComplete || undefined} className={`practice-session-engine min-h-0${lesson ? " [&>*>header>div:first-child:has(h1)]:hidden [&>*>header]:justify-end" : ""}${mobilePlay.isMobilePlayMode || isFocusMode ? " overflow-hidden" : ""}`} key={`${run.runId}:${run.activeExerciseToken}`}>{engine}</div>
     </div>
-    {completionPending && <div className="practice-session-completion-backdrop fixed inset-0 z-[70] grid place-items-center bg-black/65 p-4">
-      <div aria-labelledby="practice-session-completion-title" aria-modal="true" className="w-full max-w-md rounded-xl border border-sky-300/50 bg-zinc-900 p-5 shadow-2xl" onKeyDown={containCompletionFocus} ref={completionDialogRef} role="dialog">
-        <h2 className="text-xl font-bold" id="practice-session-completion-title">Practice Complete</h2>
-        <p className="mt-2 text-sm text-zinc-300">Choose what to do with this exercise.</p>
+    {completionPending && <ModalDialog labelledBy={`${dialogId}-title`} describedBy={`${dialogId}-description`}
+      initialFocus={completionPrimaryActionRef} className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-xl border border-sky-300/50 bg-zinc-900 p-5 text-zinc-100 shadow-2xl backdrop:bg-black/65">
+        <h2 className="text-xl font-bold" id={`${dialogId}-title`}>Practice Complete</h2>
+        <p id={`${dialogId}-description`} className="mt-2 text-sm text-zinc-300">Choose what to do with this exercise.</p>
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           <button className="min-h-11 rounded bg-sky-500 px-4 font-semibold" onClick={() => advance("ADVANCE")} ref={completionPrimaryActionRef} type="button">{finalExercise ? "Finish Session" : "Next Exercise"}</button>
           <button className="min-h-11 rounded bg-zinc-800 px-4" onClick={keepPlaying} type="button">Keep Playing</button>
           <button className="min-h-11 rounded border border-zinc-600 px-4 sm:col-span-2" onClick={() => dispatch({ type: "END", ...scope, endedAt: now() })} type="button">End Session</button>
         </div>
         {bonusNotice?.token === run.activeExerciseToken && <p className="mt-3 text-sm text-amber-200" role="status">{bonusNotice.message}</p>}
-      </div>
-    </div>}
+    </ModalDialog>}
   </section>;
 }
 
