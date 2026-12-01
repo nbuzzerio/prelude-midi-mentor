@@ -15,6 +15,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.runOnlyPendingTimers(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("StaffBuilderPrintFlow", () => {
+  it.each(["loaded", "error"])("prints exactly once after the last pending notation face reaches %s", (status) => {
+    const music = { family: "Bravura", status: "loading" };
+    const text = { family: "Academico", status: "loading" };
+    const fonts = Object.assign(new EventTarget(), { [Symbol.iterator]: () => [music, text].values() });
+    const prior = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    try {
+      const close = vi.fn();
+      const print = vi.fn();
+      vi.stubGlobal("print", print);
+      const page = render(<StaffBuilderPrintFlow onClose={close} score={score} />);
+      fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+      const systems = [...page.container.querySelectorAll("[data-staff-builder-system]")];
+      const initial = systems.map(system => system.querySelector("svg")!);
+      expect(initial.length).toBeGreaterThan(0);
+      expect(initial.every(svg => svg?.isConnected)).toBe(true);
+      music.status = "loaded";
+      act(() => { fonts.dispatchEvent(new Event("loadingdone")); vi.advanceTimersByTime(1000); });
+      expect(print).not.toHaveBeenCalled();
+      expect(initial.every(svg => svg.isConnected)).toBe(true);
+      text.status = status;
+      act(() => { fonts.dispatchEvent(new Event(status === "loaded" ? "loadingdone" : "loadingerror")); });
+      expect(initial.every(svg => !svg.isConnected)).toBe(true);
+      expect(systems.every(system => system.querySelectorAll("svg").length === 1)).toBe(true);
+      act(() => vi.advanceTimersByTime(0));
+      expect(print).toHaveBeenCalledOnce();
+      act(() => { fonts.dispatchEvent(new Event("loadingdone")); window.dispatchEvent(new Event("afterprint")); });
+      expect(close).toHaveBeenCalledOnce();
+      expect(document.title).toBe("Prelude: MIDI Mentor");
+    } finally {
+      if (prior) Object.defineProperty(document, "fonts", prior);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
   it("prints custom ranges from the supplied score and closes on afterprint", () => {
     const close = vi.fn();
     const print = vi.fn();

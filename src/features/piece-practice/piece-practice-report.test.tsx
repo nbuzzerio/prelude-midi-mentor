@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as notationFonts from "@/components/notation/use-notation-fonts-ready";
+import { useBrowserPrint } from "@/hooks/use-browser-print";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
 import { PiecePracticeResults } from "./components/piece-practice-results";
 import { piecePracticeReportFilenameTitle, formatPiecePracticeReport, formatPiecePracticeAttackEvidence, formatAcousticHeardPitch, mistakeText } from "./piece-practice-report";
@@ -37,6 +39,25 @@ const view = (state = completed()) => <PiecePracticeResults displayScore={{} as 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Piece Practice note-name-first results and reports", () => {
+  it.each([
+    { scope: "Full practiced excerpt", notation: true, readyImmediately: false },
+    { scope: "Full practiced excerpt", notation: false, readyImmediately: true },
+    { scope: "Problem measures only", notation: true, readyImmediately: true },
+  ])("handles pending fonts for $scope with notation=$notation", ({ scope, notation, readyImmediately }) => {
+    const ready = vi.spyOn(notationFonts, "useNotationFontsReady").mockReturnValue(false);
+    try {
+      const state = completed();
+      const page = render(view(state));
+      fireEvent.click(screen.getByRole("button", { name: "Generate Report" }));
+      fireEvent.click(screen.getByLabelText(scope));
+      if (!notation) fireEvent.click(screen.getByLabelText("Rendered notation"));
+      fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+      expect(vi.mocked(useBrowserPrint).mock.lastCall?.[0]).toBe(readyImmediately);
+      ready.mockReturnValue(true);
+      page.rerender(view(state));
+      expect(vi.mocked(useBrowserPrint).mock.lastCall?.[0]).toBe(true);
+    } finally { ready.mockRestore(); }
+  });
   it.each([[1, "01"], [7, "07"], [23, "23"], [105, "105"]])("appends the measure %i suffix to the ordinary print name", (number, padded) => {
     const state = { currentMeasureIndex: Number(number) - 1, status: "piece-complete" as const };
     const normal = piecePracticeReportFilenameTitle("Étude – No. 2", state);

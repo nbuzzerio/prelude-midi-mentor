@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 
 import { StaffBuilderScoreView } from "@/features/staff-builder/components/staff-builder-score-view";
 
@@ -47,7 +47,7 @@ export function MelodyResultDetail({ exercise, result, legendActions }: Readonly
   legendActions?: ReactNode;
 }>) {
   const pitchResultsTitleId = useId();
-  const score = projectMelodyExerciseToDisplayScore(exercise);
+  const score = useMemo(() => projectMelodyExerciseToDisplayScore(exercise), [exercise]);
   const highlights = getMelodyResultEventHighlights(result);
   const details = getMelodyResultDetails(result);
 

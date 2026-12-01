@@ -1,5 +1,5 @@
 import { usePracticePreference } from "@/hooks/use-practice-preference";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import InstrumentVolumeControl from "@/components/audio/instrument-volume-control";
 import MidiStatus from "@/components/midi/midi-status";
@@ -153,17 +153,17 @@ export default function FreeplaySession({
   });
 
   const isMobilePlayActive = isMobilePlayMode && !isFocusMode;
-  const activeMidiNumbers = new Set([
+  const activeMidiNumbers = useMemo(() => new Set([
     ...virtualHeldNotes,
     ...momentaryPointerNotes,
     ...midiHeldNotes,
-  ]);
-  const spelledNotes =
+  ]), [virtualHeldNotes, momentaryPointerNotes, midiHeldNotes]);
+  const spelledNotes = useMemo(() =>
     spellFreeplayMidiNumbers({
       context: notationContext,
       midiNumbers: activeMidiNumbers,
       preference: chromaticPreference,
-    }) ?? [];
+    }) ?? [], [notationContext, activeMidiNumbers, chromaticPreference]);
 
   return (
     <div

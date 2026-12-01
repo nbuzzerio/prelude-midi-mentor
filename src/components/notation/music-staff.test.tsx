@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PracticeNote, PracticeTarget, SequenceTarget } from "@/types/practice";
@@ -44,6 +45,32 @@ const SEQUENCE_TARGET: SequenceTarget = {
 };
 
 describe("MusicStaff Free Play rendering", () => {
+  it("reuses notation through presentation changes and remeasures once when its pending font settles", () => {
+    const face = { family: "Bravura", status: "loading" };
+    const fonts = Object.assign(new EventTarget(), { [Symbol.iterator]: () => [face].values() });
+    const add = vi.spyOn(fonts, "addEventListener");
+    const remove = vi.spyOn(fonts, "removeEventListener");
+    const previous = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    try {
+      const view = (mobile: boolean) => <StrictMode><MusicStaff practiceTarget={PRACTICE_TARGET} isMobilePlayMode={mobile} /></StrictMode>;
+      const page = render(view(false));
+      const count = mocks.renderPracticeTarget.mock.calls.length;
+      page.rerender(view(true));
+      expect(mocks.renderPracticeTarget).toHaveBeenCalledTimes(count);
+      face.status = "loaded";
+      act(() => { fonts.dispatchEvent(new Event("loadingdone")); });
+      expect(mocks.renderPracticeTarget).toHaveBeenCalledTimes(count + 1);
+      expect(remove.mock.calls).toEqual(add.mock.calls);
+      page.unmount();
+      face.status = "loading";
+      render(view(false)).unmount();
+      expect(remove.mock.calls).toEqual(add.mock.calls);
+    } finally {
+      if (previous) Object.defineProperty(document, "fonts", previous);
+      else Reflect.deleteProperty(document, "fonts");
+    }
+  });
   it("forwards authoritative notes and a selected signature exactly", () => {
     render(
       <MusicStaff

@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (performanceRun) {
+  if (flags.includes("--notation")) {
+    const { verifyNotation } = await import("./notation-rendering.mjs");
+    await verifyNotation({ tab, until, events, score, profile, baseline });
+  } else if (performanceRun) {
     const { measureLoading, measureEntryNetwork } = await import("./application-loading.mjs");
     const measurements = entryNetwork ? await measureEntryNetwork({ tab, until }) : await measureLoading({ tab, until, url, send, events });
     const output = path.join(profile, entryNetwork ? "entries.json" : "loading.json");

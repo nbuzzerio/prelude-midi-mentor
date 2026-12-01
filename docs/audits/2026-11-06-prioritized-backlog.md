@@ -6,6 +6,23 @@ Start here for the proposed work order. The [application audit](2026-11-06-appli
 
 **At the 6 November review, the assessment was complete.** The user authorized audit and documentation only at that time. No source, test, package, or Git-history changes were made. The small current-documentation corrections listed below are complete. This queue is a set of workstreams to split into focused implementation plans, not a single approved refactor.
 
+## Next reliability ticket — restore retained legacy MIDI ownership after Free Play
+
+**Open. Next implementation priority after the 2.9.39 release candidate.** A legacy Flashcard can remain visible and mounted after a round trip through Free Play with no MIDI consumer to accept the next note.
+
+**Exact reproduction.** Use the real provider and the connected test transport in `src/hosted-exercise-recovery.test.tsx`, in the case named “releases a hidden legacy exercise without moving foreground focus or completing the partial run.” Its schema-2 library contains the “Daily notes” preset, one named-note exercise and a two-correct-answer goal. Enter Practice Sessions, edit the preset name to “Local daily notes,” then run this sequence in the same mounted app, before the first answer:
+
+```tsx
+click("Start Practice");
+click("Free Play");
+click("Practice Sessions");
+playTarget();
+```
+
+**Evidence.** On committed **2.9.38 (`9776d41`)** and the reviewed E4 implementation, the real provider's ownership notifications left `grants.size` at **0**, expected **1**, at the first assertion in `playTarget()`. The assertion fired before transport delivery. The same sequence through Chromatic Tuner retained the SVG, delivered the note once to the sole owner and advanced the count to one. This reproduction used the integration harness and virtual transport. Physical-device confirmation belongs to owner QA.
+
+**Acceptance.** Re-run that exact sequence, including multiple round trips. The original exercise and its partial progress survive, the returned owner receives one delivery per attack, the foreground Free Play owner works while selected, and weekly and A8 cleanup tests pass. Keep the fix in its own reliability change.
+
 ## What the second pass changed
 
 | Finding | New evidence | Effect on the queue |
@@ -124,7 +141,8 @@ Acceptance: new users can start an appropriate exercise, find and practice a sav
 | --- | --- | --- |
 | Import/recovery, A7/A9 | Set bounded import policy; offer raw rescue/selected salvage and owner-controlled history/archive tools | Over-limit input rejected without data loss; malformed library remains exportable; near-capacity workflow is usable |
 | Initial loading, E1 | Verified in the 2.9.38 release candidate against committed 2.9.37. Consolidated owner device QA and release approval are pending | Free Play loads 26.5% fewer gzip JS bytes and opens zero library databases. First uncached score entry takes 238–251 ms longer on the measured link. The final build passed loader lifecycle, retained ownership, installed offline entry, and worker upgrade, rollback and return. [Measurements and tradeoffs](2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions) |
-| Editor work, E2–E4 | Measure serialization, engraving, and timing together; cache only justified stable inputs | Real score-size ladder and UI-only interaction traces; no extra notation redraw for unchanged music; revision invalidation verified |
+| Notation engraving, E4 | Verified for the 2.9.39 release candidate against committed 2.9.38. Consolidated physical-device acceptance is pending | Median reconstructions fell from 449 to zero during 96 wrong-note attacks and from 64 to zero during 16 annotation selections. Same-ID edits, lyric changes and responsive layout refresh geometry. Score and notation-report printing wait for settled font geometry. [Production comparisons and coverage](2026-11-06-application-audit.md#e4--p2-keep-unchanged-notation-from-redrawing-on-ui-only-updates) |
+| Editor work, E2–E3 | Measure score serialization and playback timing before changing either path | Real score-size ladder, UI traces and revision invalidation |
 | Histories, E5/E8 | Profile real and near-capacity stores, then use targeted reads/cursors | Read counts, elapsed query time, corruption behavior, and stale request cancellation |
 | Audio, E6 | Measure onset jitter under engraving/import load before scheduler redesign | Audible/recorded device evidence with input/output route and load stated; cancellation and offline playback unchanged |
 | Idle/long sessions, E7/E10 | Remove idle rerenders; define evidence/resource policies before introducing caps | Idle render/work measurements; high-rate/long-run interruption preserves truthful results |

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { ComponentProps } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffBuilderMeasureRenderResult } from "../notation/render-staff-builder-measure";
@@ -41,6 +42,116 @@ function rectangle(element: HTMLElement) {
 }
 
 describe("ledger-aware score highlights with the real renderer", () => {
+  it("replaces the ink and all affected anchors on a same-ID, same-timestamp revision", () => {
+    const original = score();
+    const revised: StaffBuilderScore = { ...original, measures: [{ id: "m", events: [
+      { id: "c6", kind: "rest", staff: "treble", startTick: 0, rhythm: { status: "final", duration: "sixteenth" } },
+      { id: "a6-chord", kind: "notes", staff: "treble", startTick: 120, rhythm: { status: "final", duration: "sixteenth" },
+        pitches: [{ id: "new-d", midiNumber: 74, letter: "D", octave: 5, accidental: "natural" },
+          { id: "new-f", midiNumber: 77, letter: "F", octave: 5, accidental: "natural" }] },
+    ] }] };
+    const before = vi.fn<(result: StaffBuilderMeasureRenderResult) => void>();
+    const after = vi.fn<typeof before>();
+    const view = (piece: StaffBuilderScore, onRender: typeof before) => <StaffBuilderScoreView score={piece} measureIndex={0}
+      onRender={onRender} selectedEventId="low" eventHighlights={[{ eventId: "low", status: "incorrect" }]}
+      diagnosticHighlights={["a", "new-f"].map(pitchId => ({ eventId: "a6-chord", kind: "mistake", pitchId }))} />;
+    const page = render(view(original, before));
+    const foreground = screen.getByTestId("staff-builder-notation-foreground");
+    const svg = foreground.querySelector("svg")!;
+    const sixteenthRest = "\uE4E7"; // SMuFL rest16th in the engraved SVG text.
+    expect(svg.textContent).not.toContain(sixteenthRest);
+    expect(page.container.querySelector("[data-pitch-id=a]")).toBeTruthy();
+    expect(screen.getByTestId("staff-builder-event-highlight").dataset.eventId).toBe("low");
+    page.rerender(view(original, after));
+    expect(foreground.querySelector("svg")).toBe(svg);
+    expect(after).not.toHaveBeenCalled();
+    page.rerender(view(revised, after));
+    expect(before).toHaveBeenCalledOnce();
+    expect(after).toHaveBeenCalledOnce();
+    expect(svg.isConnected).toBe(false);
+    expect(foreground.querySelectorAll("svg")).toHaveLength(1);
+    expect(foreground.querySelector("svg")!.textContent).toContain(sixteenthRest);
+    const geometry = after.mock.calls[0]![0];
+    expect(geometry.projection.staves.treble).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "rest", eventId: "c6", pitches: [] }),
+    ]));
+    expect([...geometry.anchors.authoritativeEvents.keys()].sort()).toEqual(["a6-chord", "c6"]);
+    expect([...geometry.anchors.pitches.keys()].sort()).toEqual(["new-d", "new-f"]);
+    expect(page.container.querySelector("[data-pitch-id=a]")).toBeNull();
+    expect(screen.queryByTestId("staff-builder-event-highlight")).toBeNull();
+    expect(screen.queryByTestId("staff-builder-selection-outline")).toBeNull();
+    const anchor = geometry.anchors.pitches.get("new-f")!;
+    expect(rectangle(page.container.querySelector<HTMLElement>("[data-pitch-id=new-f]")!)).toEqual({
+      x: anchor.x - 5, y: anchor.y - 5, width: anchor.width + 10, height: anchor.height + 10,
+    });
+  });
+
+  it("engraves pending pitches, their rhythmic space and lyrics only when the notation input changes", () => {
+    const piece: StaffBuilderScore = { ...score(), annotations: [
+      { id: "lyric", kind: "lyric-cue", anchor: { kind: "event", eventId: "c6" }, text: "Sing" },
+    ] };
+    const rendered = vi.fn<(result: StaffBuilderMeasureRenderResult) => void>();
+    const view = (props: Partial<ComponentProps<typeof StaffBuilderScoreView>>) =>
+      <StaffBuilderScoreView score={piece} measureIndex={0} onRender={rendered} {...props} />;
+    const cursor = { offsetTicks: 480, stepDuration: "quarter" } as const;
+    const shorter = { ...cursor, stepDuration: "eighth" } as const;
+    const chord = { treble: [65, 69], bass: [] };
+    const page = render(view({ cursor }));
+    const foreground = screen.getByTestId("staff-builder-notation-foreground");
+    const original = foreground.querySelector("svg");
+    const width = screen.getByTestId("staff-builder-capture-cursor").style.width;
+    page.rerender(view({ cursor: shorter, visibleAnnotationLayers: new Set(["lyric-cues"]) }));
+    expect(screen.getByTestId("staff-builder-capture-cursor").style.width).not.toBe(width);
+    expect(foreground.querySelector("svg")).toBe(original);
+    expect(rendered).toHaveBeenCalledTimes(1);
+    expect(foreground.textContent).toContain("Sing");
+    page.rerender(view({ cursor: shorter, visibleAnnotationLayers: new Set() }));
+    expect(foreground.textContent).not.toContain("Sing");
+    expect(rendered).toHaveBeenCalledTimes(2);
+    page.rerender(view({ cursor }));
+    expect(foreground.textContent).toContain("Sing");
+    expect(rendered).toHaveBeenCalledTimes(3);
+    page.rerender(view({ cursor, pendingPreview: chord }));
+    const snapshot = () => rendered.mock.lastCall![0];
+    const projected = () => snapshot().projection.staves.treble.find(item => item.kind !== "spacer" && item.startTick === 480);
+    expect(projected()).toMatchObject({ kind: "notes", layoutDurationTicks: 480, pitches: [{ midiNumber: 65 }, { midiNumber: 69 }] });
+    expect(snapshot().anchors.authoritativeEvents.size).toBe(3);
+    expect(rendered).toHaveBeenCalledTimes(4);
+    page.rerender(view({ cursor: shorter, pendingPreview: chord }));
+    expect(projected()).toMatchObject({ layoutDurationTicks: 240 });
+    expect(rendered).toHaveBeenCalledTimes(5);
+    page.rerender(view({ cursor: shorter, pendingPreview: { treble: [67], bass: [] } }));
+    expect(projected()).toMatchObject({ pitches: [{ midiNumber: 67 }] });
+    expect(rendered).toHaveBeenCalledTimes(6);
+    page.rerender(view({ cursor: shorter }));
+    expect(projected()?.kind).not.toBe("notes");
+    expect(rendered).toHaveBeenCalledTimes(7);
+  });
+
+  it("reformats Reading Flow only when its effective engraving width changes", () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {} disconnect() {}
+    });
+    const rendered = vi.fn<(result: StaffBuilderMeasureRenderResult) => void>();
+    const page = render(<StaffBuilderScoreView score={score()} measureIndex={0} readingFlow="normal" visibleStaff="treble" onRender={rendered} />);
+    const scroll = page.container.querySelector(".staff-builder-notation-scroll")!;
+    const setWidth = (width: number) => {
+      Object.defineProperty(scroll, "clientWidth", { configurable: true, value: width });
+      act(resize);
+    };
+    const initial = rendered.mock.calls.length;
+    const svg = scroll.querySelector("svg");
+    setWidth(600);
+    expect(scroll.querySelector("svg")).toBe(svg); // The narrow layout stays at its 440-unit minimum.
+    setWidth(1080);
+    expect(rendered).toHaveBeenCalledTimes(initial + 1);
+    expect(rendered.mock.lastCall![0].coordinateSpace.width).toBe(600);
+    expect(svg?.isConnected).toBe(false);
+    setWidth(1081);
+    expect(rendered).toHaveBeenCalledTimes(initial + 1);
+  });
   it.each(["current", "correct", "incorrect", "complete", "missed", "wrong-pitch"] as const)("keeps %s indicators clear of upper and lower ledger strokes", (status) => {
     const rendered = vi.fn<(result: StaffBuilderMeasureRenderResult) => void>();
     const current = score();
@@ -80,8 +191,11 @@ describe("ledger-aware score highlights with the real renderer", () => {
     const highlights: StaffBuilderEventHighlight[] = [{ eventId: "c6", status: "current" }, { eventId: "a6-chord", status: "current" }];
     const { container, rerender } = render(<StaffBuilderScoreView eventHighlights={highlights} measureIndex={0} onAssignDuration={assign} onEventSelect={select} onRender={rendered} score={current} selectedEventId="c6" />);
     const scroll = container.querySelector(".staff-builder-notation-scroll")!;
+    const originalSvg = scroll.querySelector("svg");
     Object.defineProperty(scroll, "clientWidth", { configurable: true, value: availableWidth });
     act(() => resize!());
+    expect(scroll.querySelector("svg")).toBe(originalSvg);
+    expect(rendered).toHaveBeenCalledOnce();
     const result = rendered.mock.calls.at(-1)![0];
     const canvas = container.querySelector<HTMLDivElement>(".staff-builder-notation-canvas")!;
     const scale = availableWidth / result.width;

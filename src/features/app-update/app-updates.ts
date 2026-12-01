@@ -346,6 +346,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation.",
   ],
+}, {
+  id: "2026-12-01-notation-rendering",
+  sequence: 34,
+  title: "What's New in Prelude v2.9.39",
+  date: "2026-12-01",
+  version: "2.9.39",
+  changes: [
+    "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

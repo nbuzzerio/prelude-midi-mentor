@@ -1,4 +1,5 @@
 import { ModalDialog } from "@/components/modal-dialog";
+import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import { useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
 import { PracticeDiagnosticChips } from "@/components/practice-diagnostic-chips";
@@ -167,7 +168,9 @@ export function PiecePracticeResults({ displayScore, piece, rangeText, state, ti
   const reportButton = useRef<HTMLButtonElement>(null);
   const results = useMemo(() => getPiecePracticeMeasureResults(state), [state]);
   const visible = problemsOnly ? results.filter(({ isProblem }) => isProblem) : results;
-  useBrowserPrint(reportOptions !== null, () => { setReportOptions(null); reportButton.current?.focus(); }, piecePracticeReportFilenameTitle(title, state));
+  const fontsReady = useNotationFontsReady();
+  const printsNotation = reportOptions?.notation && (reportOptions.scope === "excerpt" ? results.length > 0 : results.some(result => result.isProblem));
+  useBrowserPrint(reportOptions !== null && (!printsNotation || fontsReady), () => { setReportOptions(null); reportButton.current?.focus(); }, piecePracticeReportFilenameTitle(title, state));
   return <section aria-label="Piece Practice results" className="grid gap-3">
     {earlyStopCoverageLines(state, piece).map(line => <p key={line}>{line}</p>)}
     <div className="flex flex-wrap gap-3"><button className="justify-self-start rounded-lg border border-sky-400/60 px-4 py-2 font-semibold" onClick={() => setReportDialog(true)} ref={reportButton} type="button">Generate Report</button><button className="justify-self-start rounded-lg border border-sky-400/60 px-4 py-2 font-semibold" disabled={copyStatus === "copying"} onClick={() => void copyReport()} type="button">Copy Report</button></div>

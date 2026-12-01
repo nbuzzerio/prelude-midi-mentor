@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
+import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import type { StaffBuilderScore } from "../staff-builder-types";
 import { renderStaffBuilderSystem, type StaffBuilderSystemRenderResult } from "../notation/render-staff-builder-system";
 import { projectStaffBuilderMeasure } from "../notation/staff-builder-notation";
-import type { StaffBuilderScoreDocumentLayout, StaffBuilderSystemLayout } from "../notation/staff-builder-system-layout";
+import type { StaffBuilderScoreDocumentLayout } from "../notation/staff-builder-system-layout";
 
 export type StaffBuilderMultiSystemScoreProps = Readonly<{
   score: StaffBuilderScore;
@@ -28,49 +29,25 @@ const SEMANTIC_ONLY_STYLE = {
   border: 0,
 } as const;
 
-function StaffBuilderSystemVisual({ generation, onRender, score, system }: Readonly<{ generation: symbol; onRender: (generation: symbol, result: StaffBuilderSystemRenderResult) => void; score: StaffBuilderScore; system: StaffBuilderSystemLayout }>) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
+export const StaffBuilderMultiSystemScore = memo(function StaffBuilderMultiSystemScore({ score, layout, documentHeight = layout.height, documentWidth = layout.width, measureNumberLaneHeight = 0, measureNumberTop, onRenderResultsChange, showMeasureNumbers = false, visualOffset = { x: 0, y: 0 } }: StaffBuilderMultiSystemScoreProps) {
+  const visual = useRef<HTMLDivElement>(null);
+  const fontsReady = useNotationFontsReady();
+  const report = useRef(onRenderResultsChange);
+  useLayoutEffect(() => { report.current = onRenderResultsChange; }, [onRenderResultsChange]);
   useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    onRender(generation, renderStaffBuilderSystem(container, score, system));
-    return () => container.replaceChildren();
-  }, [generation, onRender, score, system]);
-
-  return (
-    <div
-      aria-hidden="true"
-      data-staff-builder-system={system.systemIndex}
-      ref={containerRef}
-      style={{ position: "absolute", left: system.x, top: system.y, width: system.width, height: system.height }}
-    />
-  );
-}
-
-function StaffBuilderMultiSystemScoreGeneration({ score, layout, documentHeight = layout.height, documentWidth = layout.width, measureNumberLaneHeight = 0, measureNumberTop, onRenderResultsChange, showMeasureNumbers = false, visualOffset = { x: 0, y: 0 } }: StaffBuilderMultiSystemScoreProps) {
-  const generation = useMemo(() => Symbol("staff-builder-system-render"), []);
-  const aggregationRef = useRef({ results: new Map<number, StaffBuilderSystemRenderResult>(), emitted: false });
-  const requiredIndexes = useMemo(() => layout.systems.map(({ systemIndex }) => systemIndex), [layout]);
-  const reportRender = useCallback((reportedGeneration: symbol, result: StaffBuilderSystemRenderResult) => {
-    if (reportedGeneration !== generation) return;
-    const aggregation = aggregationRef.current;
-    aggregation.results.set(result.system.systemIndex, result);
-    if (aggregation.emitted || requiredIndexes.some((index) => !aggregation.results.has(index))) return;
-    aggregation.emitted = true;
-    onRenderResultsChange?.(requiredIndexes.map((index) => aggregation.results.get(index)!));
-  }, [generation, onRenderResultsChange, requiredIndexes]);
-  useLayoutEffect(() => {
-    const aggregation = aggregationRef.current;
-    if (requiredIndexes.length === 0 && !aggregation.emitted) {
-      aggregation.emitted = true;
-      onRenderResultsChange?.([]);
-    }
-  }, [onRenderResultsChange, requiredIndexes.length]);
+    if (!visual.current) return;
+    const containers = visual.current.querySelectorAll<HTMLDivElement>(":scope > [data-staff-builder-system]");
+    // Anchors are local to each SVG. Positioning the document or print labels
+    // changes the surrounding DOM and does not change these coordinates.
+    const results = layout.systems.map((system, i) => renderStaffBuilderSystem(containers[i], score, system));
+    report.current?.(results);
+    return () => containers.forEach(container => container.replaceChildren());
+  }, [layout, score, fontsReady]);
   return (
     <div data-staff-builder-score-document style={{ position: "relative", width: documentWidth, height: documentHeight }}>
-      <div aria-hidden="true">
-        {layout.systems.map((system) => <StaffBuilderSystemVisual generation={generation} key={system.systemIndex} onRender={reportRender} score={score} system={{ ...system, x: system.x + visualOffset.x, y: system.y + visualOffset.y }} />)}
+      <div aria-hidden="true" ref={visual}>
+        {layout.systems.map(system => <div key={system.systemIndex} data-staff-builder-system={system.systemIndex}
+          style={{ position: "absolute", left: system.x + visualOffset.x, top: system.y + visualOffset.y, width: system.width, height: system.height }} />)}
         {showMeasureNumbers && layout.systems.flatMap((system) => system.measures.map((measure) => <span className="staff-builder-printed-measure-number" data-measure-number-lane="bottom" key={measure.measureId} style={{ left: system.x + visualOffset.x + measure.x + 4, top: measureNumberTop ?? system.y + visualOffset.y + system.height - measureNumberLaneHeight }}>Measure {measure.measureIndex + 1}</span>))}
       </div>
 
@@ -99,9 +76,4 @@ function StaffBuilderMultiSystemScoreGeneration({ score, layout, documentHeight 
       </section>
     </div>
   );
-}
-
-export function StaffBuilderMultiSystemScore(props: StaffBuilderMultiSystemScoreProps) {
-  const renderGenerationKey = `${props.score.id}:${props.score.updatedAt}:${JSON.stringify(props.layout)}`;
-  return <StaffBuilderMultiSystemScoreGeneration key={renderGenerationKey} {...props} />;
-}
+});

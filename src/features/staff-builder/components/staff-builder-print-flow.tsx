@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
 import { printFilenameTitle } from "@/lib/files/print-filename";
 import type { StaffBuilderScore } from "../staff-builder-types";
@@ -7,7 +8,8 @@ import { StaffBuilderPrintScore } from "./staff-builder-print-score";
 
 export function StaffBuilderPrintFlow({ onClose, score }: Readonly<{ onClose: () => void; score: StaffBuilderScore }>) {
   const [request, setRequest] = useState<StaffBuilderPrintRequest | null>(null);
-  useBrowserPrint(request !== null, onClose, printFilenameTitle(score.title, "piece"));
+  const fontsReady = useNotationFontsReady();
+  useBrowserPrint(request !== null && fontsReady, onClose, printFilenameTitle(score.title, "piece"));
 
   return request
     ? <StaffBuilderPrintScore measureIndexes={request.measureIndexes} measuresPerLine={request.measuresPerLine} score={score} />

@@ -155,6 +155,29 @@ describe("StaffBuilderScoreView", () => {
     await waitFor(() => expect(screen.getAllByTestId("staff-builder-event-highlight")).toHaveLength(2));
     expect(screen.getAllByTestId("staff-builder-event-highlight").map(({ dataset }) => dataset.highlightStatus)).toEqual(["missed", "wrong-pitch"]);
   });
+
+  it("moves capture, selection, feedback and report overlays without another engraving", () => {
+    const piece = interactiveScore();
+    const page = render(<StaffBuilderScoreView measureIndex={0} score={piece} cursor={{ offsetTicks: 0, stepDuration: "quarter" }} />);
+    const calls = renderMeasure.mock.calls.length;
+    const initialLeft = screen.getByTestId("staff-builder-capture-cursor").style.left;
+    page.rerender(<StaffBuilderScoreView measureIndex={0} score={piece} cursor={{ offsetTicks: 240, stepDuration: "eighth" }}
+      selectedEventId="treble-chord" playbackPosition={{ offsetTicks: 240 }}
+      eventHighlights={[{ eventId: "treble-note", status: "incorrect" }]}
+      diagnosticHighlights={[{ eventId: "treble-chord", kind: "hesitation", count: 3 }]} onRender={() => {}} />);
+    expect(screen.getByTestId("staff-builder-capture-cursor").style.left).not.toBe(initialLeft);
+    expect(screen.getByTestId("staff-builder-selection-outline")).toBeTruthy();
+    expect(screen.getByTestId("staff-builder-event-highlight").dataset.highlightStatus).toBe("incorrect");
+    expect(screen.getByText("×3").parentElement?.dataset.diagnosticKind).toBe("hesitation");
+    expect(page.container.querySelector(".staff-builder-playback-highlight")).toBeTruthy();
+    expect(renderMeasure).toHaveBeenCalledTimes(calls);
+    const latest = vi.fn();
+    page.rerender(<StaffBuilderScoreView measureIndex={1} score={piece} ghostedStaff="treble" onRender={latest} />);
+    expect(renderMeasure.mock.lastCall?.slice(1, 3)).toEqual([piece, 1]);
+    expect(latest.mock.lastCall?.[0]).toBe(renderMeasure.mock.results.at(-1)?.value);
+    expect(screen.queryByTestId("staff-builder-event-highlight")).toBeNull();
+    expect(screen.queryByTestId("staff-builder-selection-outline")).toBeNull();
+  });
   it("owns five direct notation controls with routing state and opens effective Key/Time wheels", async () => {
     const route = vi.fn(); const key = vi.fn(); const time = vi.fn();
     render(<StaffBuilderScoreView inputMode="grand" measureIndex={0} onInputModeChange={route} onKeyChange={key} onTimeChange={time} score={score()} />);

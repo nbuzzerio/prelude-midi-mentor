@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { StaffBuilderMeasure, StaffBuilderScore } from "../staff-builder-types";
 import type { StaffBuilderScoreDocumentLayout } from "../notation/staff-builder-system-layout";
@@ -145,5 +146,37 @@ describe("StaffBuilderMultiSystemScore", () => {
     render(<StaffBuilderMultiSystemScore layout={{ width: 500, height: 0, systems: [] }} onRenderResultsChange={onResults} score={score(0)} />);
     expect(onResults).toHaveBeenCalledTimes(1);
     expect(onResults).toHaveBeenCalledWith([]);
+  });
+
+  it("retains the engraving for print offsets and refreshes anchors for a same-ID, same-timestamp edit", () => {
+    const original = score(2);
+    const layout = documentLayout([[0, 1]]);
+    const results = vi.fn();
+    const latest = vi.fn();
+    const view = (piece: StaffBuilderScore, x: number, report = results) => <StrictMode><StaffBuilderMultiSystemScore
+      layout={layout} score={piece} visualOffset={{ x, y: 0 }} onRenderResultsChange={report} /></StrictMode>;
+    const page = render(view(original, 0));
+    const svg = page.container.querySelector("svg")!;
+    const count = results.mock.calls.length;
+    page.rerender(view(original, 25, latest));
+    expect(page.container.querySelector("svg")).toBe(svg);
+    expect(svg.parentElement?.style.left).toBe("37px");
+    expect(results).toHaveBeenCalledTimes(count);
+    expect(latest).not.toHaveBeenCalled();
+
+    const revised: StaffBuilderScore = { ...original, measures: original.measures.map((m, i) => i ? m : {
+      ...m, events: [{ id: "replacement", kind: "rest", staff: "treble", startTick: 0, rhythm: { status: "final", duration: "half" } }],
+    }) };
+    page.rerender(view(revised, 25, latest));
+    expect(svg.isConnected).toBe(false);
+    expect(page.container.querySelectorAll("svg")).toHaveLength(1);
+    expect(latest).toHaveBeenCalledOnce();
+    const events = latest.mock.lastCall![0][0].events;
+    expect(events.has("replacement")).toBe(true);
+    expect(events.has("m1-event")).toBe(false);
+    expect(results).toHaveBeenCalledTimes(count);
+    const replacement = page.container.querySelector("svg")!;
+    page.unmount();
+    expect(replacement.isConnected).toBe(false);
   });
 });

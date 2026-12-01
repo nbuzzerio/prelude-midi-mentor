@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
+import { useNotationFontsReady } from "./use-notation-fonts-ready";
 
 import {
   renderGrandStaffHeldNotes,
@@ -80,11 +81,16 @@ function getHeldNoteLabel(heldNotes: ReadonlyArray<PracticeNote>): string {
     .join(", ");
 }
 
-export default function MusicStaff(props: MusicStaffProps) {
+function MusicStaff(props: MusicStaffProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const fontsReady = useNotationFontsReady();
 
   const isSequenceStaff = props.sequenceTarget !== undefined;
   const isKeyAwareFreePlayStaff = props.mode === "freeplay";
+  const { practiceTarget, sequenceTarget, heldNotes, keySignatureId, currentStepIndex } = props;
+  const firstVisibleStepIndex = isSequenceStaff ? props.firstVisibleStepIndex : 0;
+  const lastVisibleStepIndex = isSequenceStaff ? props.lastVisibleStepIndex : 0;
+  const showWholeSequence = isSequenceStaff && props.showWholeSequence;
 
   let ariaLabel: string;
 
@@ -120,19 +126,17 @@ export default function MusicStaff(props: MusicStaffProps) {
       return;
     }
 
-    if (props.sequenceTarget !== undefined) {
+    if (sequenceTarget !== undefined) {
       renderSequenceTarget(
         container,
-        props.sequenceTarget,
-        props.currentStepIndex - props.firstVisibleStepIndex,
+        sequenceTarget,
+        currentStepIndex - firstVisibleStepIndex,
         {
-          firstVisibleStepIndex: props.firstVisibleStepIndex,
-          lastVisibleStepIndex: props.lastVisibleStepIndex,
-          showWholeSequence: props.showWholeSequence,
+          firstVisibleStepIndex, lastVisibleStepIndex, showWholeSequence,
         },
       );
 
-      if (props.showWholeSequence) {
+      if (showWholeSequence) {
         container
           .querySelector('[data-sequence-active="true"]')
           ?.scrollIntoView?.({ block: "nearest", inline: "center" });
@@ -141,18 +145,18 @@ export default function MusicStaff(props: MusicStaffProps) {
       return;
     }
 
-    if (props.mode === "freeplay") {
+    if (heldNotes !== undefined) {
       renderGrandStaffHeldNotes(
         container,
-        props.heldNotes,
-        props.keySignatureId,
+        heldNotes,
+        keySignatureId,
       );
 
       return;
     }
 
-    renderPracticeTarget(container, props.practiceTarget);
-  }, [props]);
+    renderPracticeTarget(container, practiceTarget);
+  }, [practiceTarget, sequenceTarget, heldNotes, keySignatureId, currentStepIndex, firstVisibleStepIndex, lastVisibleStepIndex, showWholeSequence, fontsReady]);
 
   const className = isKeyAwareFreePlayStaff
     ? [
@@ -194,3 +198,5 @@ export default function MusicStaff(props: MusicStaffProps) {
     />
   );
 }
+
+export default memo(MusicStaff);

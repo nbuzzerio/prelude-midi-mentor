@@ -103,7 +103,15 @@ it("releases a hidden legacy exercise without moving foreground focus or complet
   render(<App />, { onCaughtError: () => {} });
   click("Practice Sessions");
   fireEvent.change(await screen.findByRole("textbox", { name: "Preset name" }, { timeout: 10000 }), { target: { value: "Local daily notes" } });
-  click("Start Practice"); playTarget();
+  click("Start Practice");
+  const staff = activeExercise().querySelector(".music-staff svg");
+  expect(staff).toBeTruthy();
+  click("Chromatic Tuner");
+  expect(staff?.closest("[hidden]")).toBeTruthy();
+  expect(await screen.findByText("End the active Practice Session before listening.")).toBeTruthy();
+  click("Practice Sessions");
+  expect(activeExercise().querySelector(".music-staff svg")).toBe(staff);
+  playTarget();
   const [firstOwner] = grants;
   const tuner = screen.getByRole("button", { name: "Chromatic Tuner" });
   fireEvent.click(tuner); tuner.focus();

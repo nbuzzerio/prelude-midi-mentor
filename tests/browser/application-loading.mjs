@@ -408,9 +408,19 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
   const acknowledgment = () => JSON.parse(localStorage.getItem("prelude-app-updates-last-seen-v1"));
   const installer = await tab();
   await installer.navigate();
-  await installer.waitText("What's New in Prelude v2.9.37");
+  await installer.waitText("What's New in Prelude v");
+  const releases = [
+    { version: "2.9.37", id: "2026-11-30-feature-recovery", sequence: 32 },
+    { version: "2.9.38", id: "2026-12-01-feature-loading", sequence: 33,
+      announcement: "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation." },
+    { version: "2.9.39", id: "2026-12-01-notation-rendering", sequence: 34,
+      announcement: "Sheet music stays in place as you practice. Note feedback and Study View annotations update without redrawing unchanged notes." },
+  ];
+  const previous = await installer.visible("What's New in Prelude v2.9.37") ? releases[0] : releases[1];
+  const next = releases[releases.indexOf(previous) + 1];
+  await installer.waitText("What's New in Prelude v" + previous.version);
   await installer.click("Got it");
-  assert.deepEqual(await installer.evaluate(acknowledgment), { id: "2026-11-30-feature-recovery", sequence: 32 });
+  assert.deepEqual(await installer.evaluate(acknowledgment), { id: previous.id, sequence: previous.sequence });
   await installer.evaluate(async () => { await navigator.serviceWorker.ready; });
   await installer.close();
   const page = await tab();
@@ -447,12 +457,10 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
     return entry && entry !== previous && !!navigator.serviceWorker.controller;
   }, oldEntry), "explicit activation loaded the corrected bundle");
   const newEntry = await page.evaluate(() => document.querySelector("script[type=module]").src);
-  await page.waitText("What's New in Prelude v2.9.38");
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("dialog[open] section li")].map(el => el.textContent)), [
-    "Free Play opens faster. Other practice modes load when you choose them and remain available offline after installation.",
-  ]);
+  await page.waitText("What's New in Prelude v" + next.version);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("dialog[open] section li")].map(el => el.textContent)), [next.announcement]);
   await page.click("Got it");
-  const receipt = { id: "2026-12-01-feature-loading", sequence: 33 };
+  const receipt = { id: next.id, sequence: next.sequence };
   assert.deepEqual(await page.evaluate(acknowledgment), receipt);
   await page.waitText("Legacy Practice Sessions (V1)");
   assert.equal(await page.evaluate(() => document.querySelector('[aria-label="Selected preset"] input')?.value), "New Practice Session");
@@ -469,5 +477,5 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
     assert.deepEqual(await page.evaluate(acknowledgment), receipt);
   }
   await page.close();
-  console.log("The waiting worker preserved the 2.9.37 preset through canceled Reload. The confirmed upgrade restored it and offered only entry 33. Rollback and return kept its acknowledgment and reopened Melody awaiting Start.");
+  console.log(`The waiting worker preserved the ${previous.version} preset through canceled Reload. The confirmed upgrade to ${next.version} restored it and offered only entry ${next.sequence}. Rollback and return kept its acknowledgment and reopened Melody awaiting Start.`);
 }

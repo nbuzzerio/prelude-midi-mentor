@@ -98,6 +98,7 @@ describe("StaffBuilderStudyView", () => {
     expect(document.querySelectorAll("[data-staff-builder-system]")).toHaveLength(narrowSystems);
     act(() => resize?.(1100));
     expect(document.querySelectorAll("[data-staff-builder-system]").length).toBeLessThan(narrowSystems);
+    expect(screen.getByRole("button", { name: /Study Note, Measure 1, measure/ })).toBeTruthy();
     expect(JSON.stringify(score)).toBe(before);
   });
 

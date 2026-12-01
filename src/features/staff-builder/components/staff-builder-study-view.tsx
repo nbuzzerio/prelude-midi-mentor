@@ -26,7 +26,8 @@ export function StaffBuilderStudyView({ score, visibleAnnotationLayers, onLayerV
   const [renderGeometry, setRenderGeometry] = useState<Readonly<{ layout: ReturnType<typeof layoutStaffBuilderScoreSystems>; results: readonly StaffBuilderSystemRenderResult[] }> | null>(null);
   const [selectedAnnotationKey, setSelectedAnnotationKey] = useState<string | null>(null);
   const [printOptionsOpen, setPrintOptionsOpen] = useState(false);
-  const notationScore = useMemo(() => visibleAnnotationLayers.has("lyric-cues") ? score : { ...score, annotations: score.annotations.filter(({ kind }) => kind !== "lyric-cue") }, [score, visibleAnnotationLayers]);
+  const showLyrics = visibleAnnotationLayers.has("lyric-cues");
+  const notationScore = useMemo(() => showLyrics ? score : { ...score, annotations: score.annotations.filter(({ kind }) => kind !== "lyric-cue") }, [score, showLyrics]);
 
   useEffect(() => { exitRef.current?.focus(); }, []);
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import { renderStaffBuilderMeasure, type StaffBuilderMeasureRenderResult } from "../notation/render-staff-builder-measure";
 import { projectStaffBuilderMeasure, projectStaffBuilderPendingPreview } from "../notation/staff-builder-notation";
 import type { StaffBuilderCaptureInputMode, StaffBuilderPendingCapture } from "../staff-builder-capture";
@@ -20,6 +21,20 @@ import { StaffBuilderTimeWheel, STAFF_BUILDER_TIME_WHEEL_SIZE } from "./staff-bu
 import { getStaffBuilderReadingLayout, getStaffBuilderReadingScrollLeft } from "../notation/staff-builder-reading-layout";
 
 type CursorGeometry = Readonly<{ x: number; y: number; width: number; height: number }>;
+
+function issueBounds(issue: StaffBuilderIssue | null | undefined, result: StaffBuilderMeasureRenderResult | null): CursorGeometry | null {
+  if (!issue || !result) return null;
+  const { eventId, positionTicks, endTicks } = issue.target;
+  const event = eventId ? result.anchors.events.get(eventId) : undefined;
+  if (event) return { x: event.x - 8, y: event.y - 8, width: event.width + 16, height: event.height + 16 };
+  if (positionTicks === undefined) return null;
+  const positions = [...result.anchors.positions.values()].sort((a, b) => a.tick - b.tick);
+  const position = result.anchors.positions.get(positionTicks) ?? positions.at(-1);
+  if (!position) return null;
+  const end = positions.filter(({ tick }) => endTicks !== undefined && tick < endTicks)
+    .reduce((right, anchor) => Math.max(right, anchor.x + anchor.width), position.x + position.width);
+  return { x: position.x, y: position.y, width: end - position.x, height: position.height };
+}
 export type StaffBuilderEventHighlight = Readonly<{ eventId: string; status: "current" | "correct" | "incorrect" | "complete" | "missed" | "wrong-pitch" }>;
 export type StaffBuilderDiagnosticHighlight = Readonly<{
   kind: "mistake" | "hesitation";
@@ -77,15 +92,11 @@ export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPrev
   readingFlow?: "normal" | "expanded";
 }>) {
   const notationRef = useRef<HTMLDivElement>(null);
+  const fontsReady = useNotationFontsReady();
   const canvasRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pointerGesture = useRef<PointerGesture | null>(null);
   const ignoredSyntheticClick = useRef<symbol | null>(null);
-  const [cursorGeometry, setCursorGeometry] = useState<CursorGeometry | null>(null);
-  const [selectionGeometry, setSelectionGeometry] = useState<CursorGeometry | null>(null);
-  const [highlightGeometries, setHighlightGeometries] = useState<readonly Readonly<{ eventId: string; status: StaffBuilderEventHighlight["status"]; geometry: CursorGeometry }>[]>([]);
-  const [diagnosticGeometries, setDiagnosticGeometries] = useState<readonly Readonly<{ highlight: StaffBuilderDiagnosticHighlight; geometry: CursorGeometry }>[]>([]);
-  const [issueGeometry, setIssueGeometry] = useState<CursorGeometry | null>(null);
   const [renderResult, setRenderResult] = useState<StaffBuilderMeasureRenderResult | null>(null);
   const [readingWidth, setReadingWidth] = useState(760);
   const readingLayout = getStaffBuilderReadingLayout(readingWidth, readingFlow === "expanded");
@@ -100,18 +111,22 @@ export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPrev
   if (settingWheel && !(settingWheel.kind === "key" ? onKeyChange : onTimeChange)) setSettingWheel(null);
   const [fittedScale, setPresentationScale] = useState(1);
   const presentationScale = readingFlow ? readingLayout.scale : fittedScale;
-  const projection = projectStaffBuilderMeasure(score, measureIndex);
+  const projection = useMemo(() => projectStaffBuilderMeasure(score, measureIndex), [score, measureIndex]);
   const cursorOffsetTicks = cursor?.offsetTicks;
   const cursorStepDuration = cursor?.stepDuration;
   const pendingTreble = pendingPreview?.treble ?? EMPTY_PENDING_PREVIEW.treble;
   const pendingBass = pendingPreview?.bass ?? EMPTY_PENDING_PREVIEW.bass;
+  const hasPreview = pendingTreble.length > 0 || pendingBass.length > 0;
+  const previewTick = hasPreview ? cursorOffsetTicks ?? 0 : 0;
+  const previewStep = hasPreview ? cursorStepDuration ?? "quarter" : "quarter";
   const preview = useMemo(
-    () => projectStaffBuilderPendingPreview(score, measureIndex, cursorOffsetTicks ?? 0, { treble: pendingTreble, bass: pendingBass }, cursorStepDuration ?? "quarter"),
-    [cursorOffsetTicks, cursorStepDuration, measureIndex, pendingBass, pendingTreble, score],
+    () => projectStaffBuilderPendingPreview(score, measureIndex, previewTick, { treble: pendingTreble, bass: pendingBass }, previewStep),
+    [previewTick, previewStep, measureIndex, pendingBass, pendingTreble, score],
   );
-  const previewEventIds = preview.previewEventIds;
-  const previewLayoutDurationTicksByEventId = preview.layoutDurationTicksByEventId;
-  const notationScore = useMemo(() => visibleAnnotationLayers.has("lyric-cues") ? preview.renderScore : { ...preview.renderScore, annotations: preview.renderScore.annotations.filter(({ kind }) => kind !== "lyric-cue") }, [preview.renderScore, visibleAnnotationLayers]);
+  const previewEventIds = hasPreview ? preview.previewEventIds : undefined;
+  const previewLayoutDurationTicksByEventId = hasPreview ? preview.layoutDurationTicksByEventId : undefined;
+  const showLyrics = visibleAnnotationLayers.has("lyric-cues");
+  const notationScore = useMemo(() => showLyrics ? preview.renderScore : { ...preview.renderScore, annotations: preview.renderScore.annotations.filter(({ kind }) => kind !== "lyric-cue") }, [preview.renderScore, showLyrics]);
   const semanticLyricCues = notationScore.annotations.filter((annotation): annotation is Extract<typeof annotation, { kind: "lyric-cue" }> => {
     if (annotation.kind !== "lyric-cue" || annotation.anchor.kind !== "event") return false;
     const eventId = annotation.anchor.eventId;
@@ -128,6 +143,8 @@ export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPrev
     ...((projection.invalidEventIds ?? []).length > 0 ? [`Invalid timing: ${projection.invalidEventIds.length} event(s) begin outside this measure and are indicated at the boundary.`] : []),
   ].join(" ");
 
+  const reportRender = useRef(onRender);
+  useLayoutEffect(() => { reportRender.current = onRender; }, [onRender]);
   useLayoutEffect(() => {
     if (!notationRef.current) return;
     const result = renderStaffBuilderMeasure(notationRef.current, notationScore, measureIndex, {
@@ -138,35 +155,24 @@ export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPrev
       readingFlowWidth,
     });
     setRenderResult(result);
-    if (cursorOffsetTicks !== undefined && cursorStepDuration !== undefined) {
-      const endTick = Math.min(projection.capacityTicks, cursorOffsetTicks + stepDurationToTicks(cursorStepDuration));
-      setCursorGeometry(getStaffBuilderTemporalRegion(result.anchors.timeline, cursorOffsetTicks, endTick - cursorOffsetTicks));
-    } else {
-      setCursorGeometry(null);
-    }
-    const selectedAnchor = selectedEventId ? result.anchors.authoritativeEvents.get(selectedEventId) : undefined;
-    setSelectionGeometry(selectedAnchor ? { x: selectedAnchor.x - 5, y: selectedAnchor.y - 5, width: selectedAnchor.width + 10, height: selectedAnchor.height + 10 } : null);
-    setHighlightGeometries(eventHighlights.flatMap(({ eventId, status }) => {
-      const anchor = result.anchors.authoritativeEvents.get(eventId);
-      const bounds = anchor?.highlightBounds ?? anchor;
-      return bounds ? [{ eventId, status, geometry: { x: bounds.x - 6, y: bounds.y - 6, width: bounds.width + 12, height: bounds.height + 12 } }] : [];
-    }));
-    setDiagnosticGeometries(diagnosticHighlights.flatMap((highlight) => {
-      const anchor = highlight.pitchId
-        ? result.anchors.pitches.get(highlight.pitchId)
-        : result.anchors.authoritativeEvents.get(highlight.eventId);
-      return anchor ? [{ highlight, geometry: { x: anchor.x - 5, y: anchor.y - 5, width: anchor.width + 10, height: anchor.height + 10 } }] : [];
-    }));
-    const issueEvent = issue?.target.eventId ? result.anchors.events.get(issue.target.eventId) : undefined;
-    const positions = [...result.anchors.positions.values()].sort((a, b) => a.tick - b.tick);
-    const issuePosition = issue?.target.positionTicks === undefined ? undefined : result.anchors.positions.get(issue.target.positionTicks) ?? positions.at(-1);
-    if (issueEvent) setIssueGeometry({ x: issueEvent.x - 8, y: issueEvent.y - 8, width: issueEvent.width + 16, height: issueEvent.height + 16 });
-    else if (issuePosition) {
-      const end = issue?.target.endTicks === undefined ? issuePosition.x + issuePosition.width : positions.filter(({ tick }) => tick < (issue.target.endTicks ?? 0)).reduce((right, anchor) => Math.max(right, anchor.x + anchor.width), issuePosition.x + issuePosition.width);
-      setIssueGeometry({ x: issuePosition.x, y: issuePosition.y, width: Math.max(issuePosition.width, end - issuePosition.x), height: issuePosition.height });
-    } else setIssueGeometry(null);
-    onRender?.(result);
-  }, [cursorOffsetTicks, cursorStepDuration, diagnosticHighlights, eventHighlights, ghostedStaff, issue, measureIndex, notationScore, onRender, previewEventIds, previewLayoutDurationTicksByEventId, projection.capacityTicks, selectedEventId, visibleStaff, readingFlowWidth]);
+    reportRender.current?.(result);
+  }, [ghostedStaff, measureIndex, notationScore, previewEventIds, previewLayoutDurationTicksByEventId, visibleStaff, readingFlowWidth, fontsReady]);
+
+  const anchors = renderResult?.anchors;
+  const cursorGeometry = anchors && cursorOffsetTicks !== undefined && cursorStepDuration !== undefined
+    ? getStaffBuilderTemporalRegion(anchors.timeline, cursorOffsetTicks, Math.min(projection.capacityTicks - cursorOffsetTicks, stepDurationToTicks(cursorStepDuration))) : null;
+  const selectedAnchor = selectedEventId ? anchors?.authoritativeEvents.get(selectedEventId) : undefined;
+  const selectionGeometry = selectedAnchor ? { x: selectedAnchor.x - 5, y: selectedAnchor.y - 5, width: selectedAnchor.width + 10, height: selectedAnchor.height + 10 } : null;
+  const highlightGeometries = eventHighlights.flatMap(({ eventId, status }) => {
+    const anchor = anchors?.authoritativeEvents.get(eventId);
+    const bounds = anchor?.highlightBounds ?? anchor;
+    return bounds ? [{ eventId, status, geometry: { x: bounds.x - 6, y: bounds.y - 6, width: bounds.width + 12, height: bounds.height + 12 } }] : [];
+  });
+  const diagnosticGeometries = diagnosticHighlights.flatMap(highlight => {
+    const anchor = highlight.pitchId ? anchors?.pitches.get(highlight.pitchId) : anchors?.authoritativeEvents.get(highlight.eventId);
+    return anchor ? [{ highlight, geometry: { x: anchor.x - 5, y: anchor.y - 5, width: anchor.width + 10, height: anchor.height + 10 } }] : [];
+  });
+  const issueGeometry = issueBounds(issue, renderResult);
 
   const authoritativeTargets = [...(renderResult?.anchors.authoritativeEvents.values() ?? [])]
     .map((anchor, order) => ({ anchor, order, event: score.measures[measureIndex]?.events.find(({ id }) => id === anchor.eventId) }))
