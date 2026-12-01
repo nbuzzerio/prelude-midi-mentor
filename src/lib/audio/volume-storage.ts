@@ -2,11 +2,13 @@
 export function readVolume(key: string, fallback: number): number {
   try {
     const raw = window.localStorage.getItem(key);
-    const value = raw === null ? fallback : Number(raw);
+    const value = raw?.trim() ? Number(raw) : fallback;
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
   } catch { return fallback; }
 }
 
 export function rememberVolume(key: string, value: number) {
-  try { window.localStorage.setItem(key, String(value)); } catch { /* The active volume is held in memory. */ }
+  let storage: Storage;
+  try { storage = window.localStorage; } catch { return "unavailable"; }
+  try { storage.setItem(key, String(value)); return "saved"; } catch { return "write-failed"; }
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { LIBRARY_KEYS, LibrarySession, type LibraryBytes } from "./library-database";
+import { LIBRARY_KEYS, LibrarySession, openLibrarySession, type LibraryBytes } from "./library-database";
+import { loadPracticeSessionLibrary } from "@/features/practice-session/practice-session-library";
+import { readStaffBuilderDraft, readStaffBuilderLibrary } from "@/features/staff-builder/persistence/staff-builder-storage";
 
 // A controlled IDB transaction delivers reads first; the test then commits or aborts the staged writes.
 function controlledDatabase(initial: Record<string, string | null>) {
@@ -32,6 +34,21 @@ function controlledDatabase(initial: Record<string, string | null>) {
 describe("library transaction acknowledgments", () => {
   const initial = Object.fromEntries(Object.values(LIBRARY_KEYS).map(key => [key, null]));
   const legacy: LibraryBytes = { getItem: () => null, setItem: () => { throw Error("unexpected legacy write"); }, removeItem: () => { throw Error("unexpected legacy delete"); } };
+  it("reports unreadable authoritative documents without reading or writing the legacy snapshots", async () => {
+    vi.stubGlobal("indexedDB", { open() { throw new DOMException("Denied", "SecurityError"); } });
+    const storage = { getItem: vi.fn(() => "retained bytes"), setItem: vi.fn() };
+    try {
+      const session = await openLibrarySession(storage);
+      expect(session.error).toBeTruthy();
+      for (const result of [readStaffBuilderLibrary(session), readStaffBuilderDraft(session), loadPracticeSessionLibrary(session)])
+        expect(result).toMatchObject({ ok: false, reason: "unavailable" });
+      expect(() => session.getItem(LIBRARY_KEYS.copies)).toThrow();
+      expect(await session.command(unit => unit.failure)).toBe("unavailable");
+      expect(storage.getItem).not.toHaveBeenCalled();
+      expect(storage.setItem).not.toHaveBeenCalled();
+      expect(() => session.removeItem("a-feature-preference")).toThrow();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it.each(["commit", "quota", "abort"] as const)("publishes only a completed score and draft transaction (%s)", async outcome => {
     const db = controlledDatabase(initial);
     const session = new LibrarySession(legacy, db.database, initial, initial);

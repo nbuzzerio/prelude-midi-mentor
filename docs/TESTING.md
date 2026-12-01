@@ -1378,6 +1378,23 @@ To replay the original failures, give the runner a production build of commit `5
 
 Owner QA uses a screen reader to check dialog names, descriptions and return focus. At a narrow viewport, open Print from Study View, press Shift+Tab, then Escape twice. Try canceling a file picker with a temporary recording, retrying its download, and canceling the system print sheet for an early-ended run. Confirm the recording or report remains available.
 
+### Storage failure resilience (A6)
+
+Build once with `pnpm build`, then run both checks from the repository root with a local Chromium executable.
+
+```text
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --storage-failures
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --blocked-site-data
+```
+
+The first check injects quota errors and denied storage getters before Prelude mounts. In one mounted Ear Training screen it fails writes for both volume controls, retries instrument volume and checks that the feedback setting and its warning remain local. Retrying feedback volume clears its own warning. An independent tab checks the exact saved values. The check also exercises What’s New dismissal, repertoire selection and a partial reset. A fresh page loads from the service worker with the server offline and localStorage denied, then reads its migrated score from IndexedDB. To replay the four original symptoms, point the same runner at a preserved production build of `80ed5b0` and add `--baseline`.
+
+The second check creates a fresh Chromium profile with site data blocked in its native preferences. It requires a browser-generated `SecurityError`, toggles middle C on the virtual piano, adjusts feedback volume and opens practice screens. The score and run libraries must report unavailable storage. Both candidate scenarios create a named legacy preset, configure Note Recognition for one correct answer, play the displayed note, finish and check the summary. On return to the editor they verify the selected preset, unsaved status and disabled Save button, then read the downloaded JSON from the profile’s download directory and compare the full document with the expected working library. In the seeded scenario, the independent reader compares all four IndexedDB documents, their migration receipt and the retained localStorage snapshots before and after the workflow.
+
+For owner QA, use a separate browser profile. Block site data, reload and open Legacy Practice Sessions. Create a preset, add Note Recognition, set Target to 1 and enable Show target name. Answer on the virtual piano, finish and return to the editor. Check that **Unsaved local presets** is visible. Download the JSON and open the file to check the preset name, exercise and target. Allow site data, reload and check the original saved library. A previously installed offline copy requires its service worker and cache to remain accessible.
+
+**Local preset recovery.** Copy or download the JSON before closing or reloading the tab. The schema-2 file captures the open working library, including presets, exercises, curricula and the last-used preset ID. An unavailable saved library stays in its original storage. Recovery from the downloaded file is manual. With site storage available, recreate the desired presets using the file as a reference and choose **Save**. The weekly-plan importer expects its own plan format. The session summary offers a separate report before leaving the completed session.
+
 ### Library concurrency and draft recovery (A4)
 
 Run `pnpm test src/features/staff-builder src/features/practice-session src/features/app-update src/lib/storage src/App.test.tsx` and `pnpm verify`. The production runner starts a disposable Chromium profile and a localhost server for each invocation.

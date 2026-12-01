@@ -10,6 +10,8 @@ import { usePassagePreference } from "@/features/piece-practice/piece-practice-p
 import { CONTINUOUS_INPUT_PREFERENCE_KEY } from "@/features/piece-practice/continuous/continuous-input-preference";
 import { ExportSettingsDialog } from "@/components/export-settings-dialog";
 import { readVolume, rememberVolume } from "./audio/volume-storage";
+import { getInstrumentVolume, setInstrumentVolume, subscribeInstrumentVolume } from "./audio/instrument-volume";
+import { getFeedbackVolume, setFeedbackVolume } from "./audio/feedback";
 import { preferenceNotice, readPracticeDestination, rememberPracticeDestination, resetPracticePreferences, subscribePreferenceNotice } from "./practice-preferences";
 
 const wrapper = ({ children }: PropsWithChildren) => <StrictMode><StandalonePreferences.Provider value={true}>{children}</StandalonePreferences.Provider></StrictMode>;
@@ -17,6 +19,64 @@ const flashKey = "prelude-practice-setup-flashcards";
 afterEach(() => { cleanup(); vi.restoreAllMocks(); resetPracticePreferences(); localStorage.clear(); });
 
 describe("standalone practice preferences", () => {
+  it("keeps both volumes usable behind a denied getter and clears only the setting that saves", () => {
+    localStorage.setItem("prelude-instrument-volume", "0.42");
+    localStorage.setItem("prelude-feedback-volume", "0.17");
+    const denied = vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new DOMException("Denied", "SecurityError"); });
+    expect(readPracticeDestination()).toBe("freeplay");
+    expect(getInstrumentVolume()).toBe(0.5);
+    expect(getFeedbackVolume()).toBe(0.25);
+    const notice = vi.fn(), volume = vi.fn();
+    const unsubscribe = subscribePreferenceNotice(notice), stop = subscribeInstrumentVolume(volume);
+    try {
+      setInstrumentVolume(0.7);
+      setInstrumentVolume(0.8);
+      expect(notice).toHaveBeenCalledTimes(1);
+      expect(volume).toHaveBeenCalledTimes(2);
+      setFeedbackVolume(0.3);
+      expect(getInstrumentVolume()).toBe(0.8);
+      expect(getFeedbackVolume()).toBe(0.3);
+      denied.mockRestore();
+      expect(localStorage.getItem("prelude-instrument-volume")).toBe("0.42");
+      expect(localStorage.getItem("prelude-feedback-volume")).toBe("0.17");
+      vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new DOMException("Full", "QuotaExceededError"); });
+      setFeedbackVolume(0.6);
+      expect(preferenceNotice()).toContain("Check available storage");
+      setInstrumentVolume(0.8);
+      expect(preferenceNotice()).not.toContain("instrument volume");
+      expect(preferenceNotice()).toContain("feedback volume");
+      expect(readVolume("prelude-feedback-volume", 0.25)).toBe(0.17);
+      setFeedbackVolume(0.6);
+      expect(preferenceNotice()).toBe("");
+      expect(readVolume("prelude-feedback-volume", 0.25)).toBe(0.6);
+    } finally { unsubscribe(); stop(); }
+  });
+
+  it.each([[" ", 0.5], ["not a volume", 0.5], ["0", 0], ["0.375", 0.375]])("reads historical volume %j without rewriting it", (raw, expected) => {
+    localStorage.setItem("volume", String(raw));
+    expect(readVolume("volume", 0.5)).toBe(expected);
+    expect(localStorage.getItem("volume")).toBe(String(raw));
+  });
+
+  it("keeps failed reset bytes and reports success only after a successful removal", () => {
+    const original = '{"schemaVersion":99}';
+    localStorage.setItem(flashKey, original);
+    const remove = Storage.prototype.removeItem;
+    const denied = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(this: Storage, key) {
+      if (key === flashKey) throw new DOMException("Denied", "SecurityError");
+      remove.call(this, key);
+    });
+    render(<ExportSettingsDialog onClose={() => {}} />);
+    const reset = screen.getByRole("button", { name: "Reset practice preferences" });
+    fireEvent.click(reset);
+    expect(screen.getByText(/Some preferences could not be reset/)).toBeTruthy();
+    expect(localStorage.getItem(flashKey)).toBe(original);
+    denied.mockRestore();
+    fireEvent.click(reset);
+    expect(screen.getByText("Practice preferences reset.")).toBeTruthy();
+    expect(screen.queryByText(/Some preferences could not be reset/)).toBeNull();
+    expect(localStorage.getItem(flashKey)).toBeNull();
+  });
   it("distinguishes read denial, incompatible data, write failure and a successful retry without repeating notices", () => {
     const notified = vi.fn();
     const unsubscribe = subscribePreferenceNotice(notified);

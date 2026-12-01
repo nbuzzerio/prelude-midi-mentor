@@ -17,6 +17,23 @@ class MemoryStorage implements StaffBuilderStorage {
 afterEach(cleanup);
 
 describe("useStaffBuilderLibrary", () => {
+  it("closes locally after a failed preference removal and clears its notice after a successful edit", () => {
+    const storage = new MemoryStorage();
+    const { result } = renderHook(() => useStaffBuilderLibrary(storage));
+    act(() => result.current.createPiece({ title: "First", keyId: "c-major", timeSignature: "4/4", tempoBpm: 100 }));
+    const id = result.current.activeScore!.id;
+    storage.failWrites = true;
+    act(() => result.current.closePiece());
+    expect(result.current.activeScore).toBeNull();
+    expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.lastPieceId)).toBe(id);
+    expect(result.current.issues.some(issue => issue.message.includes("may reopen"))).toBe(true);
+    storage.failWrites = false;
+    act(() => { result.current.openPiece(id); });
+    expect(result.current.issues.some(issue => issue.message.includes("may reopen"))).toBe(false);
+    act(() => result.current.closePiece());
+    expect(storage.getItem(STAFF_BUILDER_STORAGE_KEYS.lastPieceId)).toBeNull();
+    expect(result.current.library.pieces[0]?.id).toBe(id);
+  });
   function structurallyValid(score: ReturnType<typeof createStaffBuilderScore>) {
     const fullRest = (id: string, staff: "treble" | "bass") => ({ id, kind: "rest" as const, staff, startTick: 0, rhythm: { status: "final" as const, duration: "whole" as const } });
     return { ...score, measures: [{ ...score.measures[0]!, events: [fullRest("treble-rest", "treble"), fullRest("bass-rest", "bass")] }] };

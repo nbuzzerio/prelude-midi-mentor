@@ -16,6 +16,7 @@ export function AppUpdateNotices({ controller, updates = APP_UPDATES, storage = 
     (update.deferred ? indicator : reload).current?.focus();
   }, [update.deferred]);
   return <>
+    {update.acknowledgmentFailed && <p role="status" className="text-sm text-amber-200">What’s New was dismissed for this visit. Allow site storage to remember it next time.</p>}
     {update.pwa.available && <aside aria-label="Prelude update" className="fixed right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[100] max-w-[calc(100vw_-_1.5rem)] rounded-xl border border-sky-300/40 bg-zinc-900 p-3 text-zinc-100 shadow-xl print:hidden">
       {update.deferred ? <button className="min-h-11 rounded border border-sky-300/40 px-3" onClick={() => { moveFocus.current = true; update.expand(); }} ref={indicator} type="button">Update ready</button> : <>
         <p role="status" className="font-semibold">Prelude update ready</p>

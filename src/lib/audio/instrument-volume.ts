@@ -1,4 +1,5 @@
 import { readVolume, rememberVolume } from "./volume-storage";
+import { reportPreferenceResult } from "../practice-preferences";
 
 const DEFAULT_INSTRUMENT_VOLUME = 0.5;
 const INSTRUMENT_VOLUME_STORAGE_KEY = "prelude-instrument-volume";
@@ -19,7 +20,7 @@ export function getInstrumentVolume(): number {
 export function setInstrumentVolume(volume: number): void {
   instrumentVolume = clampVolume(volume);
 
-  rememberVolume(INSTRUMENT_VOLUME_STORAGE_KEY, instrumentVolume);
+  reportPreferenceResult("instrument-volume", rememberVolume(INSTRUMENT_VOLUME_STORAGE_KEY, instrumentVolume));
 
   listeners.forEach((listener) => listener());
 }

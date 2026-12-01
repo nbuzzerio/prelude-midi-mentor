@@ -56,6 +56,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
   const acceptedBoundary = useRef<{ level: number | null; quiet: boolean }>({ level: null, quiet: false });
   const lastCalibrationDisplayAt = useRef(0);
   const [analysisEnabled, setAnalysisEnabled] = useState(readAnalysisPreference);
+  const [analysisPreferenceSaved, setAnalysisPreferenceSaved] = useState(true);
   const [analysisNotice, setAnalysisNotice] = useState<string | null>(null);
   const analysisNoticeRef = useRef<string | null>(null);
   const [collector] = useState(() => {
@@ -350,7 +351,7 @@ export function usePiecePracticeAcousticInput(options: Options) {
   }, [commit, analysisGuard, collector]);
   const changeAnalysisEnabled = useCallback((value: boolean) => {
     setAnalysisEnabled(value);
-    if (!saveAnalysisPreference(value)) analysisNoticeRef.current = "Analysis preference could not be saved; it applies in this tab.";
+    setAnalysisPreferenceSaved(saveAnalysisPreference(value));
     analysisGuard(() => {
       collector.setEnabled(value, latest.current.now());
       if (value && phaseRef.current === "preflight" && calibrationRef.current.policyVersion === 4) collector.calibration(calibrationRef.current, latest.current.now());
@@ -381,5 +382,6 @@ export function usePiecePracticeAcousticInput(options: Options) {
     setCalibrationTolerance, calibrationPreferenceNotice,
     calibrationToleranceDisabled: ["requesting", "starting", "listening"].includes(status.state) || !!calibrationAccepted || calibration.phase === "summary" || calibration.attempts.length >= 128,
     recording: { ...recordingSnapshot, setEnabled: setRecordingEnabled, hasUnsavedAudio: hasUnsavedRecording },
-    analysis: { enabled: analysisEnabled, notice: analysisNotice, changeEnabled: changeAnalysisEnabled, prepareExport: prepareAnalysisExport, export: exportAnalysis } };
+    analysis: { enabled: analysisEnabled, notice: [analysisPreferenceSaved ? null : "Analysis preference applies only to this tab. Check site storage and try again.", analysisNotice].filter(Boolean).join(" ") || null,
+      changeEnabled: changeAnalysisEnabled, prepareExport: prepareAnalysisExport, export: exportAnalysis } };
 }

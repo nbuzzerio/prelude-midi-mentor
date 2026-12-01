@@ -66,6 +66,7 @@ describe("browser-local filename high-water marks", () => {
     expect(f.storage.setItem).not.toHaveBeenCalled(); expect(f.values.get(key)).toBe(value);
     f.counters.acknowledge("x", "mid", "x", "006");
     expect(f.counters.suggest("x", "mid", "x").number).toBe("007");
+    expect(f.values.get(key)).toBe(value);
   });
   it("retains this tab's sequence when even storage access throws", () => {
     const counters = new DownloadCounters(() => { throw new Error("blocked"); });
@@ -91,9 +92,16 @@ describe("browser-local filename high-water marks", () => {
     expect(other.suggest("x", "mid", "x").number).toBe("021");
   });
   it("retains this tab's mark when reads fail even if writes happen to succeed", () => {
-    const f = fixture(); f.storage.getItem.mockImplementation(() => { throw new Error("read blocked"); });
+    const f = fixture(), key = f.counters.key("x", "mid", "x");
+    const saved = JSON.stringify({ version: 1, highWater: 200 });
+    f.values.set(key, saved);
+    f.storage.getItem.mockImplementation(() => { throw new DOMException("read blocked", "SecurityError"); });
     f.counters.acknowledge("x", "mid", "x", "007");
     f.counters.acknowledge("x", "mid", "x", "001");
     expect(f.counters.suggest("x", "mid", "x")).toMatchObject({ number: "008", message: expect.stringContaining("tab only") });
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+    expect(f.values.get(key)).toBe(saved);
+    f.storage.getItem.mockImplementation(k => f.values.get(k) ?? null);
+    expect(f.counters.acknowledge("x", "mid", "x", "008")).toMatchObject({ number: "201", message: "" });
   });
 });

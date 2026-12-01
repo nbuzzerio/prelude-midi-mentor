@@ -319,6 +319,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "When you print a score, generate a practice report, or download a file, Tab stays within the options. Escape closes the dialog and returns you to your work.",
   ],
+}, {
+  id: "2026-11-30-storage-failure-resilience",
+  sequence: 31,
+  title: "What's New in Prelude v2.9.36",
+  date: "2026-11-30",
+  version: "2.9.36",
+  changes: [
+    "Prelude tells you when a volume change applies only to this visit. If your browser can’t open your saved presets, you can still create, practice with, and download a local preset.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

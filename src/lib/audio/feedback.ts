@@ -1,4 +1,5 @@
 import { readVolume, rememberVolume } from "./volume-storage";
+import { reportPreferenceResult } from "../practice-preferences";
 
 const DEFAULT_FEEDBACK_VOLUME = 0.25;
 const FEEDBACK_VOLUME_STORAGE_KEY = "prelude-feedback-volume";
@@ -19,7 +20,7 @@ export function getFeedbackVolume(): number {
 export function setFeedbackVolume(volume: number): void {
   feedbackVolume = clampVolume(volume);
 
-  rememberVolume(FEEDBACK_VOLUME_STORAGE_KEY, feedbackVolume);
+  reportPreferenceResult("feedback-volume", rememberVolume(FEEDBACK_VOLUME_STORAGE_KEY, feedbackVolume));
 }
 
 function getAudioContext(): AudioContext | null {

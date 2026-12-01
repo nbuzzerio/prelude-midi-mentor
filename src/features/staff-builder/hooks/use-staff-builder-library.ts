@@ -27,7 +27,7 @@ import {
 } from "../persistence/staff-builder-storage";
 
 export type StaffBuilderStorageIssue = Readonly<{
-  area: "library" | "draft" | "preferences";
+  area: "library" | "draft" | "lastPieceId" | "introductionDismissed";
   message: string;
   clearable: boolean;
 }>;
@@ -62,8 +62,8 @@ function loadInitialState(storage: StaffBuilderStorage): InitialState {
     issues.push({ area: "draft", message: draftResult.message, clearable: draftResult.reason === "corrupt" || draftResult.reason === "unsupported" });
     blockedAreas.add("draft");
   }
-  if (!introResult.ok) issues.push({ area: "preferences", message: introResult.message, clearable: false });
-  if (!lastPieceResult.ok) issues.push({ area: "preferences", message: lastPieceResult.message, clearable: false });
+  if (!introResult.ok) issues.push({ area: "introductionDismissed", message: introResult.message, clearable: false });
+  if (!lastPieceResult.ok) issues.push({ area: "lastPieceId", message: lastPieceResult.message, clearable: false });
   const library = libraryResult.ok ? libraryResult.value : { schemaVersion: 4 as const, pieces: [], practiceMetadataByPieceId: {} };
   const draft = draftResult.ok ? draftResult.value : null;
   const savedPiece = draft?.savedPieceId ? library.pieces.find(({ id }) => id === draft.savedPieceId) : undefined;
@@ -252,7 +252,8 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       edit(score, score.id, validated);
       if (unit.writable && (saved || base)) {
         const pref = writeStaffBuilderValue(storage, "lastPieceId", score.id);
-        if (!pref.ok) showIssue("preferences", pref.message);
+        if (pref.ok) clearIssue("lastPieceId");
+        else showIssue("lastPieceId", "The last opened piece could not be remembered. Select it from the library next visit.");
       }
     });
   }
@@ -334,7 +335,12 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       edit(null, null, false); editorBase.current = null;
       if (unit.writable) {
         const last = readStaffBuilderString(storage, "lastPieceId");
-        if (last.ok && last.value === activeSavedPieceId) removeStaffBuilderValue(storage, "lastPieceId");
+        if (!last.ok) showIssue("lastPieceId", last.message);
+        else if (last.value !== null && last.value === activeSavedPieceId) {
+          const removed = removeStaffBuilderValue(storage, "lastPieceId");
+          if (removed.ok) clearIssue("lastPieceId");
+          else showIssue("lastPieceId", "The piece was closed for this visit. It may reopen next time because its preference could not be cleared.");
+        }
       }
     });
   }
@@ -390,7 +396,11 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
   };
   const closeIntroduction = (dismiss: boolean) => {
     setIntroductionOpen(false);
-    if (dismiss) { const result = writeStaffBuilderValue(storage, "introductionDismissed", "true"); if (!result.ok) showIssue("preferences", result.message); }
+    if (dismiss) {
+      const result = writeStaffBuilderValue(storage, "introductionDismissed", "true");
+      if (result.ok) clearIssue("introductionDismissed");
+      else showIssue("introductionDismissed", "The introduction was dismissed for this visit. Allow site storage to remember it.");
+    }
   };
   const updateActiveDraft = (score: StaffBuilderScore, state: StaffBuilderPersistedEditorState) => {
     editVersion.current++;

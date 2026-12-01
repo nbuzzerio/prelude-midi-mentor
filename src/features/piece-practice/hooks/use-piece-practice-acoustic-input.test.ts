@@ -489,6 +489,18 @@ describe("responsive preflight evidence", () => {
 });
 
 describe("acoustic run ownership", () => {
+  it("shows the local analysis choice immediately and clears the storage notice on retry", () => {
+    analysisBrowser.saveAnalysisPreference(true);
+    const s = setup();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => { throw new DOMException("Full", "QuotaExceededError"); });
+    act(() => s.result.current.input.analysis.changeEnabled(false));
+    expect(s.result.current.input.analysis.enabled).toBe(false);
+    expect(s.result.current.input.analysis.notice).toContain("only to this tab");
+    expect(analysisBrowser.readAnalysisPreference()).toBe(true);
+    act(() => s.result.current.input.analysis.changeEnabled(false));
+    expect(s.result.current.input.analysis.notice).toBeNull();
+    expect(analysisBrowser.readAnalysisPreference()).toBe(false);
+  });
   it("arms during violin calibration and records the exact existing stream only after entering practice", () => {
     const recorders: { stream: MediaStream; onstart: (() => void) | null; ondataavailable: ((event: BlobEvent) => void) | null; onstop: (() => void) | null; stop: ReturnType<typeof vi.fn> }[] = [];
     class NativeRecorder {

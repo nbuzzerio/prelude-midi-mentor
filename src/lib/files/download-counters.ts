@@ -4,7 +4,7 @@ type CounterStorage = Pick<Storage, "getItem" | "setItem">;
 export type DownloadCounterSuggestion = Readonly<{ number: string; exhausted: boolean; message: string }>;
 const PREFIX = "prelude-download-counter-v1:";
 const unavailable = "Filename numbers are remembered for this tab only; browser storage is unavailable.";
-const corrupt = "The remembered filename number could not be read. Check the suggestion before exporting.";
+const corrupt = "The remembered filename number could not be read. Check the suggestion before exporting. New numbers apply only to this tab.";
 
 /** Filename preferences only. No filesystem inspection, permissions, or musical identities. */
 export class DownloadCounters {
@@ -24,11 +24,11 @@ export class DownloadCounters {
       if (!record || typeof record !== "object" || !("version" in record) || record.version !== 1
         || !("highWater" in record) || typeof record.highWater !== "number"
         || !Number.isInteger(record.highWater) || record.highWater < 1 || record.highWater > 999) {
-        return { highWater: retained, message: corrupt, readable: true };
+        return { highWater: retained, message: corrupt, readable: false };
       }
       return { highWater: Math.max(retained, record.highWater), message: retained ? unavailable : "", readable: true };
     } catch (error) {
-      return { highWater: retained, message: error instanceof SyntaxError ? corrupt : unavailable, readable: error instanceof SyntaxError };
+      return { highWater: retained, message: error instanceof SyntaxError ? corrupt : unavailable, readable: false };
     }
   }
 
@@ -49,10 +49,11 @@ export class DownloadCounters {
     const previous = this.read(key);
     const highWater = Math.max(previous.highWater, Number(formatted));
     this.fallback.set(key, highWater);
+    if (!previous.readable) return this.suggestion(highWater, previous.message);
     try {
       this.storage().setItem(key, JSON.stringify({ version: 1, highWater }));
-      if (previous.readable) this.fallback.delete(key);
-      return this.suggestion(highWater, previous.readable ? "" : unavailable);
+      this.fallback.delete(key);
+      return this.suggestion(highWater, "");
     } catch { return this.suggestion(highWater, unavailable); }
   }
 }

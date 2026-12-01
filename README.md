@@ -511,9 +511,13 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.35 release candidate
+## Current Status — v2.9.36 release candidate
 
-The application version is **2.9.35**, derived from `package.json`. What’s New entry 30 announces keyboard navigation and focus return for print, report and download dialogs. Physical-device and screen-reader acceptance and owner Git integration are pending. [U1/U2 audit](./docs/audits/2026-11-06-ux-ui-audit.md#u1--high-print-options-do-not-behave-like-a-modal) · [Browser and owner checks](./docs/TESTING.md#report-and-dialog-accessibility)
+The application version is **2.9.36**, derived from `package.json`. What’s New entry 31 covers volume settings and local preset practice when site storage is unavailable. Owner acceptance and Git integration are pending. [A6 audit](./docs/audits/2026-11-06-application-audit.md#a6--p1p2-volume-preferences-can-throw-through-renderingaudio-paths) · [Browser and owner checks](./docs/TESTING.md#storage-failure-resilience-a6)
+
+An unsaved legacy preset lasts for the current tab. Before closing or reloading, download its library JSON or copy the text. After restoring site storage, use the file as a reference to recreate the preset in Legacy Practice Sessions and choose **Save**. **Import Weekly Plan** accepts a different document format. The backup contains preset definitions and library metadata. The temporary practice report is available separately from the session summary.
+
+Version 2.9.35 added keyboard navigation and focus return for print, report and download dialogs. Physical-device and screen-reader acceptance remain with the owner. [U1/U2 audit](./docs/audits/2026-11-06-ux-ui-audit.md#u1--high-print-options-do-not-behave-like-a-modal)
 
 When upgrading from before 2.9.34, close older Prelude tabs so all editors use the migrated library. [Migration and rollback](./docs/LIBRARY_MIGRATION.md)
 

@@ -23,9 +23,14 @@ describe("independent repertoire preferences", () => {
   });
   it("reports denied reads and failed writes without claiming a saved choice", () => {
     expect(loadRepertoirePreference(() => { throw Error("denied"); }).enabled).toBe(false);
-    const f = fixture(); f.storage.setItem.mockImplementation(() => { throw Error("quota"); });
-    expect(saveRepertoirePreference({ enabled: true, instruments: ["piano"], message: "" }, f.read)).toMatchObject({ enabled: false, message: expect.stringContaining("not saved") });
-    f.storage.setItem.mockImplementation(() => {});
-    expect(saveRepertoirePreference({ enabled: true, instruments: ["piano"], message: "" }, f.read).message).toBe("");
+    const original = JSON.stringify({ version: 1, enabled: false, instruments: ["ocarina"] });
+    const f = fixture(original);
+    f.storage.setItem.mockImplementationOnce(() => { throw new DOMException("Full", "QuotaExceededError"); });
+    const local = saveRepertoirePreference({ enabled: true, instruments: ["piano"], message: "" }, f.read);
+    expect(local).toMatchObject({ enabled: true, instruments: ["piano"], message: expect.stringContaining("not saved") });
+    expect(f.storage.getItem()).toBe(original);
+    expect(loadRepertoirePreference(f.read)).toMatchObject({ enabled: false, instruments: ["ocarina"] });
+    expect(saveRepertoirePreference(local, f.read).message).toBe("");
+    expect(loadRepertoirePreference(f.read)).toEqual({ enabled: true, instruments: ["piano"], message: "" });
   });
 });

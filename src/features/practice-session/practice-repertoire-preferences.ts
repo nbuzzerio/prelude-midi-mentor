@@ -29,6 +29,6 @@ export function saveRepertoirePreference(value: RepertoirePreference, storage: (
     storage().setItem(REPERTOIRE_PREFERENCE_KEY, JSON.stringify({ version: 1, enabled: value.enabled, instruments }));
     return { enabled: value.enabled, instruments, message: "" };
   } catch {
-    return { ...loadRepertoirePreference(storage), message: "Repertoire settings were not saved. Previous settings remain in use. Retry your change when browser storage is available." };
+    return { enabled: value.enabled, instruments, message: "Repertoire settings were not saved. Your selection applies to this visit. Retry your change when browser storage is available." };
   }
 }

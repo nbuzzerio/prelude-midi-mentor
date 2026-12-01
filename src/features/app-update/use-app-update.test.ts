@@ -24,6 +24,7 @@ describe("app update presentation state", () => {
     const first = renderHook(() => useAppUpdate(undefined, APP_UPDATES, storage));
     act(() => first.result.current.acknowledge());
     expect(first.result.current.displayed).toEqual([]);
+    expect(first.result.current.acknowledgmentFailed).toBe(true);
     first.unmount();
     const second = renderHook(() => useAppUpdate(undefined, APP_UPDATES, storage));
     expect(second.result.current.displayed).toEqual([newest]);
@@ -45,6 +46,7 @@ describe("app update presentation state", () => {
     const retry = renderHook(() => useAppUpdate(undefined, APP_UPDATES, storage));
     expect(retry.result.current.displayed).toEqual([newest]);
     act(() => retry.result.current.acknowledge());
+    expect(retry.result.current.acknowledgmentFailed).toBe(false);
     retry.unmount();
     const reload = renderHook(() => useAppUpdate(undefined, APP_UPDATES, storage));
     expect(reload.result.current.displayed).toEqual([]);

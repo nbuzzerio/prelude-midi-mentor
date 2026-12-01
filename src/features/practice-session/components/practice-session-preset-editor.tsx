@@ -16,8 +16,8 @@ function PresetNameInput({ name, onRename }: Readonly<{ name: string; onRename: 
   return <label className="min-w-56 flex-1 font-semibold">Preset name<input className="mt-1 block w-full rounded border border-white/20 bg-zinc-900 p-2" value={text} onBlur={() => { if (!text.trim()) setText(name); }} onChange={(event) => { setText(event.target.value); if (event.target.value.trim()) onRename(event.target.value); }} /></label>;
 }
 
-export default function PracticeSessionPresetEditor({ library, selectedPresetId, selectedExerciseId, onLibraryChange, onSelectPreset, onSelectExercise, createId, announce, onStartPractice }: Readonly<{
-  library: PracticeSessionLibrary; selectedPresetId: string | null; selectedExerciseId: string | null;
+export default function PracticeSessionPresetEditor({ localOnly = false, library, selectedPresetId, selectedExerciseId, onLibraryChange, onSelectPreset, onSelectExercise, createId, announce, onStartPractice }: Readonly<{
+  localOnly?: boolean; library: PracticeSessionLibrary; selectedPresetId: string | null; selectedExerciseId: string | null;
   onLibraryChange: (library: PracticeSessionLibrary) => void; onSelectPreset: (id: string | null) => void; onSelectExercise: (id: string | null) => void;
   createId: PracticeSessionIdFactory; announce: (message: string) => void; onStartPractice: (preset: PracticeSessionPreset) => void;
 }>) {
@@ -35,8 +35,8 @@ export default function PracticeSessionPresetEditor({ library, selectedPresetId,
   };
   return <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
     <nav aria-label="Practice Session presets" className="rounded-xl border border-white/10 bg-white/5 p-4">
-      <h2 className="font-semibold">Saved presets</h2>
-      {library.presets.length === 0 ? <p className="mt-3 text-sm text-zinc-400">No presets yet. Create one to build a practice prescription.</p> : <ul className="mt-3 space-y-2">{library.presets.map((preset) => <li key={preset.id}><button aria-current={preset.id === selectedPresetId ? "page" : undefined} className={`min-h-11 w-full rounded-lg border px-3 py-2 text-left ${preset.id === selectedPresetId ? "border-sky-400 bg-sky-400/15" : "border-white/10 bg-zinc-900"}`} onClick={() => { onSelectPreset(preset.id); onSelectExercise(null); }} type="button">{preset.name}</button></li>)}</ul>}
+      <h2 className="font-semibold">{localOnly ? "Local presets" : "Saved presets"}</h2>
+      {library.presets.length === 0 ? <p className="mt-3 text-sm text-zinc-400">{localOnly ? "Saved presets are unavailable. Create a local preset to practice this visit." : "No presets yet. Create one to build a practice prescription."}</p> : <ul className="mt-3 space-y-2">{library.presets.map((preset) => <li key={preset.id}><button aria-current={preset.id === selectedPresetId ? "page" : undefined} className={`min-h-11 w-full rounded-lg border px-3 py-2 text-left ${preset.id === selectedPresetId ? "border-sky-400 bg-sky-400/15" : "border-white/10 bg-zinc-900"}`} onClick={() => { onSelectPreset(preset.id); onSelectExercise(null); }} type="button">{preset.name}</button></li>)}</ul>}
     </nav>
     <section aria-label="Selected preset" className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-4">
       {!selected ? <p className="text-zinc-300">Create or select a preset to begin.</p> : <>

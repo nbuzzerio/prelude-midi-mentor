@@ -13,7 +13,9 @@ const generations = new Map<PreferenceOwner, number>();
 export const preferenceGeneration = (name: PreferenceOwner) => generations.get(name) ?? 0;
 
 export type PreferenceWriteResult = "saved" | "unavailable" | "write-failed" | "incompatible" | "reset" | "invalid";
-const preferenceLabels: Record<PracticePreference, string> = {
+type NoticeOwner = PracticePreference | "instrument-volume" | "feedback-volume";
+const preferenceLabels: Record<NoticeOwner, string> = {
+  "instrument-volume": "instrument volume", "feedback-volume": "feedback volume",
   destination: "the startup destination", flashcards: "Flashcards", sequence: "Sequences", "sequence-display": "the sequence display",
   "ear-training": "Ear Training", melody: "Melody", freeplay: "Free Play", piece: "Piece Practice",
   "pitch-passages": "the pitch-first passage", "continuous-passages": "the continuous passage",
@@ -24,11 +26,11 @@ const messages = {
   incompatible: (scope: string) => `Prelude preserved unreadable settings for ${scope}. Changes apply only to this visit. Choose Reset practice preferences in Settings, then reopen the mode to remember new choices.`,
   reset: (scope: string) => `Preferences were reset. Edits to ${scope} apply only to this visit. Reopen the mode to remember new choices.`,
 };
-const issues = new Map<PracticePreference, keyof typeof messages>();
+const issues = new Map<NoticeOwner, keyof typeof messages>();
 const listeners = new Set<() => void>();
 export function preferenceNotice() {
   return [...new Set(issues.values())].map(issue => {
-    const affected = names.filter(name => issues.get(name) === issue).map(name => preferenceLabels[name]);
+    const affected = [...issues].filter(([, result]) => result === issue).map(([name]) => preferenceLabels[name]);
     return messages[issue](affected.join(", "));
   }).join(" ");
 }
@@ -41,7 +43,7 @@ export function subscribePreferenceNotice(listener: () => void) {
   };
 }
 
-function report(name: PracticePreference, result: PreferenceWriteResult) {
+export function reportPreferenceResult(name: NoticeOwner, result: PreferenceWriteResult) {
   // An incomplete form value (for example a BPM field during typing) is handled by its control.
   if (result === "invalid") return result;
   if (result === "saved") {
@@ -53,7 +55,7 @@ function report(name: PracticePreference, result: PreferenceWriteResult) {
   listeners.forEach(listener => listener());
   return result;
 }
-export const clearPreferenceNotice = (name: PracticePreference) => { report(name, "saved"); };
+export const clearPreferenceNotice = (name: PracticePreference) => { reportPreferenceResult(name, "saved"); };
 
 function invalidatePreference(name: PreferenceOwner) {
   generations.set(name, preferenceGeneration(name) + 1);
@@ -84,26 +86,26 @@ export function readPracticePreference<T>(name: PracticePreference, parse: Parse
 
 /** Recheck the current record on edit. An older client leaves unfamiliar data intact. */
 export function updatePracticePreference<T>(name: PracticePreference, parse: Parser<T>, change: (current: T | undefined) => T, generation = preferenceGeneration(name)): PreferenceWriteResult {
-  if (generation !== preferenceGeneration(name)) return report(name, "reset");
+  if (generation !== preferenceGeneration(name)) return reportPreferenceResult(name, "reset");
   let storage: Storage;
   let text: string | null;
   try {
     storage = window.localStorage;
     text = storage.getItem(key(name));
-  } catch { return report(name, "unavailable"); }
+  } catch { return reportPreferenceResult(name, "unavailable"); }
   let current: T | undefined;
   if (text !== null) {
-    try { current = decode(text, parse); } catch { return report(name, "incompatible"); }
-    if (current === undefined) return report(name, "incompatible");
+    try { current = decode(text, parse); } catch { return reportPreferenceResult(name, "incompatible"); }
+    if (current === undefined) return reportPreferenceResult(name, "incompatible");
   }
   const next = parse(change(current));
   if (!next.ok) return "invalid";
   const encoded = JSON.stringify(next.value);
-  if (encoded.length > maxLength) return report(name, "write-failed");
+  if (encoded.length > maxLength) return reportPreferenceResult(name, "write-failed");
   try {
     if (encoded !== text) storage.setItem(key(name), encoded);
-  } catch { return report(name, "write-failed"); }
-  return report(name, "saved");
+  } catch { return reportPreferenceResult(name, "write-failed"); }
+  return reportPreferenceResult(name, "saved");
 }
 
 export function resetPracticePreferences() {

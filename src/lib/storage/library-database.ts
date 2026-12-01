@@ -18,7 +18,6 @@ export type LibraryCommand = {
   error?: string;
   committed: (effect: () => void) => void;
 };
-const empty = (): Documents => Object.fromEntries(keys.map(key => [key, null]));
 const migrated = (key: string) => keys.some(k => k === key);
 const unavailable = "Library storage is unavailable. Download your local work before leaving.";
 
@@ -77,7 +76,7 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 }
 
 export class LibrarySession implements LibraryBytes {
-  constructor(private legacy: LegacyStorage, private db: IDBDatabase | null, private documents: Documents,
+  constructor(private legacy: LegacyStorage, private db: IDBDatabase | null, private documents: Documents | null,
     private original: Documents | null, readonly error = "") {}
   close() { this.db?.close(); }
   legacyChanged() {
@@ -85,14 +84,19 @@ export class LibrarySession implements LibraryBytes {
     try { return keys.some(key => this.legacy.getItem(key) !== this.original![key]); }
     catch { return null; }
   }
-  getItem(key: string) { return migrated(key) ? this.documents[key] : this.legacy.getItem(key); }
+  getItem(key: string) {
+    if (!migrated(key)) return this.legacy.getItem(key);
+    if (!this.documents) throw Error(this.error || unavailable);
+    return this.documents[key];
+  }
   setItem(key: string, value: string) {
     if (migrated(key)) throw Error("Library documents require a transaction.");
     this.legacy.setItem(key, value);
   }
   removeItem(key: string) {
     if (migrated(key)) throw Error("Library documents require a transaction.");
-    this.legacy.removeItem?.(key);
+    if (!this.legacy.removeItem) throw Error("Removing this preference is unavailable.");
+    this.legacy.removeItem(key);
   }
   private tail = Promise.resolve();
   command<T>(work: (unit: LibraryCommand) => T, signal?: AbortSignal): Promise<T> {
@@ -162,7 +166,7 @@ export async function openLibrarySession(legacy: LegacyStorage): Promise<Library
     return new LibrarySession(legacy, db, documents, original);
   } catch (cause) {
     db?.close();
-    return new LibrarySession(legacy, null, empty(), null, cause instanceof Error ? cause.message : unavailable);
+    return new LibrarySession(legacy, null, null, null, cause instanceof Error && cause.message ? cause.message : unavailable);
   }
 }
 

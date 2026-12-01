@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,6 +13,11 @@ const baseline = flags.includes("--baseline");
 const root = path.resolve(build);
 await mkdir(".dev/qa-runs", { recursive: true });
 const profile = await mkdtemp(path.resolve(".dev/qa-runs/piece-writers-"));
+if (flags.includes("--blocked-site-data")) {
+  const directory = path.join(profile, "Default");
+  await mkdir(directory);
+  await writeFile(path.join(directory, "Preferences"), JSON.stringify({ profile: { default_content_setting_values: { cookies: 2 } } }));
+}
 let offline = false;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -245,7 +250,18 @@ async function verifyPiecePracticeWriters() {
 }
 
 try {
-  if (flags.includes("--dialogs")) {
+  const downloads = path.join(profile, "downloads");
+  if (flags.includes("--storage-failures") || flags.includes("--blocked-site-data")) {
+    await mkdir(downloads);
+    await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  }
+  if (flags.includes("--blocked-site-data")) {
+    const { verifyBlockedSiteData } = await import("./storage-failures.mjs");
+    await verifyBlockedSiteData({ tab, until, downloads });
+  } else if (flags.includes("--storage-failures")) {
+    const { verifyStorageFailures } = await import("./storage-failures.mjs");
+    await verifyStorageFailures({ tab, until, downloads, baseline, goOffline: () => { offline = true; } });
+  } else if (flags.includes("--dialogs")) {
     const { verifyReportDialogs } = await import("./report-dialogs.mjs");
     await verifyReportDialogs({ tab, until, score, baseline });
   } else if (flags.includes("--migration-errors")) {

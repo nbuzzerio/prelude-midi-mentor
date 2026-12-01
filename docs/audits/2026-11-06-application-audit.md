@@ -164,6 +164,42 @@ Instrument volume is read during `useSyncExternalStore` rendering (`instrument-v
 
 Recommendation: use an in-memory/default preference when storage is unavailable, notify subscribers independently of write success, and expose a small persistence message where useful. Test denied access to `window.localStorage` itself, throwing `getItem`/`setItem`, malformed numbers, and subscription behavior.
 
+**Implementation status, 30 November 2026.** Corrected against committed 2.9.35 (`80ed5b0`), pending owner acceptance. U11 had already guarded volume acquisition, reads and writes. On this baseline, a rejected volume write moved the slider from 42% to 73% without a warning and a new page restored 42%. A rejected What’s New acknowledgment silently dismissed the notes. A quota error reverted an explicit repertoire selection. An unsuccessful A4 open supplied null document values to its readers, so the preset editor displayed “Saved” and “No presets yet” beside an unavailable-storage warning.
+
+| Production storage consumers | Failure behavior reviewed or corrected |
+| --- | --- |
+| Instrument and feedback volume, including virtual piano, Staff Builder and practice controls | Use their historical numeric keys. Empty or invalid numbers use the feature default. Sliders and audio use the current in-memory value. U11’s shared status announces a failed write once per affected setting and clears it on success. |
+| Startup destination, standalone exercises, sequence display, Piece Practice setup and remembered passages | Existing U11 validation, read-before-update, generation checks and explicit reset protect these keys. A failed removal reports a partial reset and preserves the key whose removal failed. |
+| Continuous Tempo MIDI port, violin calibration, acoustic analysis, preferred weekly program and repertoire | The owners already acquired storage inside guarded operations. Repertoire now keeps the selected instruments and opt-in on failure. Acoustic analysis reports the preference outcome immediately, independently of collection and export status. |
+| Staff Builder introduction, last opened piece and sustain-pedal input lock | The last-piece and introduction notices now clear independently. A failed removal warns that the closed piece may reopen next visit. The pedal control already retained its checked state and reported a write failure. |
+| What’s New, download filename counters and preferred export folder | Failed acknowledgment dismisses notes for the current visit with visible feedback. An unreadable filename counter stays intact through export, with a tab-local number until a readable retry. The existing folder owner distinguishes temporary handles and failed removal. |
+| A3 run history and A4 pieces, drafts and legacy practice presets | A3 already rejects failed reads and saves. A4 readers now distinguish an unopened database from a successfully read null document. The preset editor can create, practice with and export a clearly labeled local copy. Migration receipts and snapshot bytes retain their existing contract. |
+
+The production inventory found no sessionStorage consumer. Improv recordings, Rolodex passages, Continuous Tempo attempts and weekly program definitions retain their separate IndexedDB owners. The patch adds no migration, eviction or fallback writer.
+
+Production Chromium reproduced the four baseline behaviors above. The corrected build passes the same workflows under injected read, write and removal faults, a native site-data block, and an offline service-worker load. A separate reader checks the saved volume, migrated documents and original snapshots. [Reproduction and owner checks](../TESTING.md#storage-failure-resilience-a6)
+
+**2.9.36 release candidate.** With site data blocked by Chromium and, separately, with storage getters denied over a seeded library, the production browser check created a local Note Recognition preset, answered its one target, finished and returned to the editor. The selected preset retained its original ID, exercise ID and configuration. The editor displayed **Unsaved local presets** after practice and after download. Chromium wrote `local_practice_presets_001.json` to disk. Its entire parsed document matched the configured library including the updated last-used preset ID. The independent reader found identical bytes in the four authoritative documents and four retained snapshots, and an identical migration receipt. The local file supports manual recreation after restoring site storage. [Recovery limits and owner checks](../TESTING.md#storage-failure-resilience-a6)
+
+The mounted Ear Training screen retained both failed volume adjustments. Retrying instrument volume cleared only that warning and committed the new instrument value. The previous feedback value stayed in storage until feedback volume’s own retry. The approved announcement is entry 31. The catalog suite verified the upgrade from entry 30, acknowledgment, rollback and return. All 30 earlier entries matched committed 2.9.35.
+
+The final focused run passed 397 tests in 21 files. Full `pnpm verify` passed lint, type checking, 5,086 tests in 330 files and the production PWA build. A3 writer and offline recovery, A4’s 40 pairs of simultaneous preset additions and migration-failure scenarios, and U1/U2’s four-viewport dialog check passed. Physical-device acceptance remains with the owner.
+
+**Files for review**
+
+| Changed files | Responsibility |
+| --- | --- |
+| `volume-storage.ts`, `instrument-volume.ts`, `feedback.ts`, `practice-preferences.ts`, `practice-preferences.test.tsx` | Parse historical volume values, keep current audio levels in memory, report write outcomes through U11, and test isolated notices and partial reset. |
+| `use-app-update.ts`, `app-update-notices.tsx`, `use-app-update.test.ts` | Surface a failed dismissal and verify its behavior across visits. |
+| `use-piece-practice-acoustic-input.ts` and its test | Keep the acoustic analysis preference notice independent of the collector and export status. |
+| `practice-repertoire-preferences.ts` and its test | Retain local opt-in and instrument choices during quota failure and verify the prior saved bytes and retry. |
+| `use-staff-builder-library.ts` and its test | Track the introduction and last-piece preference outcomes separately, including a failed removal. |
+| `download-counters.ts` and its test | Preserve unreadable counter bytes and reconcile the local number on a later readable export. |
+| `library-database.ts`, `library-database.test.ts`, `practice-session-builder.tsx`, `practice-session-preset-editor.tsx` | Represent an unsuccessful database open explicitly and expose local preset editing and backup. |
+| `tests/browser/piece-practice-writers.mjs`, `tests/browser/storage-failures.mjs` | Run baseline, quota, native denial and offline scenarios using disposable Chromium profiles. |
+| `package.json`, `README.md`, `app-updates.ts`, `app-updates.test.ts` | Prepare 2.9.36, document manual preset recovery, append the approved announcement and check acknowledgment across versions. |
+| This application audit, `2026-11-06-prioritized-backlog.md`, `docs/TESTING.md` | Record the A6 disposition, repeatable checks and owner QA. |
+
 ### A7 — P2: Staff Builder imports lack resource limits
 
 **Source-confirmed, documented contract gap.** `staff-builder-piece-file-browser.ts:13` reads all text without checking bytes; `staff-builder-piece-file.ts:38` parses synchronously; `staff-builder-schema.ts:236` maps unbounded score arrays. Large AI-generated or accidental imports can monopolize the UI and require full processing before discovering a storage failure. The current UI does report a failed save; the gap is early resource control, not absence of all failure feedback.

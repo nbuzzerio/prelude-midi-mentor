@@ -13,13 +13,18 @@ export function useAppUpdate(controller?: PwaUpdateController, updates: readonly
   // in the middle of practice. Storage failure still permits dismissal this visit.
   const [displayed, setDisplayed] = useState(() => unseenAppUpdates(updates, readAppUpdateAcknowledgment(storage)));
   const [deferredId, setDeferredId] = useState<number | null>(null);
+  const [acknowledgmentFailed, setAcknowledgmentFailed] = useState(false);
   return {
     pwa,
     displayed,
+    acknowledgmentFailed,
     deferred: deferredId === pwa.updateId,
     defer: () => setDeferredId(pwa.updateId),
     expand: () => setDeferredId(null),
     reload: () => controller?.requestReload(),
-    acknowledge: () => { acknowledgeAppUpdates(storage, displayed); setDisplayed([]); },
+    acknowledge: () => {
+      setAcknowledgmentFailed(!acknowledgeAppUpdates(storage, displayed));
+      setDisplayed([]);
+    },
   };
 }
