@@ -28,6 +28,8 @@ export function StaffBuilderValidationPanel({ issues, activeIssue, activeIndex, 
     <div className="staff-builder-capture-actions"><button className="staff-builder-secondary-button" disabled={activeIndex <= 0} onClick={onPrevious} type="button">Previous Issue</button><button className="staff-builder-secondary-button" disabled={activeIndex >= issues.length - 1} onClick={onNext} type="button">Next Issue</button></div>
     <div className="staff-builder-capture-actions">{activeIssue.corrections.map((correction, index) => {
       const label = correction.kind === "fill-gap-with-rests" ? "Add Rest"
+        : correction.kind === "keep-written" ? "Keep written note and change MIDI"
+        : correction.kind === "keep-midi" ? "Keep MIDI and change written note"
         : correction.kind === "remove-tie" ? `Remove tie ${correction.tieId}`
           : correction.kind === "delete-event" ? `Delete event ${correction.eventId}`
             : correction.kind === "assign-duration" ? "Assign duration in Rhythm Correction"

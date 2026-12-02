@@ -1,6 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffBuilderScore } from "../staff-builder-types";
+import { StaffBuilderScoreView } from "./staff-builder-score-view";
+import { StaffBuilderPrintScore } from "./staff-builder-print-score";
+import { ContinuousScore } from "../../piece-practice/continuous/continuous-score";
+import { note, measure } from "../../piece-practice/continuous/continuous-test-fixtures";
 import { StaffBuilderPrintFlow } from "./staff-builder-print-flow";
 
 const score: StaffBuilderScore = {
@@ -49,6 +53,29 @@ describe("StaffBuilderPrintFlow", () => {
       else Reflect.deleteProperty(document, "fonts");
     }
   });
+  it("protects report and frozen previews while allowing an unaffected print range", () => {
+    const source = note("imported");
+    const extreme = { ...source, pitches: [{ ...source.pitches[0]!, octave: -1000000 }] };
+    const piece = { ...score, measures: [measure("safe", [note("safe-note")]), measure("outside", [extreme])] };
+    const print = vi.fn(); vi.stubGlobal("print", print);
+    const report = render(<><StaffBuilderPrintScore score={piece} measureIndexes={[0, 1]} measuresPerLine={2} />
+      <StaffBuilderScoreView score={piece} measureIndex={1} /><ContinuousScore score={piece} measureIndex={1} /></>);
+    expect(screen.getAllByText(/Measure 2 contains a written pitch outside/)).toHaveLength(3);
+    expect(report.container.querySelector("svg")).toBeNull();
+    report.unmount();
+    render(<StaffBuilderPrintFlow onClose={vi.fn()} score={piece} />);
+    fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+    expect(screen.getByRole("alert").textContent).toContain("Measure 2");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(print).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Measure ranges", { selector: "input[type=radio]" }));
+    fireEvent.change(screen.getByLabelText("Measure ranges", { selector: "input[type=text]" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
+    expect(document.querySelector(".vf-notehead")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(0));
+    expect(print).toHaveBeenCalledOnce();
+  });
+
   it("prints custom ranges from the supplied score and closes on afterprint", () => {
     const close = vi.fn();
     const print = vi.fn();

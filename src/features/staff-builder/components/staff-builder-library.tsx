@@ -4,6 +4,7 @@ import type { StaffBuilderDuplicationMode } from "../staff-builder-duplication";
 import { sortStaffBuilderLibraryPieces, type StaffBuilderLibrarySort } from "../staff-builder-library-sorting";
 import type { StaffBuilderScore } from "../staff-builder-types";
 import { validateStaffBuilderScore } from "../staff-builder-validation";
+import { ContinuousHistory } from "@/features/piece-practice/continuous/continuous-workspace";
 
 export type LibraryFilters = { search: string; sort: StaffBuilderLibrarySort };
 export function StaffBuilderLibrary({ direct = false, importPending = false, unavailable = false, practiceAvailable = true, localPieceIds = [], filters, onFiltersChange, activePieceId, pieces, practiceMetadataByPieceId, onDelete, onDownload, onDuplicate, onImportFile, onOpen, onStudy, onPractice, onPrint, onRename, onSavePassage }: Readonly<{
@@ -82,8 +83,11 @@ export function StaffBuilderLibrary({ direct = false, importPending = false, una
         <ul className="staff-builder-library-list">
           {visiblePieces.map((piece) => {
             const localOnly = localPieceIds.includes(piece.id);
-            const practiceEligible = !localOnly && validateStaffBuilderScore(piece).length === 0;
-            const practiceReason = localOnly ? "Save this local version before practicing it." : "Complete structural validation before practicing this piece.";
+            const issues = validateStaffBuilderScore(piece);
+            const practiceEligible = !localOnly && issues.length === 0;
+            const pitchIssue = issues.find(issue => issue.code === "pitch-inconsistent");
+            const practiceReason = localOnly ? "Save this local version before practicing it."
+              : pitchIssue?.message ?? "Complete structural validation before practicing this piece.";
             const practiceReasonId = `staff-builder-practice-reason-${piece.id}`;
             const editButton = <button id={`edit-piece-${piece.id}`} aria-label={direct ? `Edit ${piece.title} in Staff Builder` : `Open ${piece.title}`} className="staff-builder-secondary-button" disabled={!practiceAvailable} onClick={() => onOpen(piece.id)} type="button">{direct ? "Edit in Staff Builder" : "Open"}</button>;
             const practiceButton = <button aria-describedby={!practiceEligible ? practiceReasonId : undefined} aria-label={`Practice ${piece.title}`} className={direct ? "staff-builder-primary-button min-h-11" : "staff-builder-secondary-button"} id={`practice-piece-${piece.id}`} disabled={!practiceEligible || !practiceAvailable} onClick={() => onPractice(piece)} title={!practiceEligible ? practiceReason : undefined} type="button">Practice</button>;
@@ -122,6 +126,7 @@ export function StaffBuilderLibrary({ direct = false, importPending = false, una
                   {direct ? practiceButton : editButton}
                   <button aria-label={`Study View ${piece.title}`} className="staff-builder-secondary-button min-h-11" onClick={(event) => onStudy(piece.id, event.currentTarget)} type="button">Study View</button>
                   {direct ? editButton : practiceButton}
+                  {pitchIssue && <ContinuousHistory scoreId={piece.id} />}
                   {onSavePassage && <button id={`save-passage-${piece.id}`} aria-label={`Save passage from ${piece.title}`} className="staff-builder-secondary-button min-h-11" disabled={!practiceEligible} type="button" onClick={() => onSavePassage(piece)}>{direct ? "Save to Piano Rolodex" : "Save to Practice Rolodex"}</button>}
                   {direct ? <details><summary className="staff-builder-secondary-button min-h-11 cursor-pointer">Manage piece</summary>
                     <div className="mt-2 flex flex-wrap gap-2">{management}</div></details> : management}

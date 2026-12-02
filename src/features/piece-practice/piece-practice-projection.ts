@@ -1,7 +1,7 @@
 import { resolveStaffBuilderMeasureContext } from "@/features/staff-builder/staff-builder-score";
 import { durationToTicks } from "@/features/staff-builder/staff-builder-time";
 import type { StaffBuilderEvent, StaffBuilderPitch, StaffBuilderScore, StaffBuilderStaff } from "@/features/staff-builder/staff-builder-types";
-import { validateStaffBuilderScore } from "@/features/staff-builder/staff-builder-validation";
+import { validateStaffBuilderStructure, staffBuilderPitchIssues } from "@/features/staff-builder/staff-builder-validation";
 import { deriveStaffBuilderSoundingSpans } from "@/features/staff-builder/staff-builder-sounding-spans";
 import { isPiecePracticeStaffAssessed, type PiecePracticeAssessmentFocus } from "./piece-practice-assessment";
 import type {
@@ -71,7 +71,13 @@ function compareAttackedPitches(left: PiecePracticeAttackedPitch, right: PiecePr
 }
 
 export function projectStaffBuilderPieceForPractice(score: StaffBuilderScore): PiecePracticeProjectionResult {
-  const issues = validateStaffBuilderScore(score);
+  const issues = staffBuilderPitchIssues(score);
+  return issues.length ? { ok: false, issues } : projectStoredPieceSnapshot(score);
+}
+
+/** Reconstruct existing evidence using the original structural contract. */
+export function projectStoredPieceSnapshot(score: StaffBuilderScore): PiecePracticeProjectionResult {
+  const issues = validateStaffBuilderStructure(score);
   if (issues.length > 0) return { ok: false, issues };
 
   const incomingTies = new Map<string, string[]>();

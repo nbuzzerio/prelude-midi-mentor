@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.42 release candidate
+## Current Status — v2.9.43 release candidate
 
-The application version is **2.9.42**, derived from `package.json`. What’s New entry 37 reads “Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured.”
+The application version is **2.9.43**, derived from `package.json`. What’s New entry 38 reads “Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing.”
+
+Imported music can still be edited and exported. Saving a pitch correction enables new practice once the score passes validation. Saved assessments retain their original music. Physical-device acceptance is pending for consolidated owner QA.
 
 Melody can assess up to 20,000 eligible attacks in one phrase. The next eligible attack interrupts that phrase and leaves the captured notes available for inspection. Earlier completed trials and repairs retain their results. Physical-device acceptance is pending for the consolidated owner QA session. [Melody measurements and owner QA](./docs/audits/2026-11-06-application-audit.md#e10--high-volume-melody-input-and-evidence) · [Production Melody checks](./docs/TESTING.md#melody-input-evidence-e10)
 

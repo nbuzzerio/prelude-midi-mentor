@@ -1,3 +1,4 @@
+import { notationRangeNotice } from "../staff-builder-validation";
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import { renderStaffBuilderMeasure, type StaffBuilderMeasureRenderResult } from "../notation/render-staff-builder-measure";
@@ -63,7 +64,7 @@ function eventAccessibleName(event: StaffBuilderEvent, measureIndex: number): st
     : `${durationName(event)} note ${pitches[0] ?? "without pitch"}, ${location}`;
 }
 
-export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPreview, playbackPosition, selectedEventId, eventHighlights = EMPTY_EVENT_HIGHLIGHTS, diagnosticHighlights = EMPTY_DIAGNOSTIC_HIGHLIGHTS, issue, inputMode = "grand", visibleStaff = "grand", ghostedStaff, visibleAnnotationLayers = ALL_STAFF_BUILDER_ANNOTATION_LAYERS, onInputModeChange, onKeyChange, onTimeChange, onEventSelect, onPositionSelect, onAssignDuration, onDeleteEvent, onConvertToRest, onCaptureRestAsNote, onRender, readingFlow }: Readonly<{
+type StaffBuilderScoreViewProps = Readonly<{
   score: StaffBuilderScore;
   measureIndex: number;
   cursor?: Readonly<{ offsetTicks: number; stepDuration: StaffBuilderStepDuration }>;
@@ -90,7 +91,15 @@ export function StaffBuilderScoreView({ score, measureIndex, cursor, pendingPrev
   onRender?: (result: StaffBuilderMeasureRenderResult) => void;
   /** Explicit opt-in; editor and Piece Practice retain their existing layout. */
   readingFlow?: "normal" | "expanded";
-}>) {
+}>;
+
+export function StaffBuilderScoreView(props: StaffBuilderScoreViewProps) {
+  const { score, measureIndex } = props;
+  const notice = useMemo(() => notationRangeNotice(score, [measureIndex]), [score, measureIndex]);
+  return notice ? <p role="status">{notice}</p> : <EngravedMeasure {...props} />;
+}
+
+function EngravedMeasure({ score, measureIndex, cursor, pendingPreview, playbackPosition, selectedEventId, eventHighlights = EMPTY_EVENT_HIGHLIGHTS, diagnosticHighlights = EMPTY_DIAGNOSTIC_HIGHLIGHTS, issue, inputMode = "grand", visibleStaff = "grand", ghostedStaff, visibleAnnotationLayers = ALL_STAFF_BUILDER_ANNOTATION_LAYERS, onInputModeChange, onKeyChange, onTimeChange, onEventSelect, onPositionSelect, onAssignDuration, onDeleteEvent, onConvertToRest, onCaptureRestAsNote, onRender, readingFlow }: StaffBuilderScoreViewProps) {
   const notationRef = useRef<HTMLDivElement>(null);
   const fontsReady = useNotationFontsReady();
   const canvasRef = useRef<HTMLDivElement>(null);

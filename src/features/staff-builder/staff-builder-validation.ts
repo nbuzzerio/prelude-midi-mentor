@@ -1,3 +1,4 @@
+import { getFullNoteName, writtenPitchMidiNumber } from "@/lib/music/note-utils";
 import { durationToTicks, STAFF_BUILDER_TICKS_PER_QUARTER } from "./staff-builder-time";
 import { resolveStaffBuilderMeasureContext } from "./staff-builder-score";
 import { getExactStaffBuilderFittingDuration } from "./staff-builder-corrections";
@@ -6,6 +7,7 @@ import type { StaffBuilderEvent, StaffBuilderPitch, StaffBuilderScore, StaffBuil
 import { getStaffBuilderTieCycleIds, locateStaffBuilderPitches, staffBuilderPitchEndpointKey } from "./staff-builder-sounding-spans";
 
 export type StaffBuilderIssueCode =
+  | "pitch-inconsistent"
   | "unresolved-rhythm"
   | "off-grid-start"
   | "start-outside-measure"
@@ -34,6 +36,7 @@ export type StaffBuilderIssueTarget = Readonly<{
 }>;
 
 export type StaffBuilderCorrection =
+  | Readonly<{ kind: "keep-written" | "keep-midi"; measureIndex: number; eventId: string; pitchId: string }>
   | Readonly<{ kind: "assign-duration"; eventId: string }>
   | Readonly<{ kind: "shorten-duration"; eventId: string }>
   | Readonly<{ kind: "set-duration"; eventId: string; duration: Extract<StaffBuilderEvent["rhythm"], { status: "final" }>["duration"] }>
@@ -45,6 +48,7 @@ export type StaffBuilderIssue = Readonly<{
   id: string;
   code: StaffBuilderIssueCode;
   severity: "error";
+  writtenPitchOutsideMidi?: true;
   target: StaffBuilderIssueTarget;
   message: string;
   corrections: readonly StaffBuilderCorrection[];
@@ -71,6 +75,7 @@ const ISSUE_RANK: Readonly<Record<StaffBuilderIssueCode, number>> = {
   "conflicting-outgoing-tie": 13,
   "tie-cycle": 14,
   gap: 15,
+  "pitch-inconsistent": 16,
 };
 
 function issue(code: StaffBuilderIssueCode, target: StaffBuilderIssueTarget, identity: string, message: string, corrections: readonly StaffBuilderCorrection[]): StaffBuilderIssue {
@@ -96,7 +101,55 @@ export function compareStaffBuilderIssues(left: StaffBuilderIssue, right: StaffB
   return compareIssues(left, right);
 }
 
+/** Check the displayed written pitches before asking VexFlow to lay out ledger lines. */
+export function notationRangeNotice(score: StaffBuilderScore, measureIndices: Iterable<number> = score.measures.keys()): string | null {
+  for (const index of measureIndices) {
+    for (const event of score.measures[index]?.events ?? []) {
+      if (event.kind !== "notes") continue;
+      for (const pitch of event.pitches) {
+        const midi = writtenPitchMidiNumber(pitch.letter, pitch.accidental, pitch.octave);
+        if (midi < 0 || midi > 127) return `Measure ${index + 1} contains a written pitch outside the MIDI range. Open the score in Staff Builder and choose Save to review its correction options.`;
+      }
+    }
+  }
+  return null;
+}
+
+export function staffBuilderPitchIssues(score: StaffBuilderScore): StaffBuilderIssue[] {
+  const issues: StaffBuilderIssue[] = [];
+  score.measures.forEach((measure, measureIndex) => {
+    for (const event of measure.events) {
+      if (event.kind !== "notes") continue;
+      for (const pitch of event.pitches) {
+        const midi = writtenPitchMidiNumber(pitch.letter, pitch.accidental, pitch.octave);
+        if (midi === pitch.midiNumber) continue;
+        const target = { measureIndex, eventId: event.id, pitchId: pitch.id, positionTicks: event.startTick, staff: event.staff };
+        const written = pitch.letter + ({ flat: "♭", natural: "", sharp: "♯" }[pitch.accidental]) + pitch.octave;
+        const corrections: StaffBuilderCorrection[] = [];
+        const outsideMidi = midi < 0 || midi > 127;
+        const duplicate = event.pitches.some(other => other.midiNumber === midi);
+        if (!outsideMidi && !duplicate) {
+          corrections.push({ kind: "keep-written", ...target });
+        }
+        corrections.push({ kind: "keep-midi", ...target });
+        const restriction = outsideMidi ? " The written note falls outside MIDI 0–127."
+          : duplicate ? " Another note in this chord already uses the MIDI number for that spelling." : "";
+        const mismatch = issue("pitch-inconsistent", target, JSON.stringify([event.id, pitch.id]),
+          `Measure ${measureIndex + 1}, event ${event.id}, pitch ${pitch.id}: written ${written} does not match MIDI ${pitch.midiNumber} (${getFullNoteName(pitch.midiNumber)}). Correct this note before practicing.${restriction}`, corrections);
+        issues.push(outsideMidi ? { ...mismatch, writtenPitchOutsideMidi: true } : mismatch);
+      }
+    }
+  });
+  return issues;
+}
+
 export function validateStaffBuilderScore(score: StaffBuilderScore): readonly StaffBuilderIssue[] {
+  const structure = validateStaffBuilderStructure(score);
+  const pitches = staffBuilderPitchIssues(score);
+  return pitches.length ? [...structure, ...pitches].sort(compareIssues) : structure;
+}
+
+export function validateStaffBuilderStructure(score: StaffBuilderScore): readonly StaffBuilderIssue[] {
   const issues: StaffBuilderIssue[] = [];
   const events = new Map<string, LocatedEvent>();
   const pitches = new Map<string, LocatedPitch>();

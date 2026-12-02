@@ -1,3 +1,4 @@
+import { notationRangeNotice } from "../staff-builder-validation";
 import { useState } from "react";
 import { useNotationFontsReady } from "@/components/notation/use-notation-fonts-ready";
 import { useBrowserPrint } from "@/hooks/use-browser-print";
@@ -13,5 +14,5 @@ export function StaffBuilderPrintFlow({ onClose, score }: Readonly<{ onClose: ()
 
   return request
     ? <StaffBuilderPrintScore measureIndexes={request.measureIndexes} measuresPerLine={request.measuresPerLine} score={score} />
-    : <StaffBuilderPrintOptions measureCount={score.measures.length} onCancel={onClose} onPrint={setRequest} />;
+    : <StaffBuilderPrintOptions measureCount={score.measures.length} onCancel={onClose} onPrint={setRequest} rangeNotice={indexes => notationRangeNotice(score, indexes)} />;
 }

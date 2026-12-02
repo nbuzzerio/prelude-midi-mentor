@@ -10,7 +10,7 @@ import type { MusicKeyId } from "@/lib/music/keys";
 import type { StaffBuilderDraft, StaffBuilderLibrary } from "../persistence/staff-builder-schema";
 import { DEFAULT_STAFF_BUILDER_CAPTURE_STATE, type StaffBuilderCaptureState } from "../staff-builder-capture";
 import type { StaffBuilderRhythmState } from "../staff-builder-rhythm";
-import { validateStaffBuilderScore } from "../staff-builder-validation";
+import { staffBuilderPitchIssues, validateStaffBuilderScore } from "../staff-builder-validation";
 import type { StaffBuilderPersistedEditorState } from "./use-staff-builder-editor";
 import type { StaffBuilderValidatedSavedSnapshot } from "../staff-builder-practice-readiness";
 import { normalizeImportedStaffBuilderPiece, type StaffBuilderImportFactories } from "../persistence/staff-builder-piece-file";
@@ -409,7 +409,9 @@ export function useStaffBuilderLibrary(storage: StaffBuilderStorage) {
       let base = editorBase.current;
       if (activeSavedPieceId && conflictedEditors.current.has(activeSavedPieceId)) {
         w.committed(() => showLocalPiece(score));
-      } else if (activeSavedPieceId && (!sameLibraryValue(base, score) || failedBases.current.has(activeSavedPieceId)) && commitPiece(w, base, score)) {
+      } else if (activeSavedPieceId && (!sameLibraryValue(base, score) || failedBases.current.has(activeSavedPieceId))
+        // Keep the imported original until the owner explicitly saves the repaired draft.
+        && !(base && staffBuilderPitchIssues(base).length) && commitPiece(w, base, score)) {
         base = score;
         w.committed(() => { editorBase.current = score; });
       }

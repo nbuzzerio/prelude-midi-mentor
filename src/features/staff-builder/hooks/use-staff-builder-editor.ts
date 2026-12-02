@@ -13,7 +13,7 @@ import {
 } from "../staff-builder-capture";
 import { deleteStaffBuilderMeasure, insertStaffBuilderMeasure, resolveStaffBuilderMeasureContext, setStaffBuilderMeasureClef, setStaffBuilderMeasureKeySignature, setStaffBuilderMeasureTimeSignature, updateStaffBuilderTempo } from "../staff-builder-score";
 import { reconcileStaffBuilderAnnotations } from "../staff-builder-annotations";
-import { deleteStaffBuilderEvent, getInitialStaffBuilderRhythmSelection, reconcileStaffBuilderEventSelection, setStaffBuilderEventDuration, type StaffBuilderEventSelection, type StaffBuilderRhythmState } from "../staff-builder-rhythm";
+import { correctStaffBuilderPitch, deleteStaffBuilderEvent, getInitialStaffBuilderRhythmSelection, reconcileStaffBuilderEventSelection, setStaffBuilderEventDuration, type StaffBuilderEventSelection, type StaffBuilderRhythmState } from "../staff-builder-rhythm";
 import type { StaffBuilderScore, StaffBuilderStaff } from "../staff-builder-types";
 import { stepDurationToTicks, type StaffBuilderDuration, type StaffBuilderStepDuration, type StaffBuilderTimeSignature } from "../staff-builder-time";
 import type { MusicKeyId } from "@/lib/music/keys";
@@ -455,6 +455,10 @@ export function useStaffBuilderEditor({ score: initialScore, initialCaptureState
   const applyIssueCorrection = useCallback((correction: StaffBuilderIssue["corrections"][number]) => {
     if (!canEdit()) return false;
     let result;
+    if (correction.kind === "keep-written" || correction.kind === "keep-midi") {
+      const changed = correctStaffBuilderPitch(score, correction, correction.pitchId, correction.kind);
+      return changed.ok && applyHistoryMutation(changed.score, correction);
+    }
     if (correction.kind === "set-duration") {
       const measureIndex = score.measures.findIndex((measure) => measure.events.some(({ id }) => id === correction.eventId));
       if (measureIndex < 0) return false;

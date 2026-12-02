@@ -1,5 +1,16 @@
 # Prelude: MIDI Mentor — Testing
 
+## Written and sounding pitch integrity (A5)
+
+Build the candidate, then run the maintained Chromium check from the repository root.
+
+```sh
+pnpm build
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --pitch-integrity
+```
+
+The check uses the installed service worker offline, independent IndexedDB reads, actual VexFlow noteheads and graded virtual keys. It exercises Undo, Redo, cancellation, draft recovery after reload, two opposing repairs, and Study View, print and export of an extreme octave. To reproduce the original E4/MIDI 60 mismatch, use the same driver with a production build of 2.9.42 (`a733d82`) in place of `dist` and append `--baseline`.
+
 ## Melody input evidence (E10)
 
 Use the same Chromium executable, source fixtures and driver for both revisions. From a source copy of committed 2.9.41 (`fd3a748`) and from the candidate, run the following commands, with a distinct computation output directory in each copy.

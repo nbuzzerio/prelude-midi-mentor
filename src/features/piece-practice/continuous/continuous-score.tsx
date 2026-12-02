@@ -1,4 +1,5 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from "react";
+import { notationRangeNotice } from "@/features/staff-builder/staff-builder-validation";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderStaffBuilderMeasure, type StaffBuilderMeasureRenderResult } from "@/features/staff-builder/notation/render-staff-builder-measure";
 import { resolveStaffBuilderPlaybackGeometry } from "@/features/staff-builder/components/staff-builder-playback-geometry";
 import { getStaffBuilderReadingScrollLeft } from "@/features/staff-builder/notation/staff-builder-reading-layout";
@@ -10,11 +11,19 @@ const SCALE = 1.6;
 const EMPTY_HIGHLIGHTS: readonly StaffBuilderEventHighlight[] = [];
 
 /** Feature-local music-stand wrapper; all notation, spelling, ties and spacing use the canonical renderer. */
-export const ContinuousScore = memo(function ContinuousScore({ score, measureIndex, offsetTicks, highlights = EMPTY_HIGHLIGHTS, reading, prepared = false }: Readonly<{
+type ContinuousScoreProps = Readonly<{
   score: StaffBuilderScore; measureIndex: number; offsetTicks?: number; highlights?: readonly StaffBuilderEventHighlight[];
   reading?: ReturnType<typeof continuousReadingEnvelope> & Readonly<{ width: number }>;
   prepared?: boolean;
-}>) {
+}>;
+
+export const ContinuousScore = memo(function ContinuousScore(props: ContinuousScoreProps) {
+  const { score, measureIndex } = props;
+  const notice = useMemo(() => notationRangeNotice(score, [measureIndex]), [score, measureIndex]);
+  return notice ? <p role="status">{notice}</p> : <EngravedMeasure {...props} />;
+});
+
+function EngravedMeasure({ score, measureIndex, offsetTicks, highlights = EMPTY_HIGHLIGHTS, reading, prepared = false }: ContinuousScoreProps) {
   const id = useId();
   const notation = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -57,4 +66,4 @@ export const ContinuousScore = memo(function ContinuousScore({ score, measureInd
       </div>
     </div>
   </figure>;
-});
+}

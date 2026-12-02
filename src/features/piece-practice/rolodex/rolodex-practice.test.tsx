@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppMidiContext, type AppMidiContextValue } from "@/components/midi/midi-context";
 import { RolodexPractice } from "./rolodex-practice";
 import { createEntry, editEntry } from "./rolodex-model";
-import { testScore, TEST_INPUT } from "../continuous/continuous-test-fixtures";
+import { measure, note, testScore, TEST_INPUT } from "../continuous/continuous-test-fixtures";
 import type { ContinuousAttempt, ContinuousPassage } from "../continuous/continuous-types";
 import type { RolodexStore } from "./rolodex-types";
 const capture = vi.hoisted(() => ({ passage: null as ContinuousPassage | null, view: null as ((view: ContinuousView) => void) | null, callback: null as ((a: ContinuousAttempt) => void) | null }));
@@ -37,6 +37,23 @@ function terminal(id = "attempt-1"): ContinuousAttempt {
     observedThroughMs: capture.passage!.durationMs + capture.passage!.tailMs, reason: null, attacks: [], assessment: assessContinuous(capture.passage!, []), terminalSaveAttempts: 1 };
 }
 describe("Rolodex A1 execution adapter", () => {
+  it.each([false, true])("blocks the inconsistent frozen score even with a connected input (hosted %s)", async hosted => {
+    const { store } = setup(), event = note("before-repair");
+    const inconsistent = { ...event, pitches: [{ ...event.pitches[0]!, letter: "E" as const }] };
+    const entry = createEntry({ ...testScore(), measures: [measure("bar", [inconsistent])] }, "piano");
+    const frozen = JSON.stringify(entry);
+    const host = { active: true, finished: false, onView: vi.fn(), onAcknowledged: vi.fn(), onDates: vi.fn() };
+    await act(async () => { render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store}
+      onExit={vi.fn()} lessonHost={hosted ? host : undefined} /></AppMidiContext.Provider>); });
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    const prepare = screen.getByRole("button", { name: "Prepare Saved Passage" });
+    expect(screen.getByRole("alert").textContent).toContain("written E4 does not match MIDI 60");
+    expect(prepare).toHaveProperty("disabled", true);
+    fireEvent.click(prepare);
+    expect(screen.queryByText("Native A1 boundary")).toBeNull();
+    expect(JSON.stringify(entry)).toBe(frozen);
+  });
+
   it("shows an unavailable acceptance read and retries on reopening the frozen passage", async () => {
     const { entry, store } = setup();
     store.readAcceptance = vi.fn<RolodexStore["readAcceptance"]>().mockRejectedValueOnce(Error("Unavailable")).mockResolvedValue(null);

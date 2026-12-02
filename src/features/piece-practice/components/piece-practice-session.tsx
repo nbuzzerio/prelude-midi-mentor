@@ -46,6 +46,7 @@ import { formatPiecePracticeMidiPitch } from "../piece-practice-evidence";
 import { piecePracticeAssessmentLabel, type PiecePracticeAssessmentFocus } from "../piece-practice-assessment";
 import { focusPiecePracticeProjection } from "../piece-practice-projection";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
+import { staffBuilderPitchIssues } from "@/features/staff-builder/staff-builder-validation";
 import { createPiecePracticeRun, hydratePiecePracticeRun, PiecePracticeRunConflict, piecePracticeRunStore, revisePiecePracticeRun, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
 import { ContinuousWorkspace } from "../continuous/continuous-workspace";
 
@@ -289,8 +290,13 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   }, [practiceMode, onAudioGuardChange, afterResultSave]);
   const confirmUnsavedDeparture = (action: string) => window.confirm(
     `The latest practice evidence is only available in this tab. ${action} and discard any unsaved changes?`);
+  const canStartFromSnapshot = () => {
+    const issue = recoveredRun && staffBuilderPitchIssues(recoveredRun.sourceScore)[0];
+    if (issue) setTargetedPracticeError(issue.message);
+    return !issue;
+  };
   const restartWholePiece = (resetInput: () => void) => {
-    if (exitAwaitingRef.current) return;
+    if (exitAwaitingRef.current || !canStartFromSnapshot()) return;
     if (runRef.current?.status === "active" && !isRunDurable(runRef.current, progressRef.current)
       && !confirmUnsavedDeparture("Restart Piece")) return;
     if (runRef.current && hasPiecePracticeResults(runRef.current.checkpoint.status) && !isRunDurable(runRef.current, progressRef.current)) {
@@ -344,7 +350,7 @@ export function PiecePracticeSession({ piece, sourceScore, recoveredRun, runStor
   } : undefined;
   const exitPractice = () => leavePractice(onExit, "Leave Piece Practice");
   const startTargetedPractice = (measureIndex: number, resetInput: () => void) => {
-    if (exitAwaitingRef.current || (targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null)) return;
+    if (!canStartFromSnapshot() || exitAwaitingRef.current || (targetedPracticeReview && targetedPracticeReview.activeMeasureIndex !== null)) return;
     const current = sessionRef.current;
     const recommendation = current && selectPiecePracticeTargetedPractice(current).find((item) => item.measureIndex === measureIndex);
     if (!current || !recommendation || recommendation.sourceMeasureId !== piece.measures[measureIndex]?.sourceMeasureId) {
@@ -658,6 +664,7 @@ function PiecePracticeSessionView({ conflict, leaveWithoutSaving, onEndEarly, re
 
   return <section style={isMobilePlayMode && input.kind === "keyboard" && !showKeyboard ? { gridAutoRows: "max-content" } : undefined} className={isMobilePlayMode ? "piece-practice-session piece-practice-mobile-play mobile-play-mode fixed inset-0 z-50 grid w-full overflow-y-auto bg-zinc-950 text-zinc-100" : "piece-practice-session mx-auto grid w-full max-w-6xl gap-2 text-zinc-100"}>
     {mobilePlayExit}
+    {targetedPractice.error && <p role="alert">{targetedPractice.error}</p>}
     {conflictNotice}
     {leaveWithoutSaving && <div>
       <p role="alert">The final practice checkpoint could not be saved. This run is still open.{audioRecovery} Choose {targetedPracticeMeasureIndex === null ? "Exit Piece Practice" : "Exit Piece Practice or Return to Targeted Practice"} to try saving again.</p>

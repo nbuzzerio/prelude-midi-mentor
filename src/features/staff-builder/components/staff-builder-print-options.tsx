@@ -7,7 +7,7 @@ export type StaffBuilderPrintRequest = Readonly<{ measureIndexes: readonly numbe
 
 const MEASURES_PER_LINE_OPTIONS: readonly StaffBuilderPrintMeasuresPerLine[] = [2, 3, 4, 5];
 
-export function StaffBuilderPrintOptions({ measureCount, onCancel, onPrint }: Readonly<{ measureCount: number; onCancel: () => void; onPrint: (request: StaffBuilderPrintRequest) => void }>) {
+export function StaffBuilderPrintOptions({ measureCount, onCancel, onPrint, rangeNotice }: Readonly<{ measureCount: number; onCancel: () => void; rangeNotice?: (indexes: readonly number[]) => string | null; onPrint: (request: StaffBuilderPrintRequest) => void }>) {
   const [mode, setMode] = useState<"entire" | "ranges">("entire");
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -17,6 +17,8 @@ export function StaffBuilderPrintOptions({ measureCount, onCancel, onPrint }: Re
   const submit = () => {
     const result = mode === "entire" ? entireStaffBuilderPrintRange(measureCount) : parseStaffBuilderPrintRange(input, measureCount);
     if (!result.ok) { setError(result.message); return; }
+    const notice = rangeNotice?.(result.measureIndexes);
+    if (notice) { setError(notice); return; }
     onPrint({ measureIndexes: result.measureIndexes, measuresPerLine });
   };
   return <ModalDialog labelledBy={`${dialogId}-title`} describedBy={`${dialogId}-scope`} initialFocus={title} onDismiss={onCancel} className="staff-builder-print-options">

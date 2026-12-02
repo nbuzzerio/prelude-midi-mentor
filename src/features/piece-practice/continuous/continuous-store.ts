@@ -1,5 +1,5 @@
 import { assessContinuous } from "./continuous-assessment";
-import { projectContinuousPassage } from "./continuous-projection";
+import { reconstructStoredContinuousPassage } from "./continuous-projection";
 import type { ContinuousAttempt, ContinuousStore, ContinuousHistorySummary, ContinuousHistoryCursor } from "./continuous-types";
 import { CONTINUOUS_MAX_ATTACKS, CONTINUOUS_MAX_RECORD_BYTES } from "./continuous-budget";
 export { CONTINUOUS_MAX_ATTACKS, CONTINUOUS_MAX_RECORD_BYTES } from "./continuous-budget";
@@ -24,7 +24,7 @@ export function validateContinuousAttempt(value: ContinuousAttempt): void {
     || !Array.isArray(value.attacks) || value.attacks.length > CONTINUOUS_MAX_ATTACKS
     || new Set(value.attacks.map((a) => a.id)).size !== value.attacks.length) throw Error("Invalid continuous attempt record.");
   const p = value.passage;
-  const reconstructed = projectContinuousPassage(p.score, p.start, p.end, p.bpm, p.policy);
+  const reconstructed = reconstructStoredContinuousPassage(p.score, p.start, p.end, p.bpm, p.policy);
   if (JSON.stringify(reconstructed) !== JSON.stringify(p)) throw Error("Frozen passage provenance is inconsistent.");
   if (value.observedThroughMs > p.durationMs + p.tailMs + 1) throw Error("Invalid observation boundary.");
   for (const a of value.attacks) {

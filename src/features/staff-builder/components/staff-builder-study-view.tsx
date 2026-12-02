@@ -10,6 +10,8 @@ import { StaffBuilderMultiSystemScore } from "./staff-builder-multi-system-score
 import { StaffBuilderStudyAnnotations } from "./staff-builder-study-annotations";
 import { StaffBuilderPrintFlow } from "./staff-builder-print-flow";
 
+import { notationRangeNotice } from "../staff-builder-validation";
+
 export type StaffBuilderStudyViewProps = Readonly<{
   score: StaffBuilderScore;
   visibleAnnotationLayers: ReadonlySet<StaffBuilderAnnotationLayer>;
@@ -56,9 +58,10 @@ export function StaffBuilderStudyView({ score, visibleAnnotationLayers, onLayerV
     return () => observer.disconnect();
   }, []);
 
-  const layout = useMemo(() => contentWidth > 0
+  const notice = useMemo(() => notationRangeNotice(score), [score]);
+  const layout = useMemo(() => !notice && contentWidth > 0
     ? layoutStaffBuilderScoreSystems(notationScore, getStaffBuilderStudyLayoutConstraints(contentWidth))
-    : null, [contentWidth, notationScore]);
+    : null, [contentWidth, notationScore, notice]);
   const receiveRenderResults = useCallback((results: readonly StaffBuilderSystemRenderResult[]) => {
     if (layout) setRenderGeometry({ layout, results });
   }, [layout]);
@@ -75,6 +78,7 @@ export function StaffBuilderStudyView({ score, visibleAnnotationLayers, onLayerV
     <div aria-label={`${score.title} Study View score, scroll to explore`} className="staff-builder-study-view-viewport" ref={viewportRef} tabIndex={0}>
       <div className="staff-builder-study-view-transform">
         <div className="staff-builder-study-view-document">
+          {notice && <p role="status">{notice}</p>}
           {layout && <><StaffBuilderMultiSystemScore layout={layout} onRenderResultsChange={receiveRenderResults} score={notationScore} /><StaffBuilderStudyAnnotations onSelect={setSelectedAnnotationKey} presentation="markers" projection={annotations} selectedKey={visibleSelectedAnnotationKey} /></>}
         </div>
       </div>

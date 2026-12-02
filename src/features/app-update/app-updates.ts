@@ -382,6 +382,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured.",
   ],
+}, {
+  id: "2026-12-01-pitch-integrity",
+  sequence: 38,
+  title: "What's New in Prelude v2.9.43",
+  date: "2026-12-01",
+  version: "2.9.43",
+  changes: [
+    "Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

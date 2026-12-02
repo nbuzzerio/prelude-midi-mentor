@@ -1,6 +1,6 @@
 import { parseStaffBuilderScore } from "@/features/staff-builder/persistence/staff-builder-schema";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
-import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
+import { focusPiecePracticeProjection, projectStoredPieceSnapshot } from "../piece-practice-projection";
 import { getPiecePracticeCursorTarget, getPiecePracticeElapsedMs, resolvePiecePracticeEmptyRolledChecks, type PiecePracticeSessionState } from "../piece-practice-session";
 import { DEFAULT_PIECE_PRACTICE_INPUT, samePiecePracticeInputConfiguration, type PiecePracticeInputConfiguration } from "../piece-practice-acoustic-types";
 import { gradeAcousticPitch, validPiecePracticeInputConfiguration } from "../piece-practice-acoustic-validation";
@@ -238,7 +238,7 @@ export function parsePiecePracticeRun(value: unknown): ParsedPiecePracticeRun {
     || !object(value.configuration) || !integer(value.configuration.startMeasureIndex)
     || (value.configuration.endMeasureIndex !== null && !integer(value.configuration.endMeasureIndex))
     || !focus(value.configuration.assessmentFocus) || !validPiecePracticeInputConfiguration(value.configuration.inputConfiguration)) return { ok: false, reason: "corrupt" };
-  const projected = projectStaffBuilderPieceForPractice(score.value);
+  const projected = projectStoredPieceSnapshot(score.value);
   if (!projected.ok) return { ok: false, reason: "corrupt" };
   const piece = focusPiecePracticeProjection(projected.piece, value.configuration.assessmentFocus);
   if (!piece.measures[value.configuration.startMeasureIndex]
@@ -269,7 +269,7 @@ export function checkpointPiecePractice(state: PiecePracticeSessionState, atMs: 
 export function hydratePiecePracticeRun(record: PiecePracticeRunRecordV2, atMs: number): PiecePracticeSessionState {
   const score = parseStaffBuilderScore(record.sourceScore);
   if (!score.ok) throw new Error("Cannot hydrate an invalid Piece Practice score snapshot.");
-  const projected = projectStaffBuilderPieceForPractice(score.value);
+  const projected = projectStoredPieceSnapshot(score.value);
   if (!projected.ok) throw new Error("Cannot hydrate an invalid Piece Practice score snapshot.");
   const piece = focusPiecePracticeProjection(projected.piece, record.configuration.assessmentFocus);
   const state = { ...record.checkpoint, restartEvidence: record.checkpoint.restartEvidence ?? [], clockPaused: true, activeSinceMs: atMs, startedAtMs: atMs };

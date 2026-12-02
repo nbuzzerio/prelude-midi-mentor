@@ -2,7 +2,7 @@ import type { PlayableMusicalEvent } from "@/lib/audio/musical-event-player";
 import { resolveStaffBuilderMeasureContext } from "./staff-builder-score";
 import { getMeasureStartTick, tickBoundaryDurationMilliseconds, ticksToMilliseconds } from "./staff-builder-time";
 import type { StaffBuilderEvent, StaffBuilderScore } from "./staff-builder-types";
-import { validateStaffBuilderScore } from "./staff-builder-validation";
+import { validateStaffBuilderStructure } from "./staff-builder-validation";
 import { deriveStaffBuilderSoundingSpans } from "./staff-builder-sounding-spans";
 
 export const STAFF_BUILDER_AUDITION_DURATION_MS = 600;
@@ -65,7 +65,7 @@ function resolveScope(score: StaffBuilderScore, scope: StaffBuilderPlaybackScope
 }
 
 export function projectStaffBuilderPlayback(score: StaffBuilderScore, scope: StaffBuilderPlaybackScope): StaffBuilderPlaybackProjection {
-  if (validateStaffBuilderScore(score).length > 0) throw new Error("Staff Builder playback requires a structurally valid score.");
+  if (validateStaffBuilderStructure(score).length > 0) throw new Error("Staff Builder playback requires a structurally valid score.");
   const timing = measureTiming(score);
   const resolvedScope = resolveScope(score, scope, timing.capacities, timing.starts, timing.totalTicks);
   const grouped = new Map<string, Set<number>>();

@@ -6,7 +6,7 @@ import { Profiler, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeImprovIndexedDb } from "@/features/improv/persistence/improv-indexeddb-fake";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
-import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
+import { focusPiecePracticeProjection, projectStaffBuilderPieceForPractice, projectStoredPieceSnapshot } from "../piece-practice-projection";
 import { createPiecePracticeSession, getCurrentPiecePracticeTarget, restartCurrentPiecePracticeMeasure, skipCurrentPiecePracticeTarget, submitPiecePracticeAttempt, submitPiecePracticePitch } from "../piece-practice-session";
 import { createPiecePracticeRun, IndexedDbPiecePracticeRunStore, PiecePracticeRunConflict, parsePiecePracticeRun, PIECE_PRACTICE_DB_NAME, PIECE_PRACTICE_STORE_NAME, selectPiecePracticeRecovery, type PiecePracticeRunRecordV2, type PiecePracticeRunStore } from "../persistence/piece-practice-runs";
 import type { PiecePracticeInputFeedback } from "../hooks/use-piece-practice-input";
@@ -223,9 +223,8 @@ function completeBySkipping() {
   expect(mocks.inputOptions?.sessionState.status).toBe("piece-complete");
 }
 
-function completedSavedRun() {
-  const score = realisticPolyphonicScore();
-  const projected = projectStaffBuilderPieceForPractice(score);
+function completedSavedRun(score = realisticPolyphonicScore(), project = projectStaffBuilderPieceForPractice) {
+  const projected = project(score);
   if (!projected.ok) throw new Error("Invalid fixture");
   const created = createPiecePracticeSession(projected.piece, { startMeasureIndex: 0, startedAtMs: 0 });
   if (!created.ok) throw new Error("Invalid range");
@@ -234,6 +233,25 @@ function completedSavedRun() {
   if (state.status !== "piece-complete") throw new Error("Fixture did not complete");
   return { score, piece: projected.piece, record: createPiecePracticeRun(score, state, 50) };
 }
+
+it("opens a historical pitch-mismatched report and rejects both ways to start a new graded run", () => {
+  const original = realisticPolyphonicScore();
+  const sourceScore = { ...original, measures: original.measures.map(measure => ({
+    ...measure, events: measure.events.map(event => event.kind === "rest" ? event : {
+      ...event, pitches: event.pitches.map(pitch => ({ ...pitch, octave: pitch.octave + 1 })),
+    }),
+  })) };
+  const parsed = parsePiecePracticeRun(completedSavedRun(sourceScore, projectStoredPieceSnapshot).record);
+  if (!parsed.ok) throw Error("Historical snapshot must still open");
+  const store = runStore();
+  render(<PiecePracticeSession piece={parsed.piece} recoveredRun={parsed.record} onExit={vi.fn()} runStore={store} />);
+  for (const name of ["Practice measure 1", "Practice Again"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByText(/does not match MIDI/)).toBeTruthy();
+    expect(screen.getByText("Completed practice saved.")).toBeTruthy();
+    expect(store.records).toHaveLength(0);
+  }
+});
 
 it("offers contextual recommendations inside Mobile Play only after actual session completion storage acknowledgement", async () => {
   vi.spyOn(rolodexStore, "list").mockResolvedValue({ entries: [], unavailableCount: 0 });

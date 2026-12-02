@@ -2,10 +2,10 @@ import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppMidiContext, type AppMidiConsumer, type AppMidiContextValue } from "@/components/midi/midi-context";
-import { ContinuousPlayer, ContinuousWorkspace } from "./continuous-workspace";
+import { ContinuousHistory, ContinuousPlayer, ContinuousWorkspace } from "./continuous-workspace";
 import { ContinuousSession } from "./continuous-session";
-import { projectContinuousPassage } from "./continuous-projection";
-import { raw, TEST_INPUT, testScore } from "./continuous-test-fixtures";
+import { CONTINUOUS_POLICY, projectContinuousPassage, reconstructStoredContinuousPassage } from "./continuous-projection";
+import { measure, note, raw, TEST_INPUT, testScore } from "./continuous-test-fixtures";
 import { MidiProvider } from "@/components/midi/midi-provider";
 import type { ContinuousAttempt } from "./continuous-types";
 import { rolodexStore } from "../rolodex/rolodex-store";
@@ -33,6 +33,38 @@ describe("continuous workspace and native ownership boundary", () => {
     expect(screen.getByRole("alert").textContent).toContain("not been shortened");
     expect((screen.getByText("Prepare Range") as HTMLButtonElement).disabled).toBe(true);
   });
+  it("keeps an earlier assessment readable and refuses its frozen music after a same-ID library repair", async () => {
+    const c = context(), original = note("old");
+    const edited = { ...original, pitches: [{ ...original.pitches[0]!, letter: "E" as const }] };
+    const score = { ...testScore(), measures: [measure("first", [edited])] };
+    const passage = reconstructStoredContinuousPassage(score, 0, 0, 60, CONTINUOUS_POLICY);
+    const record: ContinuousAttempt = { version: 1, id: "old-attempt", revision: 1, passage, input: TEST_INPUT, status: "completed",
+      startedAt: score.createdAt, endedAt: score.createdAt, performanceStartedAt: score.createdAt, observedThroughMs: passage.durationMs,
+      reason: null, attacks: [], assessment: assessContinuous(passage, []), terminalSaveAttempts: 1 };
+    const before = JSON.stringify(record), store = { save: vi.fn(), list: async () => [record] };
+    async function review() {
+      fireEvent.click(screen.getByText("Load Saved Attempts"));
+      fireEvent.click(await screen.findByText("Review Saved Attempt"));
+      expect(await screen.findByLabelText("Continuous results")).toBeTruthy();
+    }
+    const archived = render(<ContinuousHistory scoreId={score.id} store={store} />);
+    await review();
+    expect(screen.queryByText("Prepare This Frozen Range")).toBeNull();
+    archived.unmount();
+    const repaired = { ...score, measures: [measure("first", [original])] };
+    render(<AppMidiContext.Provider value={c.value}><ContinuousWorkspace score={repaired} store={store} onExit={vi.fn()} onPitchFirst={vi.fn()} /></AppMidiContext.Provider>);
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    await review();
+    fireEvent.click(screen.getByText("Prepare This Frozen Range"));
+    expect(screen.getByRole("alert").textContent).toContain("written E4 does not match MIDI 60");
+    expect(screen.getByLabelText("Continuous results")).toBeTruthy();
+    expect(screen.queryByText(/Ready .* Begin Count-in/)).toBeNull();
+    expect(store.save).not.toHaveBeenCalled();
+    expect(JSON.stringify(record)).toBe(before);
+    fireEvent.click(screen.getByText("Prepare Range"));
+    expect(screen.getByText(/Ready .* Begin Count-in/)).toBeTruthy();
+  });
+
   it("loads eight history summaries and a single validated detail on demand, without list or eager result rendering", async () => {
     const passage = projectContinuousPassage(testScore("4/4", 16), 0, 15, 60);
     const r: ContinuousAttempt = { version: 1, id: "saved-16", revision: 1, passage, input: TEST_INPUT, status: "completed",

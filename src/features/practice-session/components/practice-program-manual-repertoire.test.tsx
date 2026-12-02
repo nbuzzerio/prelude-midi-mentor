@@ -6,7 +6,7 @@ import { IndexedDbPracticeAttempts } from "../persistence/practice-attempt-index
 import { PracticeProgramExecutor } from "../practice-program-executor";
 import { testProgram, testOwnership } from "../practice-program-test-fixtures";
 import { createEntry } from "../../piece-practice/rolodex/rolodex-model";
-import { testScore } from "../../piece-practice/continuous/continuous-test-fixtures";
+import { measure, note, testScore } from "../../piece-practice/continuous/continuous-test-fixtures";
 import type { RolodexStore } from "../../piece-practice/rolodex/rolodex-types";
 import PracticeProgramPractice from "./practice-program-practice";
 
@@ -47,9 +47,14 @@ it("does not read repertoire with the preference OFF and retains normal manual F
   expect(f.store.list).not.toHaveBeenCalled(); expect(f.executor.getSnapshot().acknowledged).toHaveLength(1);
 });
 
-it.each(["empty", "incompatible", "unavailable"])("continues fundamentals when the optional Rolodex is %s", async kind => {
+it.each(["empty", "incompatible", "inconsistent frozen pitch", "unavailable"])("continues fundamentals when the optional Rolodex is %s", async kind => {
   const f = fixture(true, async () => {
     if (kind === "unavailable") throw Error("unavailable");
+    if (kind === "inconsistent frozen pitch") {
+      const event = note("imported");
+      const inconsistent = { ...event, pitches: [{ ...event.pitches[0]!, letter: "E" as const }] };
+      return { entries: [createEntry({ ...testScore(), measures: [measure("bar", [inconsistent])] }, "piano")], unavailableCount: 0 };
+    }
     return { entries: kind === "empty" ? [] : [createEntry(testScore(), "violin")], unavailableCount: 0 };
   });
   await start(); expect(f.executor.getSnapshot().queue).toHaveLength(1);

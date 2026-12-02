@@ -1,6 +1,6 @@
 import { parseStaffBuilderScore } from "@/features/staff-builder/persistence/staff-builder-schema";
 import { STAFF_BUILDER_TICKS_PER_QUARTER } from "@/features/staff-builder/staff-builder-time";
-import { projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
+import { projectStaffBuilderPieceForPractice, projectStoredPieceSnapshot } from "../piece-practice-projection";
 import type { ContinuousPassage, ContinuousPolicy } from "./continuous-types";
 import { CONTINUOUS_MAX_MEASURES } from "./continuous-budget";
 
@@ -20,6 +20,15 @@ function freeze<T>(value: T): T {
 /** Canonical detached full source retains inherited contexts and boundary ties. */
 export function projectContinuousPassage(source: unknown, start: number, end: number, bpm: number,
   policy: ContinuousPolicy = CONTINUOUS_POLICY): ContinuousPassage {
+  return projectPassage(source, start, end, bpm, policy, projectStaffBuilderPieceForPractice);
+}
+
+export function reconstructStoredContinuousPassage(source: unknown, start: number, end: number, bpm: number, policy: ContinuousPolicy): ContinuousPassage {
+  return projectPassage(source, start, end, bpm, policy, projectStoredPieceSnapshot);
+}
+
+function projectPassage(source: unknown, start: number, end: number, bpm: number, policy: ContinuousPolicy,
+  project: typeof projectStaffBuilderPieceForPractice): ContinuousPassage {
   if (!Number.isInteger(bpm) || bpm < 40 || bpm > 120) throw Error("Choose 40–120 quarter-note BPM.");
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end - start >= CONTINUOUS_MAX_MEASURES) {
     throw Error("Choose one to sixteen complete measures.");
@@ -30,7 +39,8 @@ export function projectContinuousPassage(source: unknown, start: number, end: nu
   if (new TextEncoder().encode(JSON.stringify(score)).length > CONTINUOUS_MAX_SCORE_BYTES) {
     throw Error("This source exceeds the A1 frozen-score limit (256 KiB). Use pitch-first practice.");
   }
-  const projected = projectStaffBuilderPieceForPractice(score);
+  const projected = project(score);
+  if (!projected.ok && projected.issues[0]?.code === "pitch-inconsistent") throw Error(projected.issues[0].message);
   if (!projected.ok) throw Error("Resolve the score’s rhythmic or notation validation issues in Staff Builder first.");
   const measures = projected.piece.measures.slice(start, end + 1);
   if (measures.length !== end - start + 1) throw Error("The selected measures are unavailable.");

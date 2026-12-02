@@ -1,4 +1,4 @@
-import { createTheoryPracticeNote, getTheoryRootLetterCandidates, type NoteLetter } from "@/lib/music/note-utils";
+import { writtenPitchMidiNumber, createTheoryPracticeNote, getTheoryRootLetterCandidates, type NoteLetter } from "@/lib/music/note-utils";
 import type { StaffBuilderFactories } from "./staff-builder-score";
 import type { StaffBuilderDuration } from "./staff-builder-time";
 import { formatStaffBuilderCapturePosition } from "./staff-builder-capture";
@@ -110,6 +110,22 @@ export function getStaffBuilderPitchSpellingCandidates(pitch: StaffBuilderPitch)
     const note = createTheoryPracticeNote(pitch.midiNumber, letter);
     return { ...pitch, letter, accidental: accidentalFromName(note.name), octave: note.octave };
   });
+}
+
+export function correctStaffBuilderPitch(score: StaffBuilderScore, selection: StaffBuilderEventSelection, pitchId: string, choice: "keep-written" | "keep-midi"): StaffBuilderRhythmEditResult {
+  const event = getSelectedStaffBuilderEvent(score, selection);
+  const pitch = event?.kind === "notes" && event.pitches.find(item => item.id === pitchId);
+  if (!pitch || event?.kind !== "notes") return { ok: false, error: "pitch-missing", score };
+  const midi = writtenPitchMidiNumber(pitch.letter, pitch.accidental, pitch.octave);
+  if (pitch.midiNumber === midi) return { ok: true, score };
+  const replacement = choice === "keep-written" ? { ...pitch, midiNumber: midi } : getStaffBuilderPitchSpellingCandidates(pitch)[0];
+  if (!replacement || replacement.midiNumber < 0 || replacement.midiNumber > 127 ||
+      event.pitches.some(other => other.id !== pitchId && other.midiNumber === replacement.midiNumber)) {
+    return { ok: false, error: "invalid-spelling", score };
+  }
+  return updateSelectedEvent(score, selection, item => item.kind === "notes"
+    ? { ...item, pitches: item.pitches.map(current => current.id === pitchId ? replacement : current) }
+    : item, defaultFactories);
 }
 
 export function respellStaffBuilderPitch(score: StaffBuilderScore, selection: StaffBuilderEventSelection, pitchId: string, letter: NoteLetter, factories: Pick<StaffBuilderFactories, "now"> = defaultFactories): StaffBuilderRhythmEditResult {

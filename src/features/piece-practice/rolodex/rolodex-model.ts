@@ -2,7 +2,7 @@ import { EMPTY_PROGRESS } from "./rolodex-progress-types";
 import { validateProgress } from "./rolodex-progress";
 import { parseStaffBuilderScore } from "@/features/staff-builder/persistence/staff-builder-schema";
 import type { StaffBuilderScore } from "@/features/staff-builder/staff-builder-types";
-import { projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
+import { projectStoredPieceSnapshot } from "../piece-practice-projection";
 import { CONTINUOUS_MAX_SCORE_BYTES, CONTINUOUS_POLICY, projectContinuousPassage } from "../continuous/continuous-projection";
 import type { RolodexEntry, RolodexInstrument, RolodexPractice, RolodexSourceInstrument } from "./rolodex-types";
 
@@ -47,7 +47,7 @@ export function parseEntry(value: unknown): RolodexEntry {
   if (!p || p.version !== 1 || [p.associationCapMs, p.associationPulse, p.associationGap, p.onTimeCapMs, p.onTimePulse, p.onTimeGap].some(v => !Number.isFinite(v) || v <= 0)
     || p.associationGap >= 0.5 || p.onTimeGap > p.associationGap || p.onTimeCapMs > p.associationCapMs || p.onTimePulse > p.associationPulse) throw Error("Unsupported assessment policy.");
   const parsed = parseStaffBuilderScore(e.score);
-  if (!parsed.ok || e.score.schemaVersion !== 4 || !projectStaffBuilderPieceForPractice(parsed.value).ok) throw Error("Resolve the source score's notation and rhythm validation before saving.");
+  if (!parsed.ok || e.score.schemaVersion !== 4 || !projectStoredPieceSnapshot(parsed.value).ok) throw Error("Resolve the source score's notation and rhythm validation before saving.");
   const score = parsed.value;
   const progress = e.schemaVersion === 1 ? EMPTY_PROGRESS : e.progress;
   validateProgress(progress!);

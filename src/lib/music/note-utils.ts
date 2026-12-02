@@ -100,6 +100,11 @@ export function getNoteName(
   return noteNames[getPitchClass(midiNumber)] ?? "";
 }
 
+export function writtenPitchMidiNumber(letter: NoteLetter, accidental: "flat" | "natural" | "sharp", octave: number): number {
+  const offset = accidental === "flat" ? -1 : accidental === "sharp" ? 1 : 0;
+  return 12 * (octave + 1) + NATURAL_PITCH_CLASS_BY_LETTER[letter] + offset;
+}
+
 export function getNoteOctave(midiNumber: number): number {
   return Math.floor(midiNumber / 12) - 1;
 }

@@ -424,6 +424,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too." },
     { version: "2.9.42", id: "2026-12-01-melody-capture", sequence: 37,
       announcement: "Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured." },
+    { version: "2.9.43", id: "2026-12-01-pitch-integrity", sequence: 38,
+      announcement: "Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

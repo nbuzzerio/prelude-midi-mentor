@@ -1,3 +1,4 @@
+import { notationRangeNotice } from "../staff-builder-validation";
 import { memo } from "react";
 import type { StaffBuilderScore } from "../staff-builder-types";
 import { layoutStaffBuilderScoreSystems } from "../notation/staff-builder-system-layout";
@@ -20,6 +21,8 @@ export const STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT = STAFF_BUILDER_PRINT
 const PRINT_CONSTRAINTS = { contentWidth: STAFF_BUILDER_PRINT_CONTENT_WIDTH_PX, minimumMeasureWidth: 105, maximumMeasureWidth: 340, baseMusicHeight: STAFF_BUILDER_PRINT_BASE_MUSIC_HEIGHT_PX, systemGap: 8, verticalReservations: { aboveStaff: 0, betweenStaves: 0, belowStaff: STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT } } as const;
 
 export const StaffBuilderPrintScore = memo(function StaffBuilderPrintScore({ score, measureIndexes, measuresPerLine }: Readonly<{ score: StaffBuilderScore; measureIndexes: readonly number[]; measuresPerLine: StaffBuilderPrintMeasuresPerLine }>) {
+  const notice = notationRangeNotice(score, measureIndexes);
+  if (notice) return <p className="staff-builder-print-document">{notice}</p>;
   const layout = layoutStaffBuilderScoreSystems(score, { ...PRINT_CONSTRAINTS, fittedSystemComposition: {
     targetMeasureCount: measuresPerLine,
     minimumRhythmicWidth: STAFF_BUILDER_PRINT_MINIMUM_RHYTHMIC_WIDTH_PX,

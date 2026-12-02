@@ -227,8 +227,8 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
   </section>;
 }
 
-function ContinuousHistory({ scoreId, store, canPrepare, onPrepare }: Readonly<{
-  scoreId: string; store: ContinuousStore; canPrepare: boolean; onPrepare: (attempt: ContinuousAttempt) => void;
+export function ContinuousHistory({ scoreId, store = continuousStore, canPrepare, onPrepare }: Readonly<{
+  scoreId: string; store?: ContinuousStore; canPrepare?: boolean; onPrepare?: (attempt: ContinuousAttempt) => void;
 }>) {
   const [page, setPage] = useState<ContinuousHistoryPage | null>(null);
   const [detail, setDetail] = useState<ContinuousAttempt | null>(null);
@@ -272,7 +272,7 @@ function ContinuousHistory({ scoreId, store, canPrepare, onPrepare }: Readonly<{
     </div>)}
     {detail && <div className="rounded border border-sky-600 p-3" aria-label="Saved attempt review">
       {detail.assessment ? <ContinuousResults attempt={detail} /> : <p>{detail.attacks.length} recorded attacks in the last saved checkpoint; no terminal acknowledgement or complete result.</p>}
-      <button className={button} disabled={!canPrepare} type="button" onClick={() => onPrepare(detail)}>Prepare This Frozen Range</button>
+      {onPrepare && <button className={button} disabled={!canPrepare} type="button" onClick={() => onPrepare(detail)}>Prepare This Frozen Range</button>}
       <button className={button} type="button" onClick={() => setDetail(null)}>Close Saved Review</button>
     </div>}
   </details>;
