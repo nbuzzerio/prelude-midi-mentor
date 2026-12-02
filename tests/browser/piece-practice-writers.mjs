@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--pitch-integrity")) {
+  if (flags.includes("--library-keyboard")) {
+    const { verifyLibraryKeyboard } = await import("./library-keyboard.mjs");
+    await verifyLibraryKeyboard({ tab, until, score });
+  } else if (flags.includes("--pitch-integrity")) {
     const { verifyPitchIntegrity } = await import("./pitch-integrity.mjs");
     await verifyPitchIntegrity({ tab, until, score, baseline, goOffline: () => { offline = true; } });
   } else if (flags.includes("--melody-evidence")) {

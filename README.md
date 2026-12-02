@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.43 release candidate
+## Current Status — v2.9.44 release candidate
 
-The application version is **2.9.43**, derived from `package.json`. What’s New entry 38 reads “Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing.”
+The application version is **2.9.44**, derived from `package.json`. What’s New entry 39 reads “Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library.”
+
+If a Rolodex write succeeds but the listing cannot refresh, **Retry Load** reads the passages again. Weekly Program keeps a failed submission available to review while its library stays mounted. Physical-device and screen-reader acceptance for these changes is pending.
 
 Imported music can still be edited and exported. Saving a pitch correction enables new practice once the score passes validation. Saved assessments retain their original music. Physical-device acceptance is pending for consolidated owner QA.
 

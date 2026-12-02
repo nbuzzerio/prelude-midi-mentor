@@ -391,6 +391,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing.",
   ],
+}, {
+  id: "2026-12-01-library-keyboard",
+  sequence: 39,
+  title: "What's New in Prelude v2.9.44",
+  date: "2026-12-01",
+  version: "2.9.44",
+  changes: [
+    "Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

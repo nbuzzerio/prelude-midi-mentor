@@ -1,5 +1,13 @@
 # Prelude: MIDI Mentor — Testing
 
+## Rolodex and Weekly Program keyboard lifecycle
+
+After `pnpm build`, run the desktop and narrow Chromium keyboard checks from the repository root.
+
+```sh
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --library-keyboard
+```
+
 ## Written and sounding pitch integrity (A5)
 
 Build the candidate, then run the maintained Chromium check from the repository root.

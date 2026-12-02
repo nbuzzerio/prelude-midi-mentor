@@ -33,10 +33,10 @@ The release check also covered consecutive legacy exercises. A hidden successor 
 | Improv listing, E8 | Actual list APIs read 11,000 metadata rows to return 1,000, separately for collections and selected takes | Fix read amplification when touching library performance; latency remains unmeasured |
 | Score timing, E3 | Actual 512-measure resolver: median 0.443 ms per call on this desktop | Lower urgency to P3 pending device/end-to-end profiling |
 | Legacy import, U14 | The November 6 probe lost newer text when an older read resolved and cleared the draft on oversized input | U14 was corrected before the A4 baseline. Keep its read-generation and draft-preservation tests |
-| Rolodex focus, U16 | Pausing the focused Active row removes it and leaves focus on BODY in jsdom | Add mutation focus/announcement acceptance, beyond dialogs |
+| Rolodex focus, U16 | Reproduced on committed 2.9.43. Implemented and keyboard-tested for the 2.9.44 release candidate | Consolidated device and screen-reader QA |
 | Melody evidence, A10/E10 | E10 now bounds incoming evidence per phrase, preserves the prefix and interrupts on overflow. A10's delayed source-time case remains open. | Owner QA for E10. Decide timestamp provenance separately. |
 | Melody wording, U17 | Pitch 100% / Timing 0% can intentionally earn “mastered” | Clarify pitch-only scope without silently changing grading |
-| Save/print lifecycle, U15/D6 | Save continues after closing by design; print's one-second fallback completes despite active print media in an isolated nonblocking mock | Improve save wording; add browser print acceptance before claiming a browser defect |
+| Save/print lifecycle, U15/D6 | Save continues after closing by design; print's one-second fallback completes despite active print media in an isolated nonblocking mock | U15 implemented for the 2.9.44 release candidate. D6 retains its separate print acceptance |
 
 The second pass also rejected apparent defects in PWA reload handling, native download cancellation, continuous assessment boundaries, and Improv replay/pause behavior after tracing the relevant safeguards. Preserving working contracts is part of the improvement plan.
 
@@ -52,8 +52,8 @@ Priorities are local product priorities, not security scores. **P1** protects wo
 | 4 | Resolve written-versus-sounding pitch inconsistency | P1 decision; M | A5 verified for the 2.9.43 release candidate against 2.9.42. The original score stays recoverable and graded preparation checks every pitch. | Owner approved explicit correction. Physical acceptance pending. |
 | 5 | Make storage denial and feature errors recoverable | P1/P2; M | A6 implemented in 2.9.36. A8 verified in the 2.9.37 candidate, pending owner QA | Separate preference fallback from feature-boundary design |
 | 6 | Remove expensive Improv summary and redundant library reads | P2, separate patches | E9 committed in 2.9.29. E8 implemented and browser-verified, owner QA pending | Preserve raw evidence, pairing, integrity checks, and library limits |
-| 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 corrected in the 2.9.35 release candidate, pending owner acceptance. U16 remains open | Nested Escape, initial heading focus, focus return, background inertness |
-| 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U3–U7/U9/U15; source and analytical evidence | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
+| 7 | Repair modal focus and focus after list mutations | P2; M, separate feature patches | U1/U2 corrected in the 2.9.35 release candidate, pending owner acceptance. U16 implemented for the 2.9.44 release candidate, pending owner acceptance | Nested Escape, initial heading focus, focus return, background inertness |
+| 8 | Make visible controls truthful and usable across input methods | P2; S/M then M/L | U15 implemented for the 2.9.44 release candidate. See the UX audit for U3–U7 and U9 | Keyboard/multitouch semantics, color measurement, save lifecycle wording |
 | 9 | Clarify and protect Melody performance evidence | P2, separate behavior decisions | E10 verified in the 2.9.42 release candidate. A10 and U17 remain open. | Remaining decisions cover source-time mapping, uncertainty and pitch-only achievement wording. |
 | 10 | Make existing music and first practice easier to discover | P2 enhancement; S then M | U12/U13: current paths; benefit is a hypothesis | U12 direct entries implemented, pending owner acceptance. U13 starter program remains open. |
 
@@ -107,7 +107,7 @@ Acceptance: summary outputs remain equivalent for overlaps, missing releases, ve
 
 ### 7. Repair focus behavior
 
-U1 and U2 now have a shared native dialog and a production Chromium regression for the initial backwards Tab, nested Study View Escape, background inertness, focus return and small-screen scrolling. Owner screen-reader and physical-device acceptance is pending. U16 still requires work on focus after Rolodex list mutations.
+U1 and U2 now have a shared native dialog and a production Chromium regression for the initial backwards Tab, nested Study View Escape, background inertness, focus return and small-screen scrolling. Owner screen-reader and physical-device acceptance is pending. U16 now restores focus after an acknowledged Rolodex mutation and refreshed listing. A failed write preserves the focused row. Changing focus or filters while waiting takes precedence. An acknowledged removal survives repeated listing failures. Actions requiring a current passage are unavailable until Retry Load succeeds.
 
 Source clusters: Staff Builder's `staff-builder-print-options.tsx`, `staff-builder-print-flow.tsx`, `staff-builder-study-view.tsx`; `practice-session-print-report.tsx`; Piece Practice's `piece-practice-results.tsx` and `rolodex/rolodex-library.tsx`.
 
@@ -117,7 +117,7 @@ Acceptance: initial Tab and Shift+Tab remain inside a modal, including when a he
 
 Source clusters: Free Play and Sequence session components/shared audio controls; `src/components/notation/piano-keyboard.tsx`; `src/hooks/use-mobile-play.ts`; affected styles/tokens; `practice-program-import-dialog.tsx` and owning status presentation.
 
-Start with small independent fixes: hide an unavailable replay option, generate unique IDs even with the retained legacy host, and change “Cancel” to “Close” after a durable save begins. Then address primary-action contrast, virtual piano navigation/touch targets, and browser fullscreen synchronization.
+U15 is implemented for the 2.9.44 release candidate. Weekly Program now distinguishes Cancel from Close during a durable save, reports the outcome after closure and retains a failed submission for review during the mounted library visit. A revision acknowledgment updates the known current revision and preserves deliberate selection and focus even if the follow-up library read fails. The revision-ordering follow-up reconciles the highest acknowledged revision for each program across independent listing and history reads. Both arrival orders passed the Weekly Program regressions. Full verification of the correction passed 5,198 tests in 335 files, and the production Chromium library-keyboard check passed at 1280 and 320 px. Initial U15/U16 release checks passed 272 focused tests in 17 files and 5,196 tests in 335 files in full verification. Production Chromium passed library keyboard, modal focus, installed offline and 2.9.43 upgrade/rollback/return checks. Physical-device and screen-reader acceptance remains pending. The other proposed fixes include hiding an unavailable replay option, generating unique IDs with the retained legacy host, primary-action contrast, virtual piano navigation/touch targets and browser fullscreen synchronization.
 
 Acceptance: every enabled control changes the promised behavior; accessible labels target the intended control; white-text/action colors meet the chosen measured contrast requirement; the piano has a deliberate keyboard entry/navigation model and usable touch range; fullscreen denial/exit retains working inline controls and correct focus. Test physical multi-touch and screen readers separately from unit tests. Do not require fullscreen for the core exercise.
 

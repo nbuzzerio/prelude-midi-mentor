@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RolodexLibrary } from "./rolodex-library";
 import { createEntry } from "./rolodex-model";
 import { testScore } from "../continuous/continuous-test-fixtures";
-import type { RolodexStore } from "./rolodex-types";
+import type { RolodexEntry, RolodexStore } from "./rolodex-types";
 import { createPiecePracticeRun, piecePracticeRunStore } from "../persistence/piece-practice-runs";
 import { createPiecePracticeSession, skipCurrentPiecePracticeTarget } from "../piece-practice-session";
 import { projectStaffBuilderPieceForPractice } from "../piece-practice-projection";
@@ -114,6 +114,117 @@ describe("compact Rolodex library", () => {
     expect((screen.getByText("Practice Now") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Edit eligibility and select Piano explicitly/)).toBeTruthy();
   });
+  it("focuses the heading after pausing the only active passage", async () => {
+    const s = store();
+    vi.mocked(s.list).mockResolvedValueOnce({ entries: [entry], unavailableCount: 0 })
+      .mockResolvedValue({ entries: [{ ...entry, status: "paused" }], unavailableCount: 0 });
+    render(<RolodexLibrary sources={[]} store={s} onExit={vi.fn()} />);
+    const pause = await screen.findByText("Pause");
+    fireEvent.click(screen.getByText("Manage passage")); pause.focus(); fireEvent.click(pause);
+    await screen.findByText("No passages in this view.");
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Practice Rolodex" }));
+    expect(screen.getByRole("status").textContent).toBe("Passage paused. Find it under Paused.");
+  });
+
+  it.each([
+    ["Pause", 0, 1], ["Archive", 1, 2], ["Remove", 2, 1], ["Reactivate", 1, 2], ["Resume", 0, 1],
+  ] as const)("moves focus after %s at index %i to the surviving row %i", async (action, index, next) => {
+    const status = action === "Reactivate" ? "archived" : action === "Resume" ? "paused" : "needs-practice";
+    const original = [0, 1, 2].map(i => ({ ...entry, id: "row-" + i, nickname: "Row " + i, status } as const));
+    let rows: RolodexEntry[] = [...original];
+    const s = store();
+    s.list = async () => ({ entries: rows, unavailableCount: 0 });
+    s.save = async (candidate, expected) => {
+      expect(expected).toBe(original[index].revision);
+      rows = rows.map(row => row.id === candidate.id ? { ...row, status: candidate.status } : row);
+      return { entry: candidate, duplicate: false };
+    };
+    s.remove = async id => { rows = rows.filter(row => row.id !== id); };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<RolodexLibrary sources={[]} store={s} onExit={vi.fn()} />);
+    const filter = screen.getByLabelText<HTMLSelectElement>("Status filter");
+    if (status !== "needs-practice") fireEvent.change(filter, { target: { value: status } });
+    const row = (await screen.findByRole("heading", { name: "Row " + index })).closest("li")!;
+    fireEvent.click(within(row).getByText("Manage passage"));
+    const opener = within(row).getByText(action);
+    opener.focus(); fireEvent.click(opener);
+    await waitFor(() => expect(row.isConnected).toBe(false));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Manage passage Row " + next);
+    expect(filter.value).toBe(status === "needs-practice" ? "active" : status);
+    expect(rows.filter(row => row.id !== original[index].id)).toEqual(original.filter((_, i) => i !== index));
+  });
+
+  it.each(["stay", "move focus", "change filter", "leave"])("waits for both save and list acknowledgments with user intent to %s", async intent => {
+    const s = store();
+    let acknowledge!: () => void, refresh!: () => void;
+    s.save = vi.fn<RolodexStore["save"]>(candidate => new Promise(resolve => { acknowledge = () => resolve({ entry: candidate, duplicate: false }); }));
+    vi.mocked(s.list).mockImplementationOnce(async () => ({ entries: [entry], unavailableCount: 0 }))
+      .mockImplementationOnce(() => new Promise(resolve => { refresh = () => resolve({ entries: [{ ...entry, status: "paused" }], unavailableCount: 0 }); }));
+    let guard: (() => boolean) | null = null;
+    const view = render(<RolodexLibrary sources={[]} store={s} onExit={vi.fn()} onGuardChange={next => { guard = next; }} />);
+    fireEvent.click(await screen.findByText("Manage passage"));
+    const filter = screen.getByLabelText("Status filter");
+    fireEvent.change(filter, { target: { value: "all" } });
+    const pause = screen.getByText("Pause");
+    pause.focus(); fireEvent.click(pause); fireEvent.click(pause);
+    expect(s.save).toHaveBeenCalledTimes(1); expect(guard!()).toBe(false);
+    expect(document.activeElement).toBe(pause);
+    expect(screen.queryByText("Passage paused.", { exact: false })).toBeNull();
+    await act(async () => acknowledge());
+    expect(document.activeElement).toBe(pause); expect(guard!()).toBe(false);
+    if (intent === "move focus") screen.getByText("Filter passages").focus();
+    if (intent === "change filter") { filter.focus(); fireEvent.change(filter, { target: { value: "active" } }); }
+    if (intent === "leave") {
+      view.unmount(); render(<button>Destination</button>); screen.getByText("Destination").focus();
+    }
+    await act(async () => refresh());
+    if (intent === "stay") expect(document.activeElement).toBe(screen.getByText("Resume"));
+    if (intent === "move focus") expect(document.activeElement).toBe(screen.getByText("Filter passages"));
+    if (intent === "change filter") expect(document.activeElement).toBe(filter);
+    if (intent === "leave") expect(document.activeElement).toBe(screen.getByText("Destination"));
+    else expect(guard!()).toBe(true);
+  });
+
+  it("reports a committed removal separately from a failed list refresh and retries only the read", async () => {
+    const s = store();
+    vi.mocked(s.list).mockResolvedValueOnce({ entries: [entry], unavailableCount: 0 }).mockRejectedValueOnce(Error("read failed")).mockRejectedValueOnce(Error("read failed again"))
+      .mockResolvedValue({ entries: [], unavailableCount: 0 });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<RolodexLibrary sources={[]} store={s} onExit={vi.fn()} />);
+    fireEvent.click(await screen.findByText("Manage passage"));
+    const remove = screen.getByText("Remove"); remove.focus(); fireEvent.click(remove);
+    expect((await screen.findByRole("alert")).textContent).toContain("Passage removed. The list could not refresh.");
+    for (const label of ["Practice Now", "Edit Range / Settings", "Export Passage", "Export Rolodex"]) expect(screen.getByText(label)).toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(remove);
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(remove); expect(s.remove).toHaveBeenCalledTimes(1);
+    const retry = screen.getByText("Retry Load"); retry.focus(); fireEvent.click(retry);
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("false"));
+    expect(screen.getByRole("alert").textContent).toContain("Passage removed.");
+    expect(document.activeElement).toBe(retry); fireEvent.click(retry);
+    await screen.findByText("No passages in this view.");
+    expect(screen.getByRole("status").textContent).toBe("Passage removed.");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(s.remove).toHaveBeenCalledTimes(1); expect(s.list).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the failed opener focused and reloads a competing revision without replaying its write", async () => {
+    const s = store();
+    vi.mocked(s.save).mockRejectedValueOnce(Error("This passage changed in another tab. Reload before editing."));
+    vi.mocked(s.list).mockResolvedValueOnce({ entries: [entry], unavailableCount: 0 })
+      .mockResolvedValue({ entries: [{ ...entry, nickname: "Concurrent revision", revision: entry.revision + 1 }], unavailableCount: 0 });
+    render(<RolodexLibrary sources={[]} store={s} onExit={vi.fn()} />);
+    fireEvent.click(await screen.findByText("Manage passage"));
+    const pause = screen.getByText("Pause"); pause.focus(); fireEvent.click(pause);
+    expect((await screen.findByRole("alert")).textContent).toContain("changed in another tab");
+    expect(document.activeElement).toBe(pause); expect(screen.queryByRole("status")).toBeNull();
+    const reload = screen.getByText("Reload passages"); reload.focus(); fireEvent.click(reload);
+    await screen.findByRole("heading", { name: "Concurrent revision" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Manage passage Concurrent revision");
+    expect(s.save).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves failed changes and retries the exact mutation", async () => {
     const s = store(), save = vi.fn<RolodexStore["save"]>().mockRejectedValueOnce(Error("Quota failed")).mockImplementation(async e => ({ entry: e, duplicate: false }));
     s.save = save;
@@ -121,7 +232,7 @@ describe("compact Rolodex library", () => {
     await screen.findByText("Prioritize"); fireEvent.click(screen.getByText("Prioritize"));
     await screen.findByText("Quota failed");
     fireEvent.click(screen.getByText("Retry Rolodex Change"));
-    await screen.findByText("Passage updated locally.");
+    await screen.findByText("Passage prioritized.");
     expect(save.mock.calls[1]![0]).toBe(save.mock.calls[0]![0]);
   });
   it("requires explicit confirmation before removal", async () => {

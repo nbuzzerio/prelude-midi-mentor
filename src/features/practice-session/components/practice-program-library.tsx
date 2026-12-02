@@ -1,9 +1,9 @@
 import { FeatureBoundary } from "@/components/feature-boundary";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
-import { IndexedDbPracticePrograms } from "../persistence/practice-program-indexeddb";
+import { IndexedDbPracticePrograms, type ProgramImportReview } from "../persistence/practice-program-indexeddb";
 import type { PracticeProgramRevision } from "../practice-program-types";
-import PracticeProgramImportDialog, { type PracticeProgramStore } from "./practice-program-import-dialog";
+import PracticeProgramImportDialog, { type PracticeProgramStore, type ProgramSubmission } from "./practice-program-import-dialog";
 import PracticeProgramPreview from "./practice-program-preview";
 import WeeklyPracticeGuideDialog from "./weekly-practice-guide-dialog";
 import PracticeProgramPractice from "./practice-program-practice";
@@ -19,6 +19,18 @@ import type { RolodexEntry, RolodexStore } from "../../piece-practice/rolodex/ro
 const createBrowserStore = () => new IndexedDbPracticePrograms();
 const ignoreBusy = () => {};
 const wallNow = () => Date.now();
+// The head listing and immutable revision history are read in separate transactions.
+function reconcileProgramHeads(previous: readonly PracticeProgramRevision[], listing: readonly PracticeProgramRevision[], acknowledged?: PracticeProgramRevision) {
+  const heads = new Map(listing.map(program => [program.programId, program]));
+  if (acknowledged && acknowledged.revision > (heads.get(acknowledged.programId)?.revision ?? 0)) {
+    heads.set(acknowledged.programId, acknowledged);
+  }
+  for (const known of previous) {
+    const listed = heads.get(known.programId);
+    if (listed && known.revision > listed.revision) heads.set(known.programId, known);
+  }
+  return [...heads.values()].sort((left, right) => left.programId.localeCompare(right.programId));
+}
 export default function PracticeProgramLibrary({ createStore = createBrowserStore, active = true, onBusyChange = ignoreBusy, onInputChange = ignoreBusy, children, preferenceStorage = browserLessonStorage, now = wallNow, repertoireStore = rolodexStore }: Readonly<{
   createStore?: () => PracticeProgramStore; active?: boolean; onBusyChange?: (busy: boolean) => void; onInputChange?: (active: boolean) => void;
   children?: ReactNode; preferenceStorage?: () => PracticeSessionStorage; now?: () => number;
@@ -32,6 +44,8 @@ export default function PracticeProgramLibrary({ createStore = createBrowserStor
   const [selected, setSelected] = useState<PracticeProgramRevision | null>(null);
   const [error, setError] = useState(""); const [status, setStatus] = useState(""); const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<"import" | "guide" | null>(null);
+  const [submission, setSubmission] = useState<ProgramSubmission | null>(null);
+  const saving = useRef(false);
   const [importStore, setImportStore] = useState<PracticeProgramStore | null>(null);
   const [practice, setPractice] = useState<Readonly<{ program: PracticeProgramRevision; startIds?: readonly string[]; notice?: string; repertoire?: LessonRepertoire }> | null>(null);
   const [repertoirePreference, setRepertoirePreference] = useState(() => loadRepertoirePreference(preferenceStorage));
@@ -136,17 +150,51 @@ export default function PracticeProgramLibrary({ createStore = createBrowserStor
       if (current()) { launchLock.current = false; setLaunching(false); setLessonLoading(false); }
     }
   };
+  const listingGeneration = useRef(0);
   const load = async (programId?: string) => {
     const store = owner.current; if (!store) return;
+    const listingToken = ++listingGeneration.current;
     const token = ++generation.current; setBusy(true); setError("");
     try {
       const list = await store.list(); const history = programId ? await store.revisions(programId) : [];
       if (owner.current !== store || generation.current !== token) return;
-      setPrograms(list); setRevisions(history); setSelected(programId ? history.at(-1) ?? null : null);
-      if (!list.length) setStatus("No saved weekly programs. Import a schema-2 definition to get started.");
+      const latest = history.at(-1);
+      const currentListing = listingGeneration.current === listingToken;
+      setPrograms(previous => reconcileProgramHeads(previous, currentListing ? list : previous, latest));
+      setRevisions(history); setSelected(latest ?? null);
+      if (currentListing && !list.length && !latest) setStatus("No saved weekly programs. Import a schema-2 definition to get started.");
     } catch (failure) { if (owner.current === store && generation.current === token) setError(failure instanceof Error ? failure.message : "Saved programs could not be loaded. Existing data is unchanged."); }
     finally { if (owner.current === store && generation.current === token) setBusy(false); }
   };
+  const saveImport = async (review: ProgramImportReview, confirmed: boolean, text: string) => {
+    const store = owner.current;
+    if (!store || store !== importStore || saving.current) return;
+    saving.current = true; setSubmission({ text, error: null }); setStatus(""); setError("");
+    try {
+      const saved = await store.save(review.candidate, review.currentRevision, confirmed);
+      if (store !== owner.current) return;
+      saving.current = false;
+      setSubmission(null);
+      // Keep the acknowledged revision available even if the separate listing read fails.
+      setPrograms(previous => reconcileProgramHeads(previous, previous, saved.candidate));
+      setDialog(open => open === "import" ? null : open);
+      setStatus(saved.kind === "identical" ? "This program revision was already saved; nothing changed." : `Saved “${saved.candidate.program.title}”, revision ${saved.candidate.revision}. Earlier revisions are retained.`);
+      setRefresh(value => value + 1);
+      const listingToken = ++listingGeneration.current;
+      try {
+        const list = await store.list();
+        if (owner.current === store && listingGeneration.current === listingToken) setPrograms(previous => reconcileProgramHeads(previous, list));
+      } catch (failure) {
+        if (owner.current === store && listingGeneration.current === listingToken) setError(failure instanceof Error ? failure.message : "Saved programs could not be refreshed. Choose View saved programs to retry.");
+      }
+    } catch (failure) {
+      saving.current = false;
+      if (owner.current === store) setSubmission({ text, error: failure instanceof Error ? failure.message : "Program save failed. Review the definition and retry." });
+    }
+  };
+  const currentProgram = selected && programs.find(program => program.programId === selected.programId);
+  const visibleRevisions = currentProgram && !revisions.some(value => value.revision === currentProgram.revision)
+    ? [...revisions, currentProgram] : revisions;
   const close = () => { const previous = dialog; setDialog(null); (previous === "guide" ? guideButton : importButton).current?.focus(); };
   return <>
     {practice && <FeatureBoundary name="Weekly practice" active={active} allowRetry={false} exitLabel="Return to programs" onExit={() => setPractice(null)}
@@ -197,13 +245,16 @@ export default function PracticeProgramLibrary({ createStore = createBrowserStor
       <button className="min-h-11 rounded border border-zinc-600 px-4" onClick={() => setDialog("guide")} ref={guideButton} type="button">Weekly Program AI Guide</button>
       <button className="min-h-11 rounded border border-zinc-600 px-4 disabled:opacity-40" disabled={busy} onClick={() => void load()} type="button">View saved programs</button>
     </div>
+    {dialog !== "import" && submission && (submission.error
+      ? <p role="alert">{submission.error} Open Import Weekly Program to review the retained definition and retry.</p>
+      : <p role="status">Saving weekly program…</p>)}
     {error && <p className="break-words text-red-300" role="alert">{error}</p>}
     {status && <p className="text-sm text-zinc-300" role="status">{status}</p>}
     {busy && <p role="status">Loading definitions…</p>}
     {!!programs.length && <ul className="flex flex-wrap gap-2">{programs.map(value => <li key={value.programId}><button className="min-h-11 break-words rounded bg-zinc-800 px-3 py-2 text-left disabled:opacity-40" disabled={busy} onClick={() => void load(value.programId)} type="button">{value.program.title} · Revision {value.revision}</button></li>)}</ul>}
-    {selected && <><label className="block">Saved revision<select className="ml-2 min-h-11 max-w-full rounded border border-zinc-600 bg-zinc-900 px-3" onChange={event => setSelected(revisions.find(value => value.revision === Number(event.target.value)) ?? null)} value={selected.revision}>{revisions.map(value => <option key={value.revision} value={value.revision}>Revision {value.revision}</option>)}</select></label><PracticeProgramPreview value={selected} /></>}
-    {dialog === "import" && importStore && <PracticeProgramImportDialog onClose={close} onSaved={message => { close(); setStatus(message); setRefresh(value => value + 1); void load(); }} store={importStore} />}
+    {selected && <><label className="block">Saved revision<select className="ml-2 min-h-11 max-w-full rounded border border-zinc-600 bg-zinc-900 px-3" onChange={event => setSelected(visibleRevisions.find(value => value.revision === Number(event.target.value)) ?? null)} value={selected.revision}>{visibleRevisions.map(value => <option key={value.revision} value={value.revision}>Revision {value.revision}</option>)}</select></label><PracticeProgramPreview value={selected} /></>}
+    {dialog === "import" && importStore && <PracticeProgramImportDialog onClose={close} onSubmit={saveImport} submission={submission} store={importStore} />}
     {dialog === "guide" && <WeeklyPracticeGuideDialog onClose={close} version={2} />}
-    {selected && <button className="min-h-11 rounded bg-sky-500 px-4 font-semibold" onClick={() => setPractice({ program: revisions.at(-1)! })} type="button">Practice current revision</button>}
+    {currentProgram && <button className="min-h-11 rounded bg-sky-500 px-4 font-semibold" onClick={() => setPractice({ program: currentProgram })} type="button">Practice current revision</button>}
   </section></details></>;
 }
