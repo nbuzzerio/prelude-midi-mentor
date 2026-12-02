@@ -511,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.44 release candidate
+## Current Status — v2.9.45 release candidate
 
-The application version is **2.9.44**, derived from `package.json`. What’s New entry 39 reads “Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library.”
+The application version is **2.9.45**, derived from `package.json`. What’s New entry 40 reads “Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one.”
 
 If a Rolodex write succeeds but the listing cannot refresh, **Retry Load** reads the passages again. Weekly Program keeps a failed submission available to review while its library stays mounted. Physical-device and screen-reader acceptance for these changes is pending.
 

@@ -872,12 +872,7 @@ export default function SequenceSession({
           <div className="flex flex-col gap-4">
             <FeedbackVolumeControl />
 
-            <InstrumentVolumeControl
-              onReplayCorrectVirtualChordsChange={() => {
-                // Sequence Mode does not currently replay chords.
-              }}
-              replayCorrectVirtualChords={false}
-            />
+            <InstrumentVolumeControl showReplayCompletedChords={false} />
           </div>
 
           {!practiceSessionMode && <SequenceControls

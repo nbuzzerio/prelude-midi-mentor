@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--library-keyboard")) {
+  if (flags.includes("--audio-controls")) {
+    const { verifyAudioControls } = await import("./audio-controls.mjs");
+    await verifyAudioControls({ tab, until, baseline });
+  } else if (flags.includes("--library-keyboard")) {
     const { verifyLibraryKeyboard } = await import("./library-keyboard.mjs");
     await verifyLibraryKeyboard({ tab, until, score });
   } else if (flags.includes("--pitch-integrity")) {

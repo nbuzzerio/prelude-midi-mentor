@@ -33,7 +33,9 @@ describe("StaffBuilderScoreToolbar", () => {
     const volume = screen.getByRole("button", { name: "Instrument volume, 50 percent" });
     fireEvent.click(volume);
     expect(volume.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByLabelText("Instrument volume")).toBeTruthy();
+    const panel = document.getElementById(volume.getAttribute("aria-controls")!);
+    expect(panel?.querySelector("input")).toBe(screen.getByRole("slider", { name: "Instrument volume" }));
+    expect(screen.queryByRole("checkbox", { name: /Replay completed chords/ })).toBeNull();
   });
 
   it("offers accessible measure-relative insertion actions and applies the shared lock", () => {

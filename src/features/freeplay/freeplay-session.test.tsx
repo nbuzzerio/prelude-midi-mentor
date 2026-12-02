@@ -29,10 +29,6 @@ vi.mock("@/lib/audio/grand-piano", () => ({
   playGrandPianoNote: mocks.playGrandPianoNote,
 }));
 
-vi.mock("@/components/audio/instrument-volume-control", () => ({
-  default: () => <div>Instrument volume</div>,
-}));
-
 vi.mock("@/components/midi/midi-status", () => ({
   default: () => <div>MIDI status</div>,
 }));
@@ -133,6 +129,12 @@ function renderInteractiveSession() {
 }
 
 describe("FreeplaySession notation settings", () => {
+  it("offers instrument volume without chord replay", () => {
+    renderSession();
+    expect(screen.getByRole("slider", { name: "Instrument volume" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /replay completed chords/i })).toBeNull();
+  });
+
   it("keeps playing with the open setup after Reset and remembers new edits only after reopening", () => {
     const open = () => render(<StandalonePreferences.Provider value={true}><FreeplaySession isFocusMode={false} onToggleFocusMode={vi.fn()} /></StandalonePreferences.Provider>);
     const edit = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });

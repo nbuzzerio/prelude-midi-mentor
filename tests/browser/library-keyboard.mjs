@@ -74,11 +74,12 @@ export async function verifyLibraryKeyboard({ tab, until, score }) {
       instructions: "Read two notes.", week: { startsOn: "sunday", datePolicy: "local-at-attempt-start" },
       exercises: [{ id: "notes", type: "note-recognition", label: "Read notes", staff: "treble", noteCategories: ["naturals"], showTargetName: true, target: { correctAnswers: 2 } }],
       suggestedRotation: [{ day: "monday", exerciseIds: ["notes"] }] });
-    await evaluate(text => {
+    const pasteDefinition = text => evaluate(text => {
       const field = document.querySelector("dialog textarea");
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(field, text);
       field.dispatchEvent(new Event("input", { bubbles: true }));
     }, text);
+    await pasteDefinition(text);
     await activate("Validate and preview"); await waitText(title);
     // Keep a native competing transaction open until the dialog has closed and reopened.
     await evaluate(async abortSave => {
@@ -117,7 +118,34 @@ export async function verifyLibraryKeyboard({ tab, until, score }) {
       await activate("Validate and preview"); await activate("Save program");
     }
     await activate(title + " · Revision 1"); await waitText("Saved revision");
+    await until(() => evaluate(title => document.querySelector('[aria-label="Weekly program definition"] h3')?.textContent === title, title), "selected program history");
     assert.equal(await evaluate(() => [...document.querySelectorAll("select")].find(el => el.parentElement.textContent.includes("Saved revision")).options.length), 1);
+    for (const revision of [2, 3]) {
+      await activate("Import Weekly Program");
+      await pasteDefinition(JSON.stringify({ ...JSON.parse(text), revision, instructions: "Exercise instructions " + revision }));
+      await activate("Validate and preview");
+      await waitText("Make revision " + revision + " current");
+      await evaluate(() => document.querySelector("dialog input[type=checkbox]").click());
+      await activate("Save program");
+      await waitText(title + " · Revision " + revision);
+      if (revision === 2) {
+        await evaluate(() => {
+          const select = [...document.querySelectorAll("label")].find(el => el.textContent.startsWith("Saved revision")).control;
+          select.value = "2";
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      }
+    }
+    assert.deepEqual(await evaluate(() => {
+      const select = [...document.querySelectorAll("label")].find(el => el.textContent.startsWith("Saved revision")).control;
+      return [select.value, ...[...select.options].map(option => option.value)];
+    }), ["2", "1", "2", "3"]);
+    await waitText("Exercise instructions 2");
+    await activate("Practice current revision");
+    await waitText("Manual V2 practice");
+    assert.ok(await evaluate(title => [...document.querySelectorAll("h2,h3")].find(el => el.textContent === "Manual V2 practice").parentElement.textContent.includes(title + " · Revision 3"), title));
+    await activate("Back to definitions");
+    console.log(width, "px: retained revision 2 preview and launched revision 3");
     console.log(width, "px: focused empty Rolodex, native modal Close/Escape and opener return, retained save", width === 320 ? "abort and retry" : "acknowledgment");
   }
 }

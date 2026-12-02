@@ -81,6 +81,35 @@ describe("weekly program foundation interface", () => {
     expect((await createStore().list()).map(p => p.programId)).toEqual(["other-program", "piano-foundations"]);
     expect(await createStore().revisions("piano-foundations")).toHaveLength(1);
   });
+  it("keeps successive imports selectable while practice uses the latest acknowledged revision", async () => {
+    const { createStore } = fixture(), store = createStore();
+    const first = validatePracticeProgram(WEEKLY_PROGRAM_EXAMPLE);
+    if (!first.ok) throw Error("fixture");
+    await store.save(first.value, null);
+    render(<PracticeProgramLibrary createStore={() => store} />);
+    fireEvent.click(screen.getByText("View saved programs"));
+    fireEvent.click(await screen.findByRole("button", { name: /Flexible foundations .* Revision 1/ }));
+    const selector = await screen.findByRole("combobox", { name: "Saved revision" });
+    for (const revision of [2, 3]) {
+      fireEvent.click(screen.getByText("Import Weekly Program"));
+      paste({ ...WEEKLY_PROGRAM_EXAMPLE, revision, instructions: "Instructions " + revision });
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByText("Validate and preview"));
+      fireEvent.click(await dialog.findByRole("checkbox"));
+      fireEvent.click(dialog.getByText("Save program"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      if (revision === 2) fireEvent.change(selector, { target: { value: "2" } });
+    }
+    expect(within(selector).getAllByRole("option").map(el => el.textContent)).toEqual(["Revision 1", "Revision 2", "Revision 3"]);
+    expect(selector).toHaveProperty("value", "2");
+    for (const revision of [3, 2]) {
+      fireEvent.change(selector, { target: { value: String(revision) } });
+      expect(within(screen.getByRole("region", { name: "Weekly program definition" })).getByText("Instructions " + revision)).toBeTruthy();
+    }
+    fireEvent.click(screen.getByText("Practice current revision"));
+    expect((await screen.findByRole("heading", { name: "Manual V2 practice" })).parentElement?.textContent).toContain("Revision 3");
+  });
+
   it("launches the revision another writer committed between the listing and history reads", async () => {
     const { createStore } = fixture(), reader = createStore(), writer = createStore();
     const first = validatePracticeProgram(WEEKLY_PROGRAM_EXAMPLE);
@@ -107,14 +136,20 @@ describe("weekly program foundation interface", () => {
     writer.close();
   });
 
-  it("keeps the newer listed revision when an earlier history response arrives after the save refresh", async () => {
+  it.each(["first load", "same program", "different program"])("keeps acknowledged revisions through a delayed history read (%s)", async initial => {
     const { createStore } = fixture(), store = createStore();
     const first = validatePracticeProgram(WEEKLY_PROGRAM_EXAMPLE);
-    if (!first.ok) throw Error("fixture");
+    const other = validatePracticeProgram({ ...WEEKLY_PROGRAM_EXAMPLE, programId: "other", title: "Other program" });
+    if (!first.ok || !other.ok) throw Error("fixture");
     await store.save(first.value, null);
+    await store.save(other.value, null);
     render(<PracticeProgramLibrary createStore={() => store} />);
     fireEvent.click(screen.getByText("View saved programs"));
     const program = await screen.findByText("Flexible foundations · Revision 1");
+    if (initial !== "first load") {
+      fireEvent.click(initial === "same program" ? program : screen.getByText("Other program · Revision 1"));
+      await screen.findByRole("combobox", { name: "Saved revision" });
+    }
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     const revisions = store.revisions.bind(store);
@@ -128,21 +163,42 @@ describe("weekly program foundation interface", () => {
     fireEvent.click(program);
     await snapshotReady;
     const opener = screen.getByRole("button", { name: "Import Weekly Program" });
-    fireEvent.click(opener); paste({ ...WEEKLY_PROGRAM_EXAMPLE, revision: 2 }); await preview();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox"));
     const list = vi.spyOn(store, "list");
-    fireEvent.click(screen.getByText("Save program"));
-    await screen.findByText("Flexible foundations · Revision 2");
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
-    await expect(list.mock.results[0].value).resolves.toMatchObject([{ programId: first.value.programId, revision: 2 }]);
+    for (const revision of [2, 3]) {
+      fireEvent.click(opener); paste({ ...WEEKLY_PROGRAM_EXAMPLE, revision, instructions: "Imported revision " + revision });
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByText("Validate and preview"));
+      fireEvent.click(await dialog.findByRole("checkbox"));
+      fireEvent.click(dialog.getByText("Save program"));
+      await screen.findByText("Flexible foundations · Revision " + revision);
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(revision - 1));
+      await expect(list.mock.results.at(-1)!.value).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ programId: first.value.programId, revision })]));
+      if (initial === "same program" && revision === 2) {
+        fireEvent.change(screen.getByLabelText("Saved revision"), { target: { value: "2" } });
+      }
+      if (initial === "different program") {
+        expect(within(screen.getByLabelText("Saved revision")).getAllByRole("option")).toHaveLength(1);
+        expect(screen.getByRole("heading", { name: "Other program" })).toBeTruthy();
+      }
+    }
     opener.focus();
     await act(async () => release());
     const selector = screen.getByRole("combobox", { name: "Saved revision" });
     expect(document.activeElement).toBe(opener);
-    expect(selector).toHaveProperty("value", "1");
-    expect(within(selector).getAllByRole("option").map(option => option.textContent)).toEqual(["Revision 1", "Revision 2"]);
+    expect(within(selector).getAllByRole("option").map(option => option.textContent)).toEqual(["Revision 1", "Revision 2", "Revision 3"]);
+    expect(selector).toHaveProperty("value", initial === "same program" ? "2" : "1");
+    for (const revision of [3, 2, 1]) {
+      fireEvent.change(selector, { target: { value: String(revision) } });
+      const detail = within(screen.getByRole("region", { name: "Weekly program definition" }));
+      expect(detail.getByRole("heading", { name: "Flexible foundations" })).toBeTruthy();
+      if (revision > 1) expect(detail.getByText("Imported revision " + revision)).toBeTruthy();
+    }
     fireEvent.click(screen.getByText("Practice current revision"));
-    expect((await screen.findByRole("heading", { name: "Manual V2 practice" })).parentElement?.textContent).toContain("Flexible foundations · Revision 2");
+    expect((await screen.findByRole("heading", { name: "Manual V2 practice" })).parentElement?.textContent).toContain("Flexible foundations · Revision 3");
+    fireEvent.click(screen.getByText("Back to definitions"));
+    fireEvent.click(screen.getByText("Other program · Revision 1"));
+    await screen.findByRole("heading", { name: "Other program" });
+    expect(within(screen.getByLabelText("Saved revision")).getAllByRole("option")).toHaveLength(1);
   });
 
   it.each([false, true])("reconciles a newer commit while preserving the viewed revision and focus (switch programs %s)", async switchProgram => {

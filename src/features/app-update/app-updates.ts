@@ -400,6 +400,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library.",
   ],
+}, {
+  id: "2026-12-02-audio-controls",
+  sequence: 40,
+  title: "What's New in Prelude v2.9.45",
+  date: "2026-12-02",
+  version: "2.9.45",
+  changes: [
+    "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

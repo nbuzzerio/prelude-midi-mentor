@@ -1,11 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import {
   getInstrumentVolume,
   setInstrumentVolume,
   subscribeInstrumentVolume,
 } from "@/lib/audio/instrument-volume";
 
-type InstrumentVolumeControlProps = (
+type InstrumentVolumeControlProps =
   | Readonly<{
       onReplayCorrectVirtualChordsChange: (enabled: boolean) => void;
       replayCorrectVirtualChords: boolean;
@@ -15,13 +15,12 @@ type InstrumentVolumeControlProps = (
       onReplayCorrectVirtualChordsChange?: never;
       replayCorrectVirtualChords?: never;
       showReplayCompletedChords: false;
-    }>) & Readonly<{
-      inputId?: string;
     }>;
 
 export default function InstrumentVolumeControl(
   props: InstrumentVolumeControlProps,
 ) {
+  const inputId = useId();
   const volumePercent = Math.round(useSyncExternalStore(
     subscribeInstrumentVolume,
     getInstrumentVolume,
@@ -39,7 +38,7 @@ export default function InstrumentVolumeControl(
       <div className="flex items-center justify-between gap-4">
         <label
           className="text-sm font-semibold text-white"
-          htmlFor={props.inputId ?? "instrument-volume"}
+          htmlFor={inputId}
         >
           Instrument volume
         </label>
@@ -51,7 +50,7 @@ export default function InstrumentVolumeControl(
 
       <input
         className="mt-3 w-full cursor-pointer"
-        id={props.inputId ?? "instrument-volume"}
+        id={inputId}
         max="100"
         min="0"
         onChange={handleVolumeChange}

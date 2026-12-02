@@ -291,12 +291,7 @@ export default function FreeplaySession({
         />
 
         <div className="w-full">
-          <InstrumentVolumeControl
-            onReplayCorrectVirtualChordsChange={() => {
-              // Free Play does not use automatic chord replay.
-            }}
-            replayCorrectVirtualChords={false}
-          />
+          <InstrumentVolumeControl showReplayCompletedChords={false} />
         </div>
       </div>
     </div>

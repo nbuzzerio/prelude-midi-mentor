@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { getFeedbackVolume, setFeedbackVolume } from "@/lib/audio/feedback";
 
 export default function FeedbackVolumeControl() {
+  const inputId = useId();
   const [volumePercent, setVolumePercent] = useState(() =>
     Math.round(getFeedbackVolume() * 100),
   );
@@ -18,7 +19,7 @@ export default function FeedbackVolumeControl() {
       <div className="flex items-center justify-between gap-4">
         <label
           className="text-sm font-semibold text-white"
-          htmlFor="feedback-volume"
+          htmlFor={inputId}
         >
           Feedback volume
         </label>
@@ -30,7 +31,7 @@ export default function FeedbackVolumeControl() {
 
       <input
         className="mt-3 w-full cursor-pointer"
-        id="feedback-volume"
+        id={inputId}
         max="100"
         min="0"
         onChange={handleVolumeChange}

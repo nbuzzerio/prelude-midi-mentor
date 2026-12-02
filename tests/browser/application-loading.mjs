@@ -428,6 +428,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing." },
     { version: "2.9.44", id: "2026-12-01-library-keyboard", sequence: 39,
       announcement: "Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library." },
+    { version: "2.9.45", id: "2026-12-02-audio-controls", sequence: 40,
+      announcement: "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

@@ -151,20 +151,30 @@ export default function PracticeProgramLibrary({ createStore = createBrowserStor
     }
   };
   const listingGeneration = useRef(0);
+  const pendingHistory = useRef<{ programId: string; saved: Map<number, PracticeProgramRevision> } | null>(null);
   const load = async (programId?: string) => {
     const store = owner.current; if (!store) return;
     const listingToken = ++listingGeneration.current;
     const token = ++generation.current; setBusy(true); setError("");
+    const reading = programId ? { programId, saved: new Map<number, PracticeProgramRevision>() } : null;
+    pendingHistory.current = reading;
     try {
       const list = await store.list(); const history = programId ? await store.revisions(programId) : [];
       if (owner.current !== store || generation.current !== token) return;
       const latest = history.at(-1);
       const currentListing = listingGeneration.current === listingToken;
       setPrograms(previous => reconcileProgramHeads(previous, currentListing ? list : previous, latest));
-      setRevisions(history); setSelected(latest ?? null);
+      const known = new Map(history.map(revision => [revision.revision, revision]));
+      for (const revision of reading?.saved.values() ?? []) known.set(revision.revision, revision);
+      setRevisions([...known.values()].sort((a, b) => a.revision - b.revision));
+      // A selection made during this read still belongs to the requested program.
+      setSelected(viewed => viewed && viewed !== selected && viewed.programId === programId ? viewed : latest ?? null);
       if (currentListing && !list.length && !latest) setStatus("No saved weekly programs. Import a schema-2 definition to get started.");
     } catch (failure) { if (owner.current === store && generation.current === token) setError(failure instanceof Error ? failure.message : "Saved programs could not be loaded. Existing data is unchanged."); }
-    finally { if (owner.current === store && generation.current === token) setBusy(false); }
+    finally {
+      if (pendingHistory.current === reading) pendingHistory.current = null;
+      if (owner.current === store && generation.current === token) setBusy(false);
+    }
   };
   const saveImport = async (review: ProgramImportReview, confirmed: boolean, text: string) => {
     const store = owner.current;
@@ -177,6 +187,13 @@ export default function PracticeProgramLibrary({ createStore = createBrowserStor
       setSubmission(null);
       // Keep the acknowledged revision available even if the separate listing read fails.
       setPrograms(previous => reconcileProgramHeads(previous, previous, saved.candidate));
+      const reading = pendingHistory.current;
+      if (reading?.programId === saved.candidate.programId) reading.saved.set(saved.candidate.revision, saved.candidate);
+      setRevisions(history => {
+        const revision = saved.candidate;
+        if (history[0]?.programId !== revision.programId || history.some(item => item.revision === revision.revision)) return history;
+        return [...history, revision].sort((a, b) => a.revision - b.revision);
+      });
       setDialog(open => open === "import" ? null : open);
       setStatus(saved.kind === "identical" ? "This program revision was already saved; nothing changed." : `Saved “${saved.candidate.program.title}”, revision ${saved.candidate.revision}. Earlier revisions are retained.`);
       setRefresh(value => value + 1);

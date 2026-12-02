@@ -78,19 +78,34 @@ During the dialog inventory, Continuous Tempo results and the lesson print docum
 
 ### U3 — Medium: Two modes expose a checkbox that cannot change
 
-Free Play (`freeplay-session.tsx:285`) and Sequences (`sequence-session.tsx:870`) pass `false` and no-op handlers to “Replay completed chords.” `instrument-volume-control.tsx:67` displays the checkbox unless explicitly hidden.
+**Verified for the 2.9.45 release candidate, pending owner QA.** On committed 2.9.44, clicking Replay completed chords in Free Play or Sequences left it unchecked. Both now use the shared volume-only presentation. A Flashcards regression completes a virtual triad with replay enabled and disabled and checks the actual chord playback call.
 
-**Recommendation:** use the existing `showReplayCompletedChords={false}` capability in these modes. This removes an inoperative control; it does not introduce new replay behavior. The “correct answer” description is also inappropriate in ungraded Free Play.
-
-**Acceptance:** checkbox absent in unsupported contexts, working unchanged in supported contexts, volume still available and labeled.
+| Shared audio-control consumer | Instrument volume | Feedback volume | Replay setting |
+| --- | --- | --- | --- |
+| Free Play | Yes | | |
+| Sequences, standalone and hosted | Yes | Yes | |
+| Flashcards, standalone | Yes | Yes | Replay completed chords |
+| Flashcards, hosted | Yes | Yes | Supplied by the exercise configuration |
+| Ear Training, standalone and hosted | Yes | Yes | |
+| Staff Builder score toolbar | In volume disclosure | | |
 
 ### U4 — Medium: Retained legacy sessions can create duplicate audio-control IDs
 
-The active legacy V1 Practice Session host remains mounted while hidden (`App.tsx:245`). Shared controls default to fixed `instrument-volume` and `feedback-volume` IDs (`instrument-volume-control.tsx:42,54`; `feedback-volume-control.tsx:21,33`). Entering a standalone mode can render another copy.
+**Verified for the 2.9.45 release candidate, pending owner QA.** With a legacy Flashcards exercise retained on 2.9.44, Chromium resolved Free Play’s instrument label and Ear Training’s instrument and feedback labels to hidden sliders. Each slider now generates its ID with React `useId`. Staff Builder’s volume disclosure also owns its panel ID.
 
-**Recommendation:** generate per-instance IDs, preserving deliberate overrides only when necessary. A visible label should never resolve to the earlier hidden control.
+At 1280 px, production Chromium checked each visible label’s native control, accessible slider name, focus, arrow-key adjustment, pointer adjustment and percentage feedback. At 360 px, Free Play and Sequences exposed labeled sliders within the viewport. StrictMode coverage checks concurrent instances and stable IDs after rerender. The legacy MIDI regression credited the first fresh attack on return and retained the exercise over twenty round trips. Blocked-storage and installed offline checks passed.
 
-**Acceptance:** run a legacy V1 Flashcards/Sequences/Ear Training exercise, switch to a standalone mode, and inspect unique IDs, accessible slider names, and label focus. This finding is intentionally limited to retained V1 runtimes; V2 hosts gate their engine rendering differently.
+**Weekly Program follow-up.** On 2.9.44, importing revision 3 after selecting revision 2 left only revisions 1 and 3 in the selector. The mounted library now keeps each acknowledged revision for the selected program. The regression reselects revision 2, reads its original instructions and launches revision 3 for practice without reloading history.
+
+**Delayed Weekly history.** A revision 1 read released after the saves of revisions 2 and 3 used to remove revision 2 from the selector. The library now merges saves acknowledged during that read with the returned history for the requested program. Regressions cover first load, re-reading the same program while selecting revision 2, and switching between two programs that both have a revision 1. Each case checks preview contents, focus, program isolation and launch of revision 3.
+
+**Owner QA.** Start a legacy Flashcards exercise, visit Free Play and Ear Training, adjust the labeled volumes, then return and play the target on physical MIDI. On a narrow device with a screen reader, check the slider names, values and replay availability against the table.
+
+**Verification.** Before release preparation, the focused run passed 270 tests in 17 files and full verification passed 5,204 tests in 335 files. The final 2.9.45 candidate passed 317 focused tests in 18 files and 5,207 tests in 335 files under `pnpm verify`. Production Chromium retained the revision 2 preview and launched revision 3 at both 1280 and 320 px. The production build reported the existing plugin-timing advisory and the VexFlow chunk above 500 kB (1,119.96 kB minified).
+
+**Worker lifecycle.** A canceled reload preserved an edited preset under the 2.9.44 worker. After saving it, the confirmed upgrade to 2.9.45 restored the preset and offered only entry 40. Its acknowledgment survived rollback to 2.9.44 and return to 2.9.45. With the origin unavailable, the installed standalone app opened every mode twice and relaunched into its remembered mode.
+
+**What’s New entry 40 for 2.9.45.** Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one.
 
 ### U5 — Medium/high: Primary action contrast needs correction and verification
 

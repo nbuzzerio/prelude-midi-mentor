@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(39);
+    expect(APP_UPDATES).toHaveLength(40);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -243,7 +243,8 @@ describe("curated product updates", () => {
     { sequence: 36, id: "2026-12-01-practice-history", date: "2026-12-01", releaseVersion: "2.9.41", announcement: "Weekly Practice history opens faster when you have many saved attempts. Removing a passage from a large Piano Rolodex is quicker, too." },
     { sequence: 37, id: "2026-12-01-melody-capture", date: "2026-12-01", releaseVersion: "2.9.42", announcement: "Melody records dense MIDI passages more efficiently. If too many notes arrive in one phrase, practice stops and you can review the notes it captured." },
     { sequence: 38, id: "2026-12-01-pitch-integrity", date: "2026-12-01", releaseVersion: "2.9.43", announcement: "Staff Builder flags notes that look different from the pitch practice expects. Choose which pitch to keep, then save the correction before practicing." },
-    { sequence: 39, id: "2026-12-01-library-keyboard", date: "2026-12-01", releaseVersion: version, announcement: "Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library." },
+    { sequence: 39, id: "2026-12-01-library-keyboard", date: "2026-12-01", releaseVersion: "2.9.44", announcement: "Piano Rolodex keeps your place when a passage leaves the list. You can close a Weekly Program import while it saves and see the result in the library." },
+    { sequence: 40, id: "2026-12-02-audio-controls", date: "2026-12-02", releaseVersion: version, announcement: "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one." },
   ])("offers entry $sequence on upgrade and honors its acknowledgment on rollback and return", ({ sequence, id, date, releaseVersion, announcement }) => {
     const catalog = APP_UPDATES.slice(0, sequence), previous = catalog.slice(0, -1);
     const last = previous.at(-1)!, release = catalog.at(-1)!;

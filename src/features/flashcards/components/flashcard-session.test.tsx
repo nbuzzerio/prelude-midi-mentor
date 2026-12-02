@@ -142,24 +142,6 @@ vi.mock("@/lib/practice/session-stats", () => ({
   applyIncorrectAttempt: mocks.applyIncorrectAttempt,
 }));
 
-vi.mock("@/components/audio/instrument-volume-control", () => ({
-  default: ({
-    onReplayCorrectVirtualChordsChange,
-  }: {
-    onReplayCorrectVirtualChordsChange: (enabled: boolean) => void;
-  }) => (
-    <div>
-      Instrument volume
-      <button
-        onClick={() => onReplayCorrectVirtualChordsChange(false)}
-        type="button"
-      >
-        Change replay preference
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock("@/components/audio/feedback-volume-control", () => ({
   default: () => (
     <div>
@@ -571,7 +553,7 @@ describe("FlashcardSession", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show target name" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Change replay preference" }),
+      screen.getByRole("checkbox", { name: /Replay completed chords/ }),
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Change feedback volume" }),
@@ -630,6 +612,27 @@ describe("FlashcardSession", () => {
 
     expect(mocks.startMidiAttempt).not.toHaveBeenCalled();
     expect(mocks.lockFlashcardTarget).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("honors replay %s when a virtual triad is completed", enabled => {
+    vi.useFakeTimers();
+    try {
+      const pitches = [60, 64, 67];
+      mocks.getCurrentTarget.mockReturnValue(TRIAD_TARGET);
+      mocks.getTargetMidiNumbers.mockReturnValue(new Set(pitches));
+      mocks.notesMatchTarget.mockImplementation((notes: Set<number>) => pitches.every(pitch => notes.has(pitch)));
+      renderFlashcardSession();
+      const replay = screen.getByRole("checkbox", { name: /Replay completed chords/ }) as HTMLInputElement;
+      if (replay.checked !== enabled) fireEvent.click(replay);
+      for (const pitch of pitches) {
+        const keyboard = mocks.pianoProps.mock.calls.at(-1)![0];
+        act(() => keyboard.onNoteToggle(pitch));
+      }
+      act(() => vi.runOnlyPendingTimers());
+      expect(mocks.applyCorrectAttempt).toHaveBeenCalledOnce();
+      expect(mocks.playGrandPianoChord).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      if (enabled) expect(mocks.playGrandPianoChord).toHaveBeenCalledWith(new Set(pitches), expect.any(Number));
+    } finally { vi.useRealTimers(); }
   });
 
   it("keeps physical triads on the shared 225 millisecond collector", () => {

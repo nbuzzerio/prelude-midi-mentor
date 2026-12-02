@@ -11,6 +11,13 @@ async function setInput(page, selector, value) {
   }, selector, value);
 }
 
+async function volumeSelector(page, name) {
+  return page.evaluate(name => {
+    const label = [...document.querySelectorAll("label")].find(el => el.checkVisibility() && el.textContent.trim() === name);
+    return "#" + CSS.escape(label.control.id);
+  }, name);
+}
+
 async function openLegacyPresets(page) {
   await page.waitText("Legacy Practice Sessions (V1)");
   await page.evaluate(() => {
@@ -114,7 +121,7 @@ export async function verifyBlockedSiteData({ tab, until, downloads }) {
   assert.equal(await page.visible("No saved pieces yet"), false);
   await page.click("Ear Training");
   await page.waitText("Feedback volume");
-  await setInput(page, "#feedback-volume", 63);
+  await setInput(page, await volumeSelector(page, "Feedback volume"), 63);
   await page.waitText("63%");
   assert.ok(await page.evaluate(() => document.querySelector('[aria-label="Practice preference storage"]').textContent.includes("feedback volume")));
   await page.click("Flashcards");
@@ -131,7 +138,7 @@ export async function verifyStorageFailures({ tab, until, downloads, baseline, g
   }, fixture);
   await reader.evaluate(() => localStorage.setItem("prelude-instrument-volume", "0.42"));
   await reader.evaluate(() => localStorage.setItem("prelude-feedback-volume", "0.25"));
-  const slider = (page, percent) => setInput(page, "#instrument-volume", percent);
+  const slider = async (page, percent) => setInput(page, await volumeSelector(page, "Instrument volume"), percent);
   const page = await tab();
   await page.preload(() => {
     const write = Storage.prototype.setItem;
@@ -146,7 +153,7 @@ export async function verifyStorageFailures({ tab, until, downloads, baseline, g
   await page.click("Got it");
   assert.equal(await page.visible("What’s New was dismissed for this visit"), !baseline, "failed acknowledgment gives tab-only feedback");
   await slider(page, 73);
-  assert.equal(await page.evaluate(() => document.getElementById("instrument-volume").value), "73");
+  assert.equal(await page.evaluate(selector => document.querySelector(selector).value, await volumeSelector(page, "Instrument volume")), "73");
   assert.equal(await reader.evaluate(() => localStorage.getItem("prelude-instrument-volume")), "0.42");
   assert.equal(await page.evaluate(() => document.querySelector('[aria-label="Practice preference storage"]').textContent.includes("instrument volume")), !baseline);
   await page.click("Practice Sessions");
@@ -162,12 +169,12 @@ export async function verifyStorageFailures({ tab, until, downloads, baseline, g
   await page.click("Free Play");
   await page.navigate();
   await page.click("Got it");
-  assert.equal(await page.evaluate(() => document.getElementById("instrument-volume").value), "42");
+  assert.equal(await page.evaluate(selector => document.querySelector(selector).value, await volumeSelector(page, "Instrument volume")), "42");
   await page.click("Ear Training");
   await page.waitText("Feedback volume");
   const notice = () => page.evaluate(() => document.querySelector('[aria-label="Practice preference storage"]').textContent);
   await slider(page, 70);
-  await setInput(page, "#feedback-volume", 48);
+  await setInput(page, await volumeSelector(page, "Feedback volume"), 48);
   assert.equal((await notice()).includes("instrument volume"), !baseline);
   assert.equal((await notice()).includes("feedback volume"), !baseline);
   assert.deepEqual(await reader.evaluate(() => [localStorage.getItem("prelude-instrument-volume"), localStorage.getItem("prelude-feedback-volume")]), ["0.42", "0.25"]);
@@ -176,8 +183,8 @@ export async function verifyStorageFailures({ tab, until, downloads, baseline, g
   assert.equal((await notice()).includes("instrument volume"), false);
   assert.equal((await notice()).includes("feedback volume"), !baseline);
   assert.equal(await reader.evaluate(() => localStorage.getItem("prelude-feedback-volume")), "0.25");
-  assert.equal(await page.evaluate(() => document.getElementById("feedback-volume").value), "48");
-  await setInput(page, "#feedback-volume", 49);
+  assert.equal(await page.evaluate(selector => document.querySelector(selector).value, await volumeSelector(page, "Feedback volume")), "48");
+  await setInput(page, await volumeSelector(page, "Feedback volume"), 49);
   assert.equal(await notice(), "");
   assert.equal(await reader.evaluate(() => localStorage.getItem("prelude-feedback-volume")), "0.49");
   assert.equal(await reader.evaluate(() => localStorage.getItem("prelude-instrument-volume")), "0.61");

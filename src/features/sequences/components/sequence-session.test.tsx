@@ -166,10 +166,6 @@ vi.mock("@/components/audio/feedback-volume-control", () => ({
   default: () => <button type="button">Change feedback volume</button>,
 }));
 
-vi.mock("@/components/audio/instrument-volume-control", () => ({
-  default: () => <div>Instrument volume</div>,
-}));
-
 vi.mock("@/components/midi/midi-status", () => ({
   default: () => <div>MIDI status</div>,
 }));
@@ -378,12 +374,13 @@ afterEach(() => {
   cleanup();
 });
 
-function renderSequenceSession() {
+function renderSequenceSession(practiceSessionMode = false) {
   function TestSequenceSession() {
     const [isFocusMode, setIsFocusMode] = useState(false);
 
     return (
       <SequenceSession
+        practiceSessionMode={practiceSessionMode}
         isFocusMode={isFocusMode}
         onToggleFocusMode={() => setIsFocusMode((current) => !current)}
       />
@@ -394,6 +391,12 @@ function renderSequenceSession() {
 }
 
 describe("SequenceSession settings regeneration", () => {
+  it.each([false, true])("offers instrument volume without chord replay (hosted %s)", hosted => {
+    renderSequenceSession(hosted);
+    expect(screen.getByRole("slider", { name: "Instrument volume" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /replay completed chords/i })).toBeNull();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCurrentTarget.mockImplementation(() => {
