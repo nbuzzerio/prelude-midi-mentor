@@ -1,5 +1,54 @@
 # Prelude: MIDI Mentor — Testing
 
+## Repertoire print quality
+
+Use an ordinary production build and a disposable Chromium profile. The baseline command takes an existing build of committed 2.9.47 (`2cdf9a8`). The runner prints its evidence directory. The PDF checker uses Python with pypdf, pdfplumber, pypdfium2 and NumPy. These are QA tools only.
+
+```sh
+pnpm build
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<2.9.47-build-directory>" --repertoire-print --baseline
+python tests/browser/check-repertoire-pdfs.py "<baseline-evidence-directory>" --baseline
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --repertoire-print
+python tests/browser/check-repertoire-pdfs.py "<candidate-evidence-directory>"
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --native-repertoire-preview
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --dialogs
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --notation
+pnpm test staff-builder use-browser-print practice-session-print practice-lesson-print piece-practice-report modal-dialog practice-preferences
+pnpm verify
+```
+
+Chrome 158.0.8127.91 reproduced the reported opening sheet with a comparable 24-measure grand-staff fixture. With background graphics off, every pixel of the leading sheets was white. Both entry points had already prepared the correct two groups of music.
+
+| Output | Baseline pages | Candidate pages and measures |
+| --- | ---: | --- |
+| Study View, Letter portrait | 3 | 2, measures 1–16 and 17–24 |
+| Staff Builder, Letter portrait | 4 | 2, measures 1–16 and 17–24 |
+| Study View, A4 portrait | Unmeasured | 2, measures 1–16 and 17–24 |
+| Study View, Letter landscape | Unmeasured | 2, measures 1–12 and 13–24 |
+| Study View, A4 landscape | Unmeasured | 3, measures 1–8, 9–20 and 21–24 |
+| Complete four- and eight-measure scores, plus selected ranges 1–4, 1–8 and 3–4 with 17–18 | Unmeasured | 1 each |
+
+Fourteen candidate PDFs cover both appearances, intact grand staves, the opening title, measure labels, lyrics at a page boundary, and both continuous and disconnected ranges. The short scores include a rolled chord and an interactive Study Note. The established print selection includes the engraved chord and lyric cue. Interactive markers stay in Study View. The offline case disables the local application server, reloads the app through its service worker and prints from the saved library.
+
+The checker reads the PDFs' embedded music glyphs and drawing paths, checks physical sheet sizes and 12 mm margins (1 pt raster tolerance), and compares Standard and Ink saver geometry. Visual review of both Letter portrait pages at 144 dpi covered hollow and filled noteheads, stems, flags, beams, dots, the sharp, ledger lines, rests, ties, clefs, time signatures, lyrics and measure numbers. The score uses the same SVG engraving in both modes. The Letter portrait example had **44.3% lower summed grayscale darkness** in the PDFium render, measured as the sum of 255 minus each grayscale pixel across both pages. Other paper/orientation pairs measured 44.2–44.3%. Paper, printer settings and toner or ink use need a physical check.
+
+The headed test opens the native print preview twice, once from each entry point. After 10.5 seconds, each preview must still report two pages and the suggested title. Cancel must restore the original application title and keyboard focus. The shared lifecycle unit tests cover nonblocking print, active print media, a missing close event, explicit completion, errors, unmount and repeat printing. Other browsers and physical stand-distance readability remain owner QA.
+
+The focused run passed **1,060 tests in 85 files**. Full verification passed **5,227 tests in 335 files**, lint, type checking and the production build.
+
+### Final 2.9.48 release candidate
+
+Chrome 158.0.8127.91 upgraded the native service worker from a production build of committed 2.9.47 (`2cdf9a8`). Canceling Reload preserved the edited preset. Confirming Reload restored the saved preset and offered only entry 43. Acknowledging it, rolling back and returning to the candidate preserved the receipt. The 42 earlier catalog entries match the committed source.
+
+```sh
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<2.9.47-build-directory>" --upgrade-to=dist
+pnpm test staff-builder use-browser-print practice-session-print practice-lesson-print piece-practice-report modal-dialog practice-preferences app-update pwa
+```
+
+The release build passed the 14-PDF matrix and both 10.5-second native previews, including cancellation, title and focus restoration. With the repertoire preference set to Ink saver, the Piece Practice and legacy Practice Session reports retained black headings on white paper in print media. An imported Weekly Program completed an early-finish lesson through the production UI and produced two consecutive PDF summaries with black text throughout. Both print completions restored the title and focus.
+
+The focused release run passed **1,157 tests in 91 files**. Full `pnpm verify` passed **5,228 tests in 335 files**, lint, type checking and the production build. Workbox precached 53 entries. Local release examples are in the ignored `.dev/rc-2948/` evidence directory. Paper acceptance uses the owner's actual repertoire. The automated comparison uses the 24-measure Lesson etude fixture.
+
 ## Free Play virtual note playback (E6)
 
 Use a production build of committed 2.9.46 (`05b4651`) in a separate directory. From the candidate repository root, run both builds against the same local Chromium executable.

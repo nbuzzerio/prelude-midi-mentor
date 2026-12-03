@@ -31,9 +31,10 @@ describe("owned temporary browser print titles", () => {
     render(<Print complete={complete} />); invoke();
     expect(document.title).toBe("Prelude: MIDI Mentor"); expect(complete).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
   });
-  it("restores on the existing fallback and supports another print activation", () => {
+  it("waits for interaction when completion signals are missing and supports another print activation", () => {
     const complete = vi.fn(), view = render(<Print complete={complete} />); invoke();
-    expect(document.title).toBe("hallelujah_001"); act(() => vi.advanceTimersByTime(1000));
+    expect(document.title).toBe("hallelujah_001"); act(() => vi.advanceTimersByTime(12_000));
+    expect(complete).not.toHaveBeenCalled(); act(() => window.dispatchEvent(new Event("keydown")));
     expect(document.title).toBe("Prelude: MIDI Mentor"); expect(complete).toHaveBeenCalledOnce();
     view.rerender(<Print active={false} complete={complete} />); view.rerender(<Print title="bells_001" complete={complete} />); invoke();
     expect(document.title).toBe("bells_001"); view.unmount(); expect(document.title).toBe("Prelude: MIDI Mentor"); expect(vi.getTimerCount()).toBe(0);
@@ -50,9 +51,10 @@ describe("owned temporary browser print titles", () => {
     expect(complete).toHaveBeenCalledOnce();
   });
   it("restores when print media exits and removes its listener", () => {
-    const media = new EventTarget(); const remove = vi.spyOn(media, "removeEventListener"); vi.stubGlobal("matchMedia", vi.fn(() => media));
+    const media = Object.assign(new EventTarget(), { matches: true }); const remove = vi.spyOn(media, "removeEventListener"); vi.stubGlobal("matchMedia", vi.fn(() => media));
     const complete = vi.fn(), view = render(<Print complete={complete} />); invoke();
-    act(() => media.dispatchEvent(Object.assign(new Event("change"), { matches: true })));
+    act(() => { media.dispatchEvent(Object.assign(new Event("change"), { matches: true })); vi.advanceTimersByTime(12_000); window.dispatchEvent(new Event("pointerdown")); });
+    expect(complete).not.toHaveBeenCalled();
     expect(document.title).toBe("hallelujah_001");
     act(() => media.dispatchEvent(Object.assign(new Event("change"), { matches: false })));
     expect(document.title).toBe("Prelude: MIDI Mentor"); expect(complete).toHaveBeenCalledOnce(); view.unmount(); expect(remove).toHaveBeenCalled();

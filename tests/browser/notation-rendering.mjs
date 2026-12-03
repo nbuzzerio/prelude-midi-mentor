@@ -49,6 +49,14 @@ function observe() {
   }).observe({ type: "longtask", buffered: true });
 }
 
+async function resumeAfterHeadlessPrint(page, until) {
+  await until(() => page.evaluate(() => !!window.printedScore), "native print call");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await page.protocol("Input.dispatchKeyEvent", { type, key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
+  }
+  await until(() => page.evaluate(() => !document.querySelector(".staff-builder-print-document")), "released score");
+}
+
 // Route only the bundled Bravura face through a paused Chromium request. Its
 // actual bytes and the FontFaceSet loading events are still native.
 async function verifyDelayedFontPrint({ tab, until, events, piece }) {
@@ -99,7 +107,7 @@ async function verifyDelayedFontPrint({ tab, until, events, piece }) {
     assert.deepEqual(preparing, { font: "loading", printed: false });
     await page.protocol("Fetch.fulfillRequest", { requestId, responseCode: 200,
       responseHeaders: [{ name: "Content-Type", value: "font/woff2" }], body: await page.evaluate(() => window.bundledFontBody) });
-    await until(() => page.evaluate(() => !!window.printedScore && !document.querySelector(".staff-builder-print-document")), "printed and released score");
+    await resumeAfterHeadlessPrint(page, until);
     const printed = await page.evaluate(() => window.printedScore);
     assert.equal(printed.font, "loaded");
     assert.equal(printed.refreshed, true);
@@ -371,7 +379,7 @@ export async function verifyNotation({ tab, until, events, score, profile, basel
       };
       [...document.querySelectorAll("dialog:modal button")].find(b => b.textContent === "Print / Save PDF").click();
     });
-    await until(() => evaluate(() => !!window.printedScore && !document.querySelector(".staff-builder-print-document")), "printed and released score");
+    await resumeAfterHeadlessPrint(page, until);
     result.printedScore = await evaluate(() => window.printedScore);
     assert.deepEqual(result.printedScore.measures, long.measures.map((_, i) => "Measure " + (i + 1)));
     assert.equal(result.printedScore.staves, long.measures.length * 2);

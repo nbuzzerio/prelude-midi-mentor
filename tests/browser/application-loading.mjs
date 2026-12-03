@@ -434,6 +434,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately." },
     { version: "2.9.47", id: "2026-12-02-freeplay-playback", sequence: 42,
       announcement: "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together." },
+    { version: "2.9.48", id: "2026-12-03-repertoire-print", sequence: 43,
+      announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

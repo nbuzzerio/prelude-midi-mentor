@@ -4,6 +4,7 @@ import type { StaffBuilderScore } from "../staff-builder-types";
 import { layoutStaffBuilderScoreSystems } from "../notation/staff-builder-system-layout";
 import { StaffBuilderMultiSystemScore } from "./staff-builder-multi-system-score";
 import type { StaffBuilderPrintMeasuresPerLine } from "./staff-builder-print-options";
+import type { PrintAppearance } from "../staff-builder-print-appearance";
 import {
   composeStaffBuilderPrintPages,
   projectStaffBuilderPrintSystems,
@@ -20,7 +21,7 @@ import {
 export const STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT = STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT_PX;
 const PRINT_CONSTRAINTS = { contentWidth: STAFF_BUILDER_PRINT_CONTENT_WIDTH_PX, minimumMeasureWidth: 105, maximumMeasureWidth: 340, baseMusicHeight: STAFF_BUILDER_PRINT_BASE_MUSIC_HEIGHT_PX, systemGap: 8, verticalReservations: { aboveStaff: 0, betweenStaves: 0, belowStaff: STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT } } as const;
 
-export const StaffBuilderPrintScore = memo(function StaffBuilderPrintScore({ score, measureIndexes, measuresPerLine }: Readonly<{ score: StaffBuilderScore; measureIndexes: readonly number[]; measuresPerLine: StaffBuilderPrintMeasuresPerLine }>) {
+export const StaffBuilderPrintScore = memo(function StaffBuilderPrintScore({ score, measureIndexes, measuresPerLine, appearance = "standard" }: Readonly<{ score: StaffBuilderScore; measureIndexes: readonly number[]; measuresPerLine: StaffBuilderPrintMeasuresPerLine; appearance?: PrintAppearance }>) {
   const notice = notationRangeNotice(score, measureIndexes);
   if (notice) return <p className="staff-builder-print-document">{notice}</p>;
   const layout = layoutStaffBuilderScoreSystems(score, { ...PRINT_CONSTRAINTS, fittedSystemComposition: {
@@ -30,7 +31,7 @@ export const StaffBuilderPrintScore = memo(function StaffBuilderPrintScore({ sco
     partialMaximumMeasureWidth: STAFF_BUILDER_PRINT_PARTIAL_MAXIMUM_MEASURE_WIDTH_PX,
   } }, measureIndexes);
   const pages = composeStaffBuilderPrintPages(projectStaffBuilderPrintSystems(score, layout.systems));
-  return <section aria-label={`${score.title} printable score`} className="staff-builder-print-document">{pages.map((page) => <section className="staff-builder-print-page" data-print-page={page.pageIndex + 1} key={page.pageIndex}>
+  return <section aria-label={`${score.title} printable score`} className="staff-builder-print-document" data-appearance={appearance}>{pages.map((page) => <section className="staff-builder-print-page" data-print-page={page.pageIndex + 1} key={page.pageIndex}>
     {page.includesTitle && <h1>{score.title}</h1>}
     {page.systems.map(({ disconnected, occupancyHeight, renderOffsetY, system }) => {
       const normalized = { width: system.width, height: system.height, systems: [{ ...system, systemIndex: 0, x: 0, y: 0 }] };

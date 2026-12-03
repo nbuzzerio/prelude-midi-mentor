@@ -104,7 +104,7 @@ describe("Practice Session printable report", () => {
     expect(document.title).toBe("daily_practice_report_001");
     act(() => window.dispatchEvent(new Event("afterprint"))); expect(document.querySelector(".practice-session-print-document")).toBeNull(); expect(document.activeElement).toBe(screen.getByRole("button", { name: "Generate Report" }));
     expect(document.title).toBe("Prelude: MIDI Mentor");
-    start(); act(() => vi.advanceTimersByTime(1_000)); expect(window.print).toHaveBeenCalledTimes(2); expect(document.querySelector(".practice-session-print-document")).toBeNull();
+    start(); act(() => vi.advanceTimersByTime(12_000)); expect(document.querySelector(".practice-session-print-document")).toBeTruthy(); fireEvent.pointerDown(document.body); expect(window.print).toHaveBeenCalledTimes(2); expect(document.querySelector(".practice-session-print-document")).toBeNull();
     expect(document.title).toBe("Prelude: MIDI Mentor");
     start(); view.unmount(); act(() => vi.runOnlyPendingTimers()); expect(window.print).toHaveBeenCalledTimes(2);
   });

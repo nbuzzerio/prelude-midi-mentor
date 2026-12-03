@@ -511,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.47 release candidate
+## Current Status — v2.9.48 release candidate
 
-The application version is **2.9.47**, derived from `package.json`. What’s New entry 42 reads “Free Play now triggers each virtual note once per activation, including quick repeats and notes played together.”
+The application version is **2.9.48**, derived from `package.json`. What’s New entry 43 reads “Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores.”
 
 If a Rolodex write succeeds but the listing cannot refresh, **Retry Load** reads the passages again. Weekly Program keeps a failed submission available to review while its library stays mounted. Physical-device and screen-reader acceptance for these changes is pending.
 

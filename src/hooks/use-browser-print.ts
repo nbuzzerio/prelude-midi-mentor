@@ -12,7 +12,6 @@ export function useBrowserPrint(active: boolean, onComplete: () => void, suggest
     if (!active) return;
     let completed = false;
     const token = Symbol("print");
-    let fallbackTimer: number | undefined;
     const restore = () => {
       if (titleOwner?.token !== token) return;
       if (document.title === titleOwner.applied) document.title = titleOwner.original;
@@ -22,11 +21,13 @@ export function useBrowserPrint(active: boolean, onComplete: () => void, suggest
       if (completed) return;
       completed = true;
       window.clearTimeout(printTimer);
-      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
       restore();
       completeRef.current();
     };
     const media = window.matchMedia?.("print");
+    // Some browsers return from print() immediately. Only resume on evidence
+    // that preview ended or the user is interacting with the app again.
+    const resume = () => { if (!media?.matches) finish(); };
     const mediaChange = (event: MediaQueryListEvent) => { if (!event.matches) finish(); };
     window.addEventListener("afterprint", finish, { once: true });
     window.addEventListener("pagehide", finish);
@@ -42,13 +43,16 @@ export function useBrowserPrint(active: boolean, onComplete: () => void, suggest
         document.title = title;
       }
       try { window.print(); } catch { finish(); }
-      // afterprint may fire synchronously inside print(), including cancellation.
-      if (!completed) fallbackTimer = window.setTimeout(finish, 1_000);
+      if (!completed) {
+        window.addEventListener("pointerdown", resume, true);
+        window.addEventListener("keydown", resume, true);
+      }
     }, 0);
     return () => {
       completed = true;
       window.clearTimeout(printTimer);
-      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+      window.removeEventListener("pointerdown", resume, true);
+      window.removeEventListener("keydown", resume, true);
       window.removeEventListener("afterprint", finish);
       window.removeEventListener("pagehide", finish);
       window.removeEventListener("pageshow", finish);

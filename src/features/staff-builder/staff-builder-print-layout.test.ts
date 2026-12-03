@@ -63,6 +63,9 @@ describe("Staff Builder print page composition", () => {
     expect(projected.occupancyHeight).toBeLessThan(projected.system.height);
     expect(projected.occupancyHeight).toBeGreaterThan(200 + STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT_PX);
     expect(projected.renderOffsetY).toBe(0);
+    const raisedStaff = projectStaffBuilderPrintSystems(current, [{ ...renderSystem, measures: [{ ...renderSystem.measures[0]!, measureId: "m1", y: placementY + 16 }] }])[0]!;
+    expect(raisedStaff.renderOffsetY).toBe(0);
+    expect(raisedStaff.occupancyHeight).toBe(projected.occupancyHeight + 16);
   });
 });
 

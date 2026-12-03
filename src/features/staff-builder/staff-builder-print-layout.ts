@@ -51,11 +51,14 @@ export function projectStaffBuilderPrintSystems(score: StaffBuilderScore, system
       glyphAndStemExtent: STAFF_BUILDER_PRINT_VISIBLE_INK_EXTENT_PX,
     });
     const renderTopReservation = system.measures[0]?.y ?? 0;
-    const trimmedTopReservation = Math.max(0, renderTopReservation - visible.topReservation);
+    const spareTop = Math.max(0, renderTopReservation - visible.topReservation);
+    // Lyrics are drawn at a fixed y in the SVG, above the staves. Moving
+    // that SVG upward can paint half a cue on the preceding sheet.
+    const trimmedTopReservation = hasLyrics ? 0 : spareTop;
     const disconnected = index > 0 && system.measures[0]!.measureIndex !== systems[index - 1]!.measures.at(-1)!.measureIndex + 1;
     return {
       system,
-      occupancyHeight: Math.min(system.height, visible.height + STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT_PX),
+      occupancyHeight: Math.min(system.height, visible.height + (spareTop - trimmedTopReservation) + STAFF_BUILDER_PRINT_MEASURE_LABEL_LANE_HEIGHT_PX),
       renderOffsetY: trimmedTopReservation === 0 ? 0 : -trimmedTopReservation,
       disconnected,
     };

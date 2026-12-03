@@ -29,9 +29,10 @@ describe("StaffBuilderPrintFlow", () => {
       const close = vi.fn();
       const print = vi.fn();
       vi.stubGlobal("print", print);
-      const page = render(<StaffBuilderPrintFlow onClose={close} score={score} />);
+      render(<StaffBuilderPrintFlow onClose={close} score={score} />);
       fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
-      const systems = [...page.container.querySelectorAll("[data-staff-builder-system]")];
+      const systems = [...document.querySelectorAll("[data-staff-builder-system]")];
+      expect(document.querySelector(".staff-builder-print-document")?.parentElement).toBe(document.body);
       const initial = systems.map(system => system.querySelector("svg")!);
       expect(initial.length).toBeGreaterThan(0);
       expect(initial.every(svg => svg?.isConnected)).toBe(true);
@@ -100,7 +101,9 @@ describe("StaffBuilderPrintFlow", () => {
     const firstClose = vi.fn();
     const first = render(<StaffBuilderPrintFlow onClose={firstClose} score={score} />);
     fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
-    act(() => vi.advanceTimersByTime(1_000));
+    act(() => vi.advanceTimersByTime(12_000));
+    expect(firstClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(document.body);
     expect(firstClose).toHaveBeenCalledOnce();
     expect(document.title).toBe("Prelude: MIDI Mentor");
     first.unmount();

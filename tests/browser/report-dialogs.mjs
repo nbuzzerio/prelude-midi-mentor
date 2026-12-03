@@ -192,10 +192,28 @@ export async function verifyReportDialogs({ tab, until, score, baseline }) {
     const print = window.print.bind(window);
     window.print = () => { window.printTitles.push(document.title); print(); };
   });
+  await evaluate(() => localStorage.setItem("prelude-repertoire-print-appearance-v1", "ink-saver"));
+  async function checkReportPaper(selector) {
+    await protocol("Emulation.setEmulatedMedia", { media: "print" });
+    try {
+      const colors = await evaluate(css => {
+        const report = document.querySelector(css);
+        return [getComputedStyle(report).backgroundColor, getComputedStyle(report.querySelector("h1")).color];
+      }, selector);
+      assert.deepEqual(colors, ["rgb(255, 255, 255)", "rgb(0, 0, 0)"]);
+    } finally {
+      await protocol("Emulation.setEmulatedMedia", { media: "" });
+    }
+  }
   for (let i = 0; i < 2; i++) {
     await open("Generate Report");
     await open(print);
     try {
+      await until(() => evaluate(count => window.printTitles.length === count, i + 1), "native print call");
+      if (i === 1) await checkReportPaper(".piece-practice-report-document");
+      // Headless print can return without a preview or afterprint. Resume via
+      // ordinary input routed to the app, as a user returning to it would.
+      for (const type of ["rawKeyDown", "keyUp"]) await protocol("Input.dispatchKeyEvent", { type, key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
       await until(() => evaluate(count => window.printTitles.length === count && !document.querySelector(".piece-practice-report-document"), i + 1), "native print and cleanup");
     } catch (error) {
       console.error(await evaluate(() => ({ titles: window.printTitles, active: document.activeElement?.outerHTML.slice(0, 260), printDocument: !!document.querySelector(".piece-practice-report-document") })));
@@ -243,6 +261,13 @@ export async function verifyReportDialogs({ tab, until, score, baseline }) {
   await key("Tab");
   assert.equal(await evaluate(() => document.activeElement.labels[0].textContent), "Session summary");
   await key("Escape");
+  assert.equal(await focus(), "Generate Report");
+  await open("Generate Report");
+  await open("Generate printable report");
+  await until(() => evaluate(() => window.printTitles.length === 3), "legacy native print call");
+  await checkReportPaper(".practice-session-print-document");
+  for (const type of ["rawKeyDown", "keyUp"]) await protocol("Input.dispatchKeyEvent", { type, key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 });
+  await until(() => evaluate(() => !document.querySelector(".practice-session-print-document")), "legacy print cleanup");
   assert.equal(await focus(), "Generate Report");
   await open("Settings");
   // Hold only the picker promise. Focus, close requests and the owner's busy state are native application behavior.

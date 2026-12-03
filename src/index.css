@@ -509,6 +509,11 @@ button {
 .staff-builder-lyric-pass > label, .staff-builder-print-options > label { display: grid; gap: 0.25rem; font-weight: 700; }
 .staff-builder-lyric-pass fieldset, .staff-builder-print-options fieldset { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .staff-builder-print-document { display: none; color: black; background: white; }
+.staff-builder-print-sample { width: 5.5rem; height: auto; align-self: center; background: white; color: black; --staff-ink: black; }
+.staff-builder-print-sample[data-appearance="ink-saver"], .staff-builder-print-document[data-appearance="ink-saver"] {
+  --notation-ink: #595959; --staff-ink: #858585;
+}
+.staff-builder-print-sample[data-appearance="ink-saver"] { color: var(--notation-ink); }
 .practice-session-report-options fieldset { display: grid; gap: 0.25rem; }
 .practice-session-report-options label { display: flex; min-height: 2.75rem; align-items: center; gap: 0.65rem; }
 .practice-session-print-document { display: none; }
@@ -547,18 +552,32 @@ button {
   .piece-practice-report-measure { break-inside: avoid; margin-top: 1rem; border-top: 1px solid #999; padding-top: 0.5rem; }
   .piece-practice-report-measure .staff-builder-score-scroll { overflow: visible; }
   @page { size: portrait; margin: 12mm; }
+  @page repertoire { size: auto; margin: 12mm; }
+  html:has(body > .staff-builder-print-document), body:has(> .staff-builder-print-document) {
+    background: white; margin: 0; padding: 0; height: auto; min-height: 0; overflow: visible;
+  }
+  body:has(> .staff-builder-print-document) > :not(.staff-builder-print-document) { display: none !important; }
+  body > .staff-builder-print-document { page: repertoire; }
+  .staff-builder-print-document[data-appearance="ink-saver"] { color: var(--notation-ink); print-color-adjust: exact; }
+  /* Replace only pigment. In particular, leave fill="none" and stroke="none" intact. */
+  .staff-builder-print-document[data-appearance="ink-saver"] :is([fill="black"], [fill="#52525b"]) { fill: var(--notation-ink); }
+  .staff-builder-print-document[data-appearance="ink-saver"] :is([stroke="black"], [stroke="#444"]) { stroke: var(--notation-ink); }
+  .staff-builder-print-document[data-appearance="ink-saver"] .vf-stave > path[fill="none"] { stroke: var(--staff-ink); }
+  .staff-builder-print-document[data-appearance="ink-saver"] .staff-builder-printed-measure-number { color: #707070; }
   body * { visibility: hidden !important; }
-  .staff-builder-study-view { position: static; display: block; height: auto; overflow: visible; padding: 0; }
-  .staff-builder-study-view > *:not(.staff-builder-print-document) { display: none !important; }
   .staff-builder-print-document, .staff-builder-print-document * { visibility: visible !important; }
   .staff-builder-print-document { position: static; display: block; width: 100%; }
   .staff-builder-print-page { display: block; break-after: page; break-inside: avoid; page-break-after: always; page-break-inside: avoid; }
   .staff-builder-print-page:last-child { break-after: auto; page-break-after: auto; }
-  .staff-builder-print-page > h1 { height: 28px; margin: 0 0 20px; font-size: 20pt; line-height: 28px; }
+  .staff-builder-print-page > h1 { min-height: 28px; margin: 0 0 20px; font-size: 20pt; line-height: 28px; overflow-wrap: anywhere; break-after: avoid; }
   .staff-builder-print-system { position: relative; break-inside: avoid; page-break-inside: avoid; }
   .staff-builder-print-system + .staff-builder-print-system { margin-top: 8px; }
   .staff-builder-print-system[data-disconnected="true"] { border-top: 1px solid #999; padding-top: 8px; break-before: auto; }
   .staff-builder-print-system [data-staff-builder-score-semantics] { display: none; }
+}
+@media print and (orientation: landscape) {
+  /* The precomposed groups budget for portrait. Let shorter sheets break between systems. */
+  body > .staff-builder-print-document > .staff-builder-print-page { display: contents; }
 }
 .staff-builder-study-view-title-row, .staff-builder-study-view-layer-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .staff-builder-study-view-layer-controls { justify-content: flex-start; }

@@ -813,6 +813,12 @@ An isolated execution of the actual hook with a nonblocking `window.print`, `mat
 
 Recommendation: verify long-open print preview and cancellation in supported browsers. If the condition occurs, defer teardown while print is known active and retain a bounded recovery path when lifecycle events are unsupported or missing. Preserve title ownership, exactly-once completion, unmount cleanup, and focus return. A timeout alone is not evidence that printing finished.
 
+**December 3 repertoire print correction.** The 2.9.47 baseline produced an all-white opening sheet from Study View and two from Staff Builder with the same 24-measure fixture. Both had already composed measures 1–16 and 17–24 into two groups. Hidden application siblings continued to occupy page space. Printing a body-level score and removing its siblings from print layout yielded exactly two Letter portrait pages. A separate PDF rendering check exposed a lyric split across sheets by the print system's negative vertical offset. Systems with lyrics now retain that upper space.
+
+The shared print hook no longer completes on a timer. Native completion, print-media exit and page lifecycle events still release the document. If the browser omits completion events, keyboard or pointer input back in the app releases it when print media is inactive. Desktop Chrome retained a two-page preview and the suggested title for 10.5 seconds on both routes. Cancellation restored the title and opener focus, and the second print succeeded. Active nonblocking media is also covered independently in the hook regression. [PDF checks, measurements and reproduction commands](../TESTING.md#repertoire-print-quality) record the verified scope. Stand-distance paper reading and other browser engines remain open.
+
+**2.9.48 release candidate.** The production fixture passed all 14 PDF checks and both native preview cancellations. With repertoire Ink saver selected, Piece Practice, legacy Practice Session and Weekly reports retained high contrast. The native worker upgraded from committed 2.9.47, offered only entry 43 and preserved its acknowledgment on rollback and return. Physical acceptance of the owner's score is pending. [Release verification](../TESTING.md#final-2948-release-candidate)
+
 ## Strengths and decisions to preserve
 
 - Pure musical generation/validation generally stays separate from React. Theory-aware spelling, classical melodic-minor direction, and unsupported-double-accidental boundaries are valuable contracts.

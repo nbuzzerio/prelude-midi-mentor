@@ -427,6 +427,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together.",
   ],
+}, {
+  id: "2026-12-03-repertoire-print",
+  sequence: 43,
+  title: "What's New in Prelude v2.9.48",
+  date: "2026-12-03",
+  version: "2.9.48",
+  changes: [
+    "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

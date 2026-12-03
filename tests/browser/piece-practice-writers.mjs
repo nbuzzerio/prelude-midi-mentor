@@ -61,7 +61,7 @@ const pending = new Map();
 const events = new EventEmitter();
 let sequence = 0;
 function launch() {
-  const child = spawn(chrome, ["--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profile,
+  const child = spawn(chrome, [...(flags.includes("--native-repertoire-preview") ? [] : ["--headless=new"]), "--remote-debugging-pipe", "--user-data-dir=" + profile,
     ...(flags.includes("--loading-lifecycle") ? ["--enable-automation", "--enable-devtools-pwa-handler", "--bypass-os-integration-for-testing"] : []),
     "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-sync",
     "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost", "about:blank"],
@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--freeplay-playback")) {
+  if (flags.includes("--repertoire-print") || flags.includes("--native-repertoire-preview")) {
+    const { verifyRepertoirePrint } = await import("./repertoire-print.mjs");
+    await verifyRepertoirePrint({ tab, until, send, score, profile, baseline, native: flags.includes("--native-repertoire-preview"), goOffline: () => { offline = true; } });
+  } else if (flags.includes("--freeplay-playback")) {
     const { verifyFreeplayPlayback } = await import("./freeplay-playback.mjs");
     await verifyFreeplayPlayback({ tab, baseline });
   } else if (flags.includes("--audio-controls")) {

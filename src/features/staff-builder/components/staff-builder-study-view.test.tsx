@@ -66,7 +66,9 @@ describe("StaffBuilderStudyView", () => {
     const { unmount } = render(<StaffBuilderStudyView {...viewProps} onExit={vi.fn()} score={score} />);
     const startPrint = () => { fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" })); fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Print / Save PDF" })); };
     startPrint();
-    act(() => vi.advanceTimersByTime(1_000));
+    act(() => vi.advanceTimersByTime(12_000));
+    expect(document.querySelector(".staff-builder-print-document")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
     expect(print).toHaveBeenCalledOnce();
     expect(document.querySelector(".staff-builder-print-document")).toBeNull();
     startPrint();
