@@ -82,7 +82,7 @@ describe("Practice Session printable report", () => {
     expect(screen.getByLabelText("Original Pitch average metric: 82 percent").textContent).toBe("Pitch 82%");
     expect(screen.queryByLabelText(/Movement average metric/)).toBeNull();
     expect(screen.getByLabelText("Original Timing average metric: 76 percent").textContent).toBe("Timing 76%");
-    expect(screen.getByText(/Trial 1: Needs review/)).toBeTruthy();
+    expect(screen.getByText(/Trial 1: Needs pitch review/)).toBeTruthy();
     expect(screen.queryByLabelText("Melody pitch result score")).toBeNull();
   });
 

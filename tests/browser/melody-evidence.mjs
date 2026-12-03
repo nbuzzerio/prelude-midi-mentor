@@ -13,6 +13,12 @@ function installInputs() {
     access.dispatchEvent(new Event("statechange"));
   };
   window.melodyTime = 100;
+  window.playMelodyNote = (time, pitch) => {
+    window.melodyTime = time;
+    for (const [status, velocity] of [[0x90, 80], [0x80, 0]]) {
+      port.dispatchEvent(Object.assign(new Event("midimessage"), { data: Uint8Array.of(status, pitch, velocity) }));
+    }
+  };
   const noop = () => {};
   const param = { setValueAtTime: noop, exponentialRampToValueAtTime: noop };
   window.AudioContext = class extends EventTarget {
@@ -162,6 +168,88 @@ async function verifyTimedInterruptions(page, startAttempt, overflow) {
   await page.click("Retry This Melody"); await startAttempt(); await overflow();
   await page.waitText("Original + 1 retry"); await page.waitText("Diagnostic trial 1 of 1");
   await page.click("Original"); await page.click("Latest");
+}
+
+export async function verifyMelodyPitchReview({ tab }) {
+  const page = await tab();
+  await page.atOrigin();
+  await page.evaluate(() => localStorage.setItem("prelude-app-updates-last-seen-v1", JSON.stringify({ id: "qa", sequence: 1000 })));
+  await page.preload(installInputs);
+  await page.navigate();
+  await page.protocol("Page.bringToFront", {});
+  await page.click("Connect MIDI"); await page.waitText("Evidence piano");
+  // Select a repeatable two-half-note phrase through the normal runtime seed factory.
+  await page.evaluate(() => { window.realDateNow = Date.now; Date.now = () => 1796256000275; });
+  await page.click("Melody");
+  await page.waitText("Continuous Practice");
+  await page.evaluate(() => { Date.now = window.realDateNow; });
+  await page.evaluate(() => [...document.querySelectorAll("label")].find(label => label.textContent.includes("Continuous Practice")).control.click());
+  const startAttempt = async () => {
+    await page.evaluate(() => { window.melodyTime = 100; });
+    await page.click("Ready — Begin Count-in"); await page.waitText("Count-in");
+  };
+  await startAttempt();
+  await page.evaluate(() => { window.melodyTime = 120; });
+  await page.waitText("Try Another");
+  await page.evaluate(() => { window.melodyTime = 100; });
+  await page.click("Try Another"); await page.waitText("Count-in");
+  await page.click("Stop Playing"); await page.waitText("Needs pitch review");
+  await page.protocol("Emulation.setDeviceMetricsOverride", { width: 320, height: 800, deviceScaleFactor: 1, mobile: true });
+  const actionNames = ["Review pitch mistakes", "Needs pitch review", "Next trial needing pitch review"];
+  const { nodes: actionsTree } = await page.protocol("Accessibility.getFullAXTree", {});
+  for (const name of actionNames) {
+    assert.ok(actionsTree.some(node => !node.ignored && node.role.value === "button" && node.name.value === name), name);
+    assert.ok(await page.evaluate(name => {
+      const button = [...document.querySelectorAll(".melody-timed-session-review button")].find(el => el.textContent === name);
+      button.scrollIntoView({ block: "center" });
+      const box = button.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const lines = [...text.getClientRects()];
+      if (!button.disabled) button.focus();
+      return (button.disabled || document.activeElement === button) && box.width > 0 && box.left >= 0 && box.right <= 320
+        && lines.length > 0 && lines.every(line => line.left >= box.left && line.right <= box.right && line.top >= box.top && line.bottom <= box.bottom);
+    }, name), "Readable action at 320 px: " + name);
+  }
+  const phrase = await page.evaluate(() => [...document.querySelectorAll('[aria-label="Pitch result details"] li')].map(item => {
+    const [, beat, half, letter, octave] = /Measure 1, beat (\d)( &)?: missed ([A-G])(\d)/.exec(item.textContent);
+    return { beat: Number(beat) - 1 + (half ? 0.5 : 0), pitch: (Number(octave) + 1) * 12 + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[letter] };
+  }));
+  assert.deepEqual(phrase.map(note => note.beat), [0, 2]);
+  await page.click("Retry This Melody"); await startAttempt();
+  await page.evaluate(notes => {
+    for (const note of notes) window.playMelodyNote(103.1 + note.beat + 0.6, note.pitch);
+    window.melodyTime = 120;
+  }, phrase);
+  await page.waitText("Original + 1 retry");
+  await page.waitText("Pitch mastered on a retry");
+  for (const width of [1280, 360, 320]) {
+    await page.protocol("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 400 });
+    const { nodes } = await page.protocol("Accessibility.getFullAXTree", {});
+    const buttons = nodes.filter(node => !node.ignored && node.role.value === "button").map(node => node.name.value);
+    assert.ok(buttons.includes("Needs pitch review"));
+    assert.ok(buttons.includes("Next trial needing pitch review"));
+    const evidence = await page.evaluate(() => {
+      const review = document.querySelector(".melody-review-trial");
+      const status = review.querySelector("header p.font-semibold");
+      const rect = status.getBoundingClientRect();
+      const scores = [...review.querySelectorAll(".melody-results-grid")].map(grid =>
+        Object.fromEntries([...grid.querySelectorAll("article")].map(el => [el.querySelector("h5").textContent, el.querySelector("strong").textContent])));
+      return { status: status.innerText, fits: rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth, scores };
+    });
+    assert.equal(evidence.status, "Pitch mastered on a retry", JSON.stringify({ phrase, evidence }));
+    assert.ok(evidence.fits);
+    assert.equal(evidence.scores[0].Pitch, "0%");
+    assert.equal(evidence.scores[1].Pitch, "100%");
+    assert.equal(evidence.scores[1].Timing, "0%");
+    console.log(width, "px Melody repair:", JSON.stringify(evidence.scores));
+  }
+  await page.click("Retry This Melody"); await startAttempt();
+  await page.evaluate(() => { window.melodyTime = 120; });
+  await page.waitText("Latest retry scores (earlier pitch mastery retained)");
+  assert.equal(await page.evaluate(() => document.querySelector(".melody-review-trial header p.font-semibold").innerText), "Pitch mastered on a retry");
+  assert.equal(await page.evaluate(() => document.querySelector("#melody-review-latest-metrics").parentElement.querySelector("article strong").textContent), "0%");
+  await page.close();
 }
 
 // Keep only weak references to the sealed arrays. Discard the debugger's strong

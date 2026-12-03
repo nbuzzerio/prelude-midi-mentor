@@ -2,8 +2,9 @@ import { PracticeDiagnosticChips, type PracticeDiagnosticChip } from "@/componen
 import { selectEarTrainingDiagnosticChips, selectEarTrainingPracticeReportPhases, type EarTrainingPracticeReport } from "@/features/ear-training/ear-training-practice-result";
 import { selectFlashcardDiagnosticChips, selectFlashcardPracticeReportPhases, type FlashcardPracticeReport } from "@/features/flashcards/flashcard-practice-result";
 import { MelodyResultDetail, MelodyResultMetrics } from "@/features/melody/components/melody-result-detail";
+import { melodyRetryScoreHeading, melodyTrialPitchLabel } from "@/features/melody/melody-trial-pitch-label";
 import { MelodyLimitedCaptureReport } from "@/features/melody/components/melody-limited-capture";
-import { getMelodyContinuousTrialLatestResult, getMelodyContinuousTrialRetryCount, isMelodyContinuousTrialMastered } from "@/features/melody/melody-continuous-practice";
+import { getMelodyContinuousTrialLatestResult, getMelodyContinuousTrialRetryCount } from "@/features/melody/melody-continuous-practice";
 import { selectMelodyPracticeDiagnosticChips, selectMelodyPracticeReportPhases, type MelodyPracticeReport } from "@/features/melody/melody-practice-result";
 import { selectSequenceDiagnosticChips, selectSequencePracticeReportPhases, type SequencePracticeReport } from "@/features/sequences/sequence-practice-result";
 import { derivePracticeSessionReport, practiceSessionOutcomeText, type PracticeSessionExerciseReport } from "../practice-session-report";
@@ -98,7 +99,7 @@ function MelodyReportView({ report, compact = false }: Readonly<{ report: Melody
     {report.interrupted && <p>The timed Melody exercise was interrupted; completed trials were preserved.</p>}
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       <Metric label="Diagnostic trials" value={report.summary.trialsCompleted} /><Metric label="Initially pitch-perfect" value={report.summary.initiallyPitchPerfectTrials} />
-      <Metric label="Currently mastered" value={report.summary.currentlyMasteredTrials} /><Metric label="Review retries" value={report.summary.totalReviewRetries} />
+      <Metric label="Pitch mastered" value={report.summary.currentlyMasteredTrials} /><Metric label="Review retries" value={report.summary.totalReviewRetries} />
       <Metric label="Original Pitch average" value={report.summary.averagePitch === null ? "No completed trials" : `${report.summary.averagePitch}%`} />
       <Metric label="Original Movement average" value={report.summary.averageMovement === null ? "Not enough notes" : `${report.summary.averageMovement}%`} />
       <Metric label="Original Timing average" value={report.summary.averageTiming === null ? "No completed trials" : `${report.summary.averageTiming}%`} />
@@ -108,11 +109,11 @@ function MelodyReportView({ report, compact = false }: Readonly<{ report: Melody
       const latest = getMelodyContinuousTrialLatestResult(trial);
       const retries = getMelodyContinuousTrialRetryCount(trial);
       return <details className="rounded-lg border border-white/10 bg-black/20 p-3" key={trial.id}>
-        <summary className="cursor-pointer font-semibold">Trial {trial.originalOrder} · {isMelodyContinuousTrialMastered(trial) ? "Mastered" : "Needs review"} · {retries} {retries === 1 ? "retry" : "retries"}</summary>
-        <div className="mt-4 space-y-4"><MelodyResultMetrics result={latest} /><MelodyResultDetail exercise={trial.exercise} result={latest} /></div>
+        <summary className="cursor-pointer font-semibold">Trial {trial.originalOrder} · {melodyTrialPitchLabel(trial)} · {retries} {retries === 1 ? "retry" : "retries"}</summary>
+        <div className="mt-4 space-y-4">{retries > 0 && <h4 className="font-semibold">{melodyRetryScoreHeading(trial)}</h4>}<MelodyResultMetrics result={latest} /><MelodyResultDetail exercise={trial.exercise} result={latest} /></div>
       </details>;
     })}</div>}
-    {compact && <ol>{report.orderedTrials.map((trial) => <li key={trial.id}>Trial {trial.originalOrder}: {isMelodyContinuousTrialMastered(trial) ? "Mastered" : "Needs review"}; {getMelodyContinuousTrialRetryCount(trial)} {getMelodyContinuousTrialRetryCount(trial) === 1 ? "retry" : "retries"}.</li>)}</ol>}
+    {compact && <ol>{report.orderedTrials.map((trial) => <li key={trial.id}>Trial {trial.originalOrder}: {melodyTrialPitchLabel(trial)}; {getMelodyContinuousTrialRetryCount(trial)} {getMelodyContinuousTrialRetryCount(trial) === 1 ? "retry" : "retries"}.</li>)}</ol>}
   </div>;
 }
 

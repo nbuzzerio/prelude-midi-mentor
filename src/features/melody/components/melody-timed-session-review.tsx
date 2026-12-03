@@ -6,7 +6,6 @@ import {
   getMelodyContinuousTrialRetryCount,
   getMelodyContinuousTrialsNeedingReview,
   getNextMelodyContinuousTrialNeedingReviewId,
-  isMelodyContinuousTrialMastered,
   summarizeMelodyContinuousPractice,
   type MelodyContinuousDiagnosticTrial,
   type MelodyContinuousDurationMinutes,
@@ -20,6 +19,7 @@ import {
   type MelodyIntervalReport,
   type MelodyIntervalStatistic,
 } from "../melody-interval-statistics";
+import { melodyRetryScoreHeading, melodyTrialPitchLabel } from "../melody-trial-pitch-label";
 import type { MelodyAttemptResult } from "../melody-scoring";
 import { selectMelodyAttemptDiagnosticChips } from "../melody-practice-result";
 import { MelodyResultDetail, MelodyResultMetrics } from "./melody-result-detail";
@@ -189,17 +189,17 @@ export const MelodyTimedSessionReview = forwardRef<
           <article><h4>Timed practice</h4><strong>{durationMinutes}:00</strong></article>
           <article><h4>Diagnostic trials</h4><strong>{summary.trialsCompleted}</strong></article>
           <article><h4>Initially pitch-perfect</h4><strong>{summary.initiallyPitchPerfectTrials}</strong></article>
-          <article><h4>Currently mastered</h4><strong>{summary.currentlyMasteredTrials}</strong></article>
-          <article><h4>Mastered through repair</h4><strong>{summary.trialsMasteredThroughRepair}</strong></article>
+          <article><h4>Pitch mastered</h4><strong>{summary.currentlyMasteredTrials}</strong></article>
+          <article><h4>Pitch mastered on a retry</h4><strong>{summary.trialsMasteredThroughRepair}</strong></article>
           <article><h4>Review retries</h4><strong>{summary.totalReviewRetries}</strong></article>
           <article><h4>Original Pitch average</h4><strong>{summary.averagePitch === null ? "No completed trials" : `${summary.averagePitch}%`}</strong></article>
           <article><h4>Original Movement average</h4><strong>{summary.averageMovement === null ? "Not enough notes" : `${summary.averageMovement}%`}</strong></article>
           <article><h4>Original Timing average</h4><strong>{summary.averageTiming === null ? "No completed trials" : `${summary.averageTiming}%`}</strong></article>
         </div>
         {summary.allTrialsMastered
-          ? <p className="font-semibold text-emerald-300">All diagnostic trials mastered</p>
+          ? <p className="font-semibold text-emerald-300">Pitch mastered on all diagnostic trials</p>
           : summary.needsReviewTrials > 0
-            ? <button className="min-h-11 rounded-lg border border-sky-400 px-4 py-2 font-semibold text-sky-100" onClick={onReviewMistakes} type="button">Review mistakes</button>
+            ? <button className="min-h-11 rounded-lg border border-sky-400 px-4 py-2 font-semibold text-sky-100" onClick={onReviewMistakes} type="button">Review pitch mistakes</button>
             : null}
       </section>
 
@@ -216,7 +216,7 @@ export const MelodyTimedSessionReview = forwardRef<
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div aria-label="Review trial filter" className="flex gap-2" role="group">
                 <button aria-pressed={filter === "all"} className="min-h-11 rounded-lg border border-zinc-600 px-3 py-2" onClick={() => onFilterChange("all")} type="button">All</button>
-                <button aria-pressed={filter === "needs-review"} className="min-h-11 rounded-lg border border-zinc-600 px-3 py-2" onClick={() => onFilterChange("needs-review")} type="button">Needs Review</button>
+                <button aria-pressed={filter === "needs-review"} className="min-h-11 rounded-lg border border-zinc-600 px-3 py-2" onClick={() => onFilterChange("needs-review")} type="button">Needs pitch review</button>
               </div>
               <div className="flex gap-2">
                 <button aria-label="Previous trial" className="min-h-11 rounded-lg border border-zinc-600 px-3 py-2" disabled={!previousTrial} onClick={() => previousTrial && onSelectTrial(previousTrial.id)} type="button">Previous</button>
@@ -227,7 +227,7 @@ export const MelodyTimedSessionReview = forwardRef<
             <header className="space-y-1">
               <p>Diagnostic trial {selectedTrial.originalOrder} of {orderedTrials.length}</p>
               <h3 ref={trialHeadingRef} tabIndex={-1}>Trial {selectedTrial.originalOrder} result</h3>
-              <p className="font-semibold">{isMelodyContinuousTrialMastered(selectedTrial) ? "Mastered" : "Needs Review"}</p>
+              <p className="font-semibold">{melodyTrialPitchLabel(selectedTrial)}</p>
               {pinnedTrialId === selectedTrial.id && <p>Repair complete. This trial remains selected.</p>}
               <p>Original + {retryCount} {retryCount === 1 ? "retry" : "retries"}</p>
               <PracticeDiagnosticChips chips={[
@@ -242,7 +242,7 @@ export const MelodyTimedSessionReview = forwardRef<
                 <MelodyResultMetrics headingLevel={5} result={selectedTrial.originalResult} />
               </section>
               {retryCount > 0 && <section aria-labelledby="melody-review-latest-metrics" className="space-y-2">
-                <h4 id="melody-review-latest-metrics">Latest Retry</h4>
+                <h4 id="melody-review-latest-metrics">{melodyRetryScoreHeading(selectedTrial)}</h4>
                 <MelodyResultMetrics headingLevel={5} result={latestResult} />
               </section>}
             </div>
@@ -265,7 +265,7 @@ export const MelodyTimedSessionReview = forwardRef<
 
             <div className="melody-review-actions flex flex-wrap gap-2">
               {onRetryTrial && <button className="min-h-11 rounded-lg bg-sky-400 px-4 py-2 font-bold text-zinc-950" onClick={() => onRetryTrial(selectedTrial.id)} type="button">Retry This Melody</button>}
-              <button className="min-h-11 rounded-lg border border-sky-400 px-4 py-2 font-semibold text-sky-100" disabled={!nextNeedsReviewId} onClick={() => nextNeedsReviewId && onNextNeedsReview(selectedTrial.id)} type="button">Next Needs Review</button>
+              <button className="min-h-11 rounded-lg border border-sky-400 px-4 py-2 font-semibold text-sky-100" disabled={!nextNeedsReviewId} onClick={() => nextNeedsReviewId && onNextNeedsReview(selectedTrial.id)} type="button">Next trial needing pitch review</button>
             </div>
           </section>
           : <p>No selected diagnostic trial is available.</p>}

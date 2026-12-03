@@ -35,6 +35,16 @@ Run the timed commands sequentially on an otherwise idle machine. The computatio
 
 After timing, the candidate run interrupts single phrases, timed diagnostics, repairs and both hosted modes. It checks the focused heading and keyboard path to the inspector, tests collection of two superseded captures with weak references, and compares an earlier scored trial against the final Weekly IndexedDB row. The resulting `weeklyAfterDeparture` entry in `melody-evidence.json` includes the row size and retained metrics.
 
+## Melody pitch review (U17)
+
+Build the candidate with `pnpm build`, then run the maintained driver against a local Chromium executable.
+
+```sh
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --melody-pitch-review
+```
+
+The driver completes a silent first reading, repairs it with two correct notes played 600 ms late, then misses the next retry. It checks the original and latest scores, the retained achievement, and the text bounds and accessible names of the review actions at 320 px. Audio time and MIDI hardware are simulated.
+
 ## Targeted practice history in production Chromium (E5)
 
 Use a separate source copy of each revision and the same files under `tests/browser` from the E5 checkout. Run the profile builder from each source root with a fresh output directory. It instruments the two shipped validators and injects synthetic data only in that build. Use the ordinary production build for release and lifecycle tests.
@@ -95,12 +105,12 @@ pnpm build
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-performance
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --entry-network
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-lifecycle
-node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.44-build-directory>" --upgrade-to=dist
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.45-build-directory>" --upgrade-to=dist
 ```
 
 For a comparison, supply the preserved baseline build directory in place of `dist`. Run performance samples sequentially on an idle host. The performance command writes `loading.json` with native timing, trace and resource measurements for a first document and an installed-cache visit. The network command writes `entries.json` for independently opened features with the worker and HTTP cache bypassed. The lifecycle command checks remembered startup, superseded navigation, MIDI delivery, partial weekly progress, actual installed standalone relaunch and cached assets with the origin unavailable. The A3, A4, A6, A8 and U1/U2 commands below cover recovery and guard behavior across these entry points. [E1 measurements](audits/2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions)
 
-The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check acknowledges entry 39 on 2.9.44, cancels Reload with an edited preset, saves that preset and activates 2.9.45. It checks the exact announcement, acknowledges entry 40 and switches workers back to 2.9.44 and forward again in the same profile. The runner also accepts earlier adjacent release pairs beginning with 2.9.37.
+The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check acknowledges entry 40 on 2.9.45, cancels Reload with an edited preset, saves that preset and activates 2.9.46. It checks the exact announcement, acknowledges entry 41 and switches workers back to 2.9.45 and forward again in the same profile. The runner also accepts earlier adjacent release pairs beginning with 2.9.37.
 
 For deterministic pending-import cases, run `pnpm test src/components/retryable-lazy.test.tsx src/app-score-loading.test.tsx src/components/feature-boundary.test.tsx`. These tests control when an import settles so navigation, remounts and Retry can be exercised in a known order.
 

@@ -250,13 +250,34 @@ Acceptance: pause/archive/resume under each applicable filter; first/middle/last
 
 ### U17 — Medium semantic clarification: Melody's “mastered” status describes pitch only
 
-**Executed, intentional current criterion.** `melody-continuous-practice.ts:98–102` marks a trial mastered after any pitch-perfect result. `melody-pedal-result-action.ts:3–11` does not require timing success. The timed review labels this “Currently mastered,” “Mastered through repair,” and “All diagnostic trials mastered” (`components/melody-timed-session-review.tsx:192–200,230`).
+**Implemented for the 2.9.46 release candidate, based on committed 2.9.45 (`2878522`).** The seed-3 exercise has two half-note attacks. Playing both correct pitches 600 ms late earned pitch mastery with no missed or extra attacks. The same scored examples before and after the wording change gave the following results.
 
-For the actual default seed-3 exercise, playing its two correct half-note attacks 600 ms late produced Pitch 100%, Timing 0%, no extras or misses, and `mastered = true`. This is not evidence that the pitch calculation is wrong. It shows that an unqualified mastery label can imply a broader achievement than the criterion supports.
+| Seed-3 performance | Pitch | Movement | Timing | Pitch mastery |
+| --- | ---: | ---: | ---: | --- |
+| Both notes correct, 600 ms late | 100% | 100% | 0% | Earned |
+| Both notes correct, on time | 100% | 100% | 100% | Earned |
+| First note one semitone high, both on time | 96% | 92% | 100% | Still needs pitch review |
 
-Prefer language such as “Pitch-perfect at least once” and “Pitch repaired,” or put the pitch-only scope immediately next to the status. Keep the independent Timing and Movement evidence visible. Changing what counts as mastery or how the pedal routes to the next action is a separate product/music decision.
+A trial earns pitch mastery when every expected attack has the correct pitch in a single attempt, with no missed or extra attacks. The existing predicate recognizes the original sight read or any successful retry. A later unsuccessful retry preserves the earlier achievement. The displayed percentage is rounded; the presentation reads the existing trial predicate directly.
 
-Acceptance: pitch-perfect/timing-poor result, successful repair after an imperfect original, and mixed diagnostic sessions all explain exactly which evidence earned the status; original evidence remains unchanged.
+| Surface | Achievement and completion wording |
+| --- | --- |
+| Single-phrase result and accessible metric chips | Pitch, Movement and Timing retain independent values. Reading trial complete and the live completion announcement describe a finished attempt. |
+| Timed session overview | Initially pitch-perfect counts original sight reads. Pitch mastered counts all trials that earned the achievement. Pitch mastered on a retry counts trials that first earned it during repair. |
+| Trial and review controls | Pitch mastered on first reading, Pitch mastered on a retry, or Needs pitch review. The filter, Review pitch mistakes and Next trial needing pitch review use the same criterion. |
+| Legacy and Weekly native diagnostics, including print | The shared report uses the same trial labels. Original averages retain their source, and expanded detail identifies the latest retry. Prescribed units, bonus units, completion and interruption retain their separate meanings. |
+
+**Implementation verification.** The focused Melody and hosted regressions passed 361 tests in 33 files. Full `pnpm verify` passed 5,212 tests in 335 files. The deterministic evidence comparison matched all eight workloads from ordinary phrases to 20,000 attacks, including alignment, scores, detail, notation highlights and native reports. Production Chromium showed the original Pitch 0% and repaired Pitch 100%, Movement 100%, Timing 0% at both 1280 and 360 px. The E10 browser run retained earlier results after interruption and verified hosted exit evidence. Reproduce with `--melody-pitch-review` on the repository production Chromium driver.
+
+**Earned achievement after a later miss.** The standalone review, legacy report and Weekly native report retain the source of mastery after a pitch-perfect original followed by a miss, and after a missed original followed by a pitch-perfect repair and another miss. In both cases the latest retry can score Pitch 0%. Its heading reads “Latest retry scores (earlier pitch mastery retained)”. A pitch-perfect retry with Timing 0% continues to show the three independent scores.
+
+**Final 2.9.46 verification.** The focused run passed 413 tests in 34 files. Full `pnpm verify` passed 5,219 tests in 335 files. The build reported the existing plugin-timing advisory (92% of plugin time in Vite asset processing) and the VexFlow chunk above the 500 kB minified threshold.
+
+**Production release checks.** At 320 px the full text of all three review actions fit inside their buttons. Chromium exposed each full accessible name, and the enabled actions accepted focus. The installed app opened every mode twice while offline. The 2.9.45 worker preserved an edited preset through a canceled reload. After saving, the upgrade restored the preset and offered only entry 41. Its acknowledgment survived rollback and return in the same profile.
+
+**Owner QA.** Finish a timed Melody trial with a wrong note, then retry it with the correct pitches played late. Miss the next retry and compare the retained achievement with its latest scores. Inspect the pitch-review filter, and check sustain-pedal continuation on the physical instrument.
+
+**What’s New entry 41 for 2.9.46.** Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately.
 
 ## Proposed navigation and task model
 

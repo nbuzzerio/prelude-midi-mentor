@@ -409,6 +409,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one.",
   ],
+}, {
+  id: "2026-12-02-melody-pitch-review",
+  sequence: 41,
+  title: "What's New in Prelude v2.9.46",
+  date: "2026-12-02",
+  version: "2.9.46",
+  changes: [
+    "Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

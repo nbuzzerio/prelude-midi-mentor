@@ -93,10 +93,30 @@ describe("MelodyTimedSessionReview", () => {
     renderReview();
     expect(screen.getByRole("heading", { name: "Timed Melody Session Review" })).toBeTruthy();
     expect(screen.getByText("Diagnostic trial 1 of 3")).toBeTruthy();
-    expect(screen.getByText("Needs Review", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("Needs pitch review", { selector: "p" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Original Pitch average" }).nextElementSibling?.textContent).toBe("33%");
-    expect(screen.getByRole("heading", { name: "Currently mastered" }).nextElementSibling?.textContent).toBe("1");
+    expect(screen.getByRole("heading", { name: "Pitch mastered" }).nextElementSibling?.textContent).toBe("1");
     expect(screen.getAllByLabelText("Melody pitch result score")).toHaveLength(1);
+  });
+
+  it.each([
+    { delay: 600, error: 0, pitch: 100, movement: 100, timing: 0, status: "Pitch mastered on first reading" },
+    { delay: 0, error: 0, pitch: 100, movement: 100, timing: 100, status: "Pitch mastered on first reading" },
+    { delay: 0, error: 1, pitch: 96, movement: 92, timing: 100, status: "Needs pitch review" },
+  ])("shows $status for seed 3 at pitch $pitch% and timing $timing%", ({ delay, error, pitch, movement, timing, status }) => {
+    const phrase = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, 3);
+    const attacks = getMelodyTimedExpectedAttacks(phrase).map((note, index) => ({
+      id: String(index), sequenceIndex: index, source: "midi" as const,
+      midiNumber: note.midiNumber + (index === 0 ? error : 0),
+      relativeTimeMs: note.expectedTimeMs + delay, audioTimeSeconds: note.expectedTimeSeconds + delay / 1000,
+    }));
+    const trial = createMelodyContinuousDiagnosticTrial(1, phrase, evaluateMelodyAttempt(phrase, attacks));
+    renderReview({ trials: [trial], selectedTrialId: trial.id, interrupted: true });
+    expect(screen.getByText(status, { selector: "p" })).toBeTruthy();
+    expect(screen.getByText(/Completed trials were preserved/)).toBeTruthy();
+    for (const [metric, score] of Object.entries({ Pitch: pitch, Movement: movement, Timing: timing })) {
+      expect(screen.getByRole("heading", { name: metric }).nextElementSibling?.textContent).toBe(score + "%");
+    }
   });
 
   it("renders interrupted history and a safe zero-trial empty state", () => {
@@ -110,10 +130,10 @@ describe("MelodyTimedSessionReview", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
-  it("exposes filters, Review mistakes, and non-wrapping navigation boundaries", () => {
+  it("exposes filters, Review pitch mistakes, and non-wrapping navigation boundaries", () => {
     const callbacks = renderReview();
-    fireEvent.click(screen.getByRole("button", { name: "Needs Review" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review mistakes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Needs pitch review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review pitch mistakes" }));
     expect(callbacks.onFilterChange).toHaveBeenCalledWith("needs-review");
     expect(callbacks.onReviewMistakes).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Previous trial" }).hasAttribute("disabled")).toBe(true);
@@ -131,14 +151,14 @@ describe("MelodyTimedSessionReview", () => {
       selectedTrialId: masteredFirst.id,
       trials: [masteredFirst, secondPerfect, thirdWeak],
     });
-    expect(screen.getByText("Mastered", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("Pitch mastered on a retry", { selector: "p" })).toBeTruthy();
     expect(screen.getByText(/Repair complete/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Previous trial" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Next trial" }));
     expect(callbacks.onSelectTrial).toHaveBeenCalledWith(thirdWeak.id);
   });
 
-  it("keeps original diagnostic numbering while filtering Needs Review", () => {
+  it("keeps original diagnostic numbering while filtering Needs pitch review", () => {
     const callbacks = renderReview({
       filter: "needs-review",
       selectedTrialId: thirdWeak.id,
@@ -156,7 +176,7 @@ describe("MelodyTimedSessionReview", () => {
     )[0]!;
     const callbacks = renderReview({ selectedTrialId: retried.id, trials: [retried] });
     expect(screen.getByRole("heading", { level: 4, name: "Original Sight Read" })).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 4, name: "Latest Retry" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 4, name: "Latest retry scores" })).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 5, name: /Pitch|Movement|Timing/ })).toHaveLength(6);
     expect(screen.getByText("Original + 2 retries")).toBeTruthy();
     expect(screen.getByText(/Retry 1 — Pitch 0%/)).toBeTruthy();
@@ -166,20 +186,31 @@ describe("MelodyTimedSessionReview", () => {
     expect(screen.getAllByLabelText("Melody pitch result score")).toHaveLength(1);
   });
 
+  it.each([true, false])("retains earned pitch mastery after a missed retry (earned on first reading: %s)", firstReading => {
+    const earned = firstReading ? secondPerfect : appendMelodyContinuousTrialRetry([firstWeak], firstWeak.id, perfectResult)[0]!;
+    const trial = appendMelodyContinuousTrialRetry([earned], earned.id, failedResult)[0]!;
+    renderReview({ trials: [trial], selectedTrialId: trial.id, resultView: "latest" });
+    const status = firstReading ? "Pitch mastered on first reading" : "Pitch mastered on a retry";
+    expect(screen.getByText(status, { selector: "p" })).toBeTruthy();
+    const latest = screen.getByRole("region", { name: "Latest retry scores (earlier pitch mastery retained)" });
+    expect(within(latest).getByRole("heading", { name: "Pitch" }).nextElementSibling?.textContent).toBe("0%");
+    expect(screen.getByRole("heading", { name: "Pitch mastered" }).nextElementSibling?.textContent).toBe("1");
+  });
+
   it("routes retry and next-needs-review actions by stable trial ID", () => {
     const callbacks = renderReview();
     fireEvent.click(screen.getByRole("button", { name: "Retry This Melody" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next Needs Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next trial needing pitch review" }));
     expect(callbacks.onRetryTrial).toHaveBeenCalledWith(firstWeak.id);
     expect(callbacks.onNextNeedsReview).toHaveBeenCalledWith(firstWeak.id);
   });
 
   it("shows all-mastered state while retaining browsing and retry actions", () => {
     renderReview({ selectedTrialId: secondPerfect.id, trials: [secondPerfect] });
-    expect(screen.getByText("All diagnostic trials mastered")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Review mistakes" })).toBeNull();
+    expect(screen.getByText("Pitch mastered on all diagnostic trials")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Review pitch mistakes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Retry This Melody" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Next Needs Review" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Next trial needing pitch review" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("places primary Sight Read interval analytics between overview and trial review", () => {

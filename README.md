@@ -511,9 +511,9 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.45 release candidate
+## Current Status — v2.9.46 release candidate
 
-The application version is **2.9.45**, derived from `package.json`. What’s New entry 40 reads “Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one.”
+The application version is **2.9.46**, derived from `package.json`. What’s New entry 41 reads “Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately.”
 
 If a Rolodex write succeeds but the listing cannot refresh, **Retry Load** reads the passages again. Weekly Program keeps a failed submission available to review while its library stays mounted. Physical-device and screen-reader acceptance for these changes is pending.
 

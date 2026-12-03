@@ -5,6 +5,13 @@ import { PRACTICE_SESSION_BUILDER_OPTIONS } from "../practice-session-builder-op
 import { practiceSessionRunReducer, type CompletedPracticeSessionRun, type PracticeSessionRunSnapshot, type PracticeSessionRunState } from "../practice-session-runtime";
 import type { PracticeExerciseEntry } from "../practice-session-types";
 import { PracticeSessionCompletedReport } from "./practice-session-report";
+import { LessonNativeDetails } from "./practice-lesson-summary";
+import { createMelodyPracticeResult } from "@/features/melody/melody-practice-result";
+import { appendMelodyContinuousTrialRetry, createMelodyContinuousDiagnosticTrial } from "@/features/melody/melody-continuous-practice";
+import { generateMelodyExercise } from "@/features/melody/melody-generator";
+import { DEFAULT_MELODY_SETTINGS } from "@/features/melody/melody-types";
+import { getMelodyTimedExpectedAttacks } from "@/features/melody/melody-timing";
+import { evaluateMelodyAttempt } from "@/features/melody/melody-scoring";
 
 afterEach(cleanup);
 
@@ -19,6 +26,39 @@ function start(exercises: readonly PracticeExerciseEntry[]): PracticeSessionRunS
 }
 
 describe("Practice Session completed report", () => {
+  describe.each(["legacy", "weekly"])("%s native Melody diagnostics", host => {
+    it.each(["successful repair", "miss after first-reading mastery", "miss after repaired mastery"])("separates earned pitch and latest scores: %s", async sequence => {
+      const phrase = generateMelodyExercise(DEFAULT_MELODY_SETTINGS, 3);
+      const late = getMelodyTimedExpectedAttacks(phrase).map((note, index) => ({
+        id: String(index), sequenceIndex: index, source: "midi" as const, midiNumber: note.midiNumber,
+        relativeTimeMs: note.expectedTimeMs + 600, audioTimeSeconds: note.expectedTimeSeconds + 0.6,
+      }));
+      const pitchPerfect = evaluateMelodyAttempt(phrase, late);
+      const miss = evaluateMelodyAttempt(phrase, []);
+      const firstReading = sequence === "miss after first-reading mastery";
+      const latestMissed = sequence !== "successful repair";
+      const original = createMelodyContinuousDiagnosticTrial(1, phrase, firstReading ? pitchPerfect : miss);
+      let trials = firstReading ? [original] : appendMelodyContinuousTrialRetry([original], original.id, pitchPerfect);
+      if (latestMissed) trials = appendMelodyContinuousTrialRetry(trials, original.id, miss);
+      const scope = { runId: "run", exerciseToken: "token", exerciseId: "reading" };
+      const state = practiceSessionRunReducer(start([entry(7, "reading")]), {
+        type: "ENGINE_RESULT_CHANGED", ...scope, result: createMelodyPracticeResult(trials),
+      });
+      const run = practiceSessionRunReducer(state, { type: "END", ...scope, endedAt: 10 }) as CompletedPracticeSessionRun;
+      if (host === "legacy") {
+        render(<PracticeSessionCompletedReport onBack={vi.fn()} run={run} />);
+        fireEvent.click(screen.getByText("Detailed diagnostics"));
+      } else {
+        render(<LessonNativeDetails run={run} />);
+        fireEvent.click(screen.getByText("Detailed native report and printing"));
+      }
+      fireEvent.click(await screen.findByText(firstReading ? /Trial 1 · Pitch mastered on first reading/ : /Trial 1 · Pitch mastered on a retry/));
+      expect(screen.getByText("Original Pitch average").nextElementSibling?.textContent).toBe(firstReading ? "100%" : "0%");
+      expect(screen.getByRole("heading", { name: latestMissed ? "Latest retry scores (earlier pitch mastery retained)" : "Latest retry scores" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Pitch" }).nextElementSibling?.textContent).toBe(latestMissed ? "0%" : "100%");
+      expect(screen.getByRole("heading", { name: "Timing" }).nextElementSibling?.textContent).toBe("0%");
+    });
+  });
   it("never labels a target-reached terminal attempt as still in progress", () => {
     let run = start([entry(0, "only")]);
     run = practiceSessionRunReducer(run, { type: "UNIT_COMPLETED", runId: "run", exerciseToken: "token", exerciseId: "only", at: 5 })!;

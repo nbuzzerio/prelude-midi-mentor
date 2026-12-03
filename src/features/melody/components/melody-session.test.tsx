@@ -922,7 +922,7 @@ describe("MelodySession", () => {
     act(() => (globalThis as typeof globalThis & { runMelodyFrame: () => void }).runMelodyFrame());
 
     expect(screen.getByText("Diagnostic trial 1 of 2")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next Needs Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next trial needing pitch review" }));
     expect(screen.getByText("Diagnostic trial 2 of 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("button", { name: "Ready — Begin Count-in" })).toBeTruthy();
@@ -1030,7 +1030,7 @@ describe("MelodySession", () => {
     audio.setNow(40);
     act(() => (globalThis as typeof globalThis & { runMelodyFrame: () => void }).runMelodyFrame());
     expect(screen.getByText("Original + 1 retry")).toBeTruthy();
-    expect(screen.getByText("Needs Review", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("Needs pitch review", { selector: "p" })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Trial 1 result" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Retry This Melody" }));
@@ -1044,9 +1044,9 @@ describe("MelodySession", () => {
     act(() => (globalThis as typeof globalThis & { runMelodyFrame: () => void }).runMelodyFrame());
 
     expect(screen.getByText("Original + 2 retries")).toBeTruthy();
-    expect(screen.getByText("Mastered", { selector: "p" })).toBeTruthy();
+    expect(screen.getByText("Pitch mastered on a retry", { selector: "p" })).toBeTruthy();
     expect(screen.getByText(/Repair complete/)).toBeTruthy();
-    expect(screen.getByText("All diagnostic trials mastered")).toBeTruthy();
+    expect(screen.getByText("Pitch mastered on all diagnostic trials")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry This Melody" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Exit Mobile Play" })).toBeTruthy();
     expect(screen.queryByText(/Keyboard /)).toBeNull();

@@ -289,6 +289,9 @@ try {
   } else if (flags.includes("--pitch-integrity")) {
     const { verifyPitchIntegrity } = await import("./pitch-integrity.mjs");
     await verifyPitchIntegrity({ tab, until, score, baseline, goOffline: () => { offline = true; } });
+  } else if (flags.includes("--melody-pitch-review")) {
+    const { verifyMelodyPitchReview } = await import("./melody-evidence.mjs");
+    await verifyMelodyPitchReview({ tab });
   } else if (flags.includes("--melody-evidence")) {
     const { verifyMelodyEvidence } = await import("./melody-evidence.mjs");
     await verifyMelodyEvidence({ tab, until, profile, baseline });
