@@ -597,7 +597,27 @@ The ordinary release build passed installed offline entry to every mode twice, r
 
 `musical-event-player.ts:81` schedules onsets with main-thread `setTimeout`; `grand-piano.ts:157,179` clones an HTML audio element per note. Heavy layout can therefore delay scheduling. A decoded-buffer, bounded-lookahead AudioContext scheduler may help after onset jitter is measured. Preserve pitches, durations, volume, cancellation, offline sound, and each feature's ownership. Leave velocity/pedal evidence in other paths unchanged; the shared sampler does not provide those parameters.
 
-Free Play also starts sound inside React state updater callbacks (`freeplay-session.tsx:78–86,131–138`). Strict Mode can replay updaters. Move once-only audio side effects out of state calculations and test one press/one attack under Strict Mode; audible duplication was not manually observed here.
+**Free Play playback correction, 2.9.47 release candidate.** On committed 2.9.46 (`05b4651`), both the toggle handler and the momentary press handler called the sampler inside React state updaters. Development StrictMode re-executed those updaters. The actual Free Play component produced the following sampler call counts.
+
+| Input | Accepted activations | Baseline ordinary / StrictMode | Candidate ordinary / StrictMode |
+| --- | ---: | ---: | ---: |
+| Select C4, deselect, reselect | 2 | 2 / 4 | 2 / 2 |
+| Toggle MIDI 61, 66, 61, 61 in one batch | 3 | 3 / 6 | 3 / 3 |
+| Press 61 twice while held, press 66, release and repress 61, release 66 | 3 | 3 / 6 | 3 / 3 |
+
+The input handlers now track the current held-note sets between renders, publish the next sets for notation and keyboard display, and invoke the sampler directly on activation. Releasing a pointer or toggling a selected pitch off stays silent. A fresh press of the same pitch can sound immediately.
+
+The production Chromium check wraps the HTML media play method and forwards each call. [Baseline and candidate commands](../TESTING.md#free-play-virtual-note-playback-e6)
+
+Both production builds made seven media play calls in the same order. Selecting, deselecting and reselecting C4 yielded 1, 0 and 1. Four rapid toggles yielded C♯4, F♯4 and C♯4. Two pointers sharing E4, releasing it and pressing it again yielded two E4 calls. Navigation away and back added zero calls and restored an empty virtual selection. In the baseline run the recorded calls arrived after event dispatch returned. On the candidate every accepted activation reached media play before dispatch returned, including the repeated attacks in the same batch. The production comparison establishes invocation order and count. An audible production double-trigger remains unverified.
+
+The compatibility review traced every held-note write. Toggle, momentary press and final release copy the previous set and publish the same next set to the ref and React. Mobile Play exit resets both to the same empty set and remounts the keyboard to discard its private pointer ownership maps. Unmount leaves published sets untouched. A component regression also interrupts Mobile Play with global Focus Staff, observes the latched pitch survive and the momentary pitch clear, then reactivates the same momentary pitch once.
+
+Production Chromium checked the highlighted keys and media calls together. Canceling one of two pointers on E4 kept E4 held while a separate G4 released. Mobile Play exit cleared E4 while preserving the latched C4. A fresh E4 played once, even with the old pointer ID. Pressing A4 at 0% highlighted it silently. Restoring the original volume added zero calls until the next A4 activation. Leaving Free Play with both latched and momentary notes and then returning produced an empty keyboard. The first fresh press played once. These checks establish input and playback invocation behavior. Physical MIDI response and audible onset latency remain for consolidated owner QA.
+
+The final 2.9.47 focused run passed 389 tests across 27 files. Full `pnpm verify` passed 5,224 tests across 335 files, lint, type checking and the production build. Vite reported plugin timings and minified chunks over 500 kB. Production Chromium passed audio-control and storage-failure checks, including native site-data blocking. Across 20 Free Play returns to a retained legacy exercise, each fresh simulated MIDI attack advanced the returned exercise once. Held notes and releases earned zero credit. The installed standalone app opened every mode twice with the origin unavailable and relaunched into its remembered destination.
+
+The native worker upgrade from committed 2.9.46 preserved an edited preset through canceled Reload. After saving the preset, the upgrade restored it and offered the exact entry 42 announcement. Acknowledging it, rolling back to 2.9.46 and returning to 2.9.47 preserved the acknowledgment in the same profile. All 41 previous catalog entries matched the committed baseline.
 
 Monophonic detection runs synchronously on the main thread, scheduling the next sample approximately 33 ms after analysis completes (`lib/audio/monophonic/microphone-capture.ts:175`, `pitch-detector.ts:25`). Profile under simultaneous notation work before considering a worker/audio-processing boundary. Preserve freshness, harmonic uncertainty, stream cleanup, and musical acceptance thresholds.
 

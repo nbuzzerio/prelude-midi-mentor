@@ -47,12 +47,14 @@ export default function FreeplaySession({
   const [midiHeldNotes, setMidiHeldNotes] = useState<ReadonlySet<number>>(
     new Set(),
   );
-  const momentaryPointerNotesRef = useRef(new Set<number>());
+  // Input can arrive again before React renders the previous transition.
+  const virtualHeldNotesRef = useRef(virtualHeldNotes);
+  const momentaryPointerNotesRef = useRef(momentaryPointerNotes);
   const { enterMobilePlay, exitMobilePlay, isMobilePlayMode } = useMobilePlay();
 
   const clearMomentaryPointerNotes = useCallback(() => {
-    momentaryPointerNotesRef.current = new Set();
-    setMomentaryPointerNotes(new Set());
+    momentaryPointerNotesRef.current = EMPTY_MIDI_NUMBERS;
+    setMomentaryPointerNotes(EMPTY_MIDI_NUMBERS);
     setPointerKeyboardEpoch((currentEpoch) => currentEpoch + 1);
   }, []);
 
@@ -78,30 +80,20 @@ export default function FreeplaySession({
   }, [deactivateMobilePlay, isMobilePlayMode, onToggleFocusMode]);
 
   const handleMomentaryNotePress = useCallback((midiNumber: number) => {
-    setMomentaryPointerNotes((currentNotes) => {
-      if (currentNotes.has(midiNumber)) {
-        return currentNotes;
-      }
-
-      const nextNotes = new Set(currentNotes);
-      nextNotes.add(midiNumber);
-      momentaryPointerNotesRef.current = nextNotes;
-      playGrandPianoNote(midiNumber, PIANO_NOTE_DURATION_MS);
-      return nextNotes;
-    });
+    if (momentaryPointerNotesRef.current.has(midiNumber)) return;
+    const nextNotes = new Set(momentaryPointerNotesRef.current);
+    nextNotes.add(midiNumber);
+    momentaryPointerNotesRef.current = nextNotes;
+    setMomentaryPointerNotes(nextNotes);
+    playGrandPianoNote(midiNumber, PIANO_NOTE_DURATION_MS);
   }, []);
 
   const handleMomentaryNoteRelease = useCallback((midiNumber: number) => {
-    setMomentaryPointerNotes((currentNotes) => {
-      if (!currentNotes.has(midiNumber)) {
-        return currentNotes;
-      }
-
-      const nextNotes = new Set(currentNotes);
-      nextNotes.delete(midiNumber);
-      momentaryPointerNotesRef.current = nextNotes;
-      return nextNotes;
-    });
+    if (!momentaryPointerNotesRef.current.has(midiNumber)) return;
+    const nextNotes = new Set(momentaryPointerNotesRef.current);
+    nextNotes.delete(midiNumber);
+    momentaryPointerNotesRef.current = nextNotes;
+    setMomentaryPointerNotes(nextNotes);
   }, []);
 
   useEffect(() => {
@@ -116,13 +108,6 @@ export default function FreeplaySession({
     };
   }, [deactivateMobilePlay, isFocusMode, isMobilePlayMode]);
 
-  useEffect(
-    () => () => {
-      momentaryPointerNotesRef.current.clear();
-    },
-    [],
-  );
-
   const handleMidiHeldNotesChanged = useCallback(
     (heldNotes: ReadonlySet<number>) => {
       setMidiHeldNotes(new Set(heldNotes));
@@ -131,18 +116,13 @@ export default function FreeplaySession({
   );
 
   const handleVirtualNoteToggle = useCallback((midiNumber: number) => {
-    setVirtualHeldNotes((currentNotes) => {
-      const nextNotes = new Set(currentNotes);
-
-      if (nextNotes.has(midiNumber)) {
-        nextNotes.delete(midiNumber);
-      } else {
-        nextNotes.add(midiNumber);
-        playGrandPianoNote(midiNumber, PIANO_NOTE_DURATION_MS);
-      }
-
-      return nextNotes;
-    });
+    const nextNotes = new Set(virtualHeldNotesRef.current);
+    const activating = !nextNotes.has(midiNumber);
+    if (activating) nextNotes.add(midiNumber);
+    else nextNotes.delete(midiNumber);
+    virtualHeldNotesRef.current = nextNotes;
+    setVirtualHeldNotes(nextNotes);
+    if (activating) playGrandPianoNote(midiNumber, PIANO_NOTE_DURATION_MS);
   }, []);
 
   const { connectMidi, deviceName, error, status } = useAppMidiInput({

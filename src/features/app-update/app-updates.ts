@@ -418,6 +418,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately.",
   ],
+}, {
+  id: "2026-12-02-freeplay-playback",
+  sequence: 42,
+  title: "What's New in Prelude v2.9.47",
+  date: "2026-12-02",
+  version: "2.9.47",
+  changes: [
+    "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

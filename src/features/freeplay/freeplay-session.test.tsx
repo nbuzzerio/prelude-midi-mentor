@@ -1,6 +1,6 @@
 import { StandalonePreferences } from "@/hooks/use-practice-preference";
 import { ExportSettingsDialog } from "@/components/export-settings-dialog";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -129,6 +129,40 @@ function renderInteractiveSession() {
 }
 
 describe("FreeplaySession notation settings", () => {
+  it.each([false, true])("plays each toggle activation once, including batched input (StrictMode %s)", strict => {
+    render(<FreeplaySession isFocusMode={false} onToggleFocusMode={vi.fn()} />, { reactStrictMode: strict });
+    const pitches = () => mocks.playGrandPianoNote.mock.calls.map(([pitch]) => pitch);
+    const key = screen.getByRole("button", { name: "Toggle MIDI 60" });
+    const counts = [];
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(key);
+      counts.push(pitches().length);
+    }
+    expect.soft(counts).toEqual([1, 1, 2]);
+    mocks.playGrandPianoNote.mockClear();
+    const toggle = mocks.pianoProps.mock.lastCall![0].onNoteToggle;
+    act(() => {
+      for (const note of [61, 66, 61, 61]) toggle(note);
+      expect.soft(pitches()).toEqual([61, 66, 61]);
+    });
+    expect(screen.getByTestId("active-notes").textContent).toBe("60,66,61");
+    fireEvent.change(screen.getByLabelText("Chromatic spelling preference"), { target: { value: "prefer-flats" } });
+    act(() => mocks.midiOptions.mock.lastCall![0].onHeldNotesChanged(new Set([64])));
+    expect(screen.getByTestId("active-notes").textContent).toBe("60,66,61,64");
+    expect(pitches()).toEqual([61, 66, 61]);
+  });
+
+  it.each([false, true])("plays each momentary activation once until release (StrictMode %s)", strict => {
+    render(<FreeplaySession isFocusMode={false} onToggleFocusMode={vi.fn()} />, { reactStrictMode: strict });
+    const { onNotePress, onNoteRelease } = mocks.pianoProps.mock.lastCall![0];
+    act(() => {
+      onNotePress(61); onNotePress(61); onNotePress(66);
+      onNoteRelease(61); onNotePress(61); onNoteRelease(66);
+    });
+    expect(screen.getByTestId("active-notes").textContent).toBe("61");
+    expect(mocks.playGrandPianoNote.mock.calls.map(([pitch]) => pitch)).toEqual([61, 66, 61]);
+  });
+
   it("offers instrument volume without chord replay", () => {
     renderSession();
     expect(screen.getByRole("slider", { name: "Instrument volume" })).toBeTruthy();
@@ -382,11 +416,18 @@ describe("FreeplaySession notation settings", () => {
     expect(screen.getByTestId("active-notes").textContent).toBe("60");
   });
 
-  it("keeps Focus Staff and Mobile Play mutually exclusive", () => {
+  it("clears momentary input when global Focus Staff interrupts Mobile Play", async () => {
     renderInteractiveSession();
+    fireEvent.click(screen.getByRole("button", { name: "Toggle MIDI 60" }));
     fireEvent.click(screen.getByRole("button", { name: "Mobile Play" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Momentary MIDI 61" }));
     fireEvent.click(screen.getByRole("button", { name: "Activate Focus globally" }));
     expect(screen.queryByRole("button", { name: "Exit Mobile Play" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Exit Focus Staff" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("active-notes").textContent).toBe("60"));
+    fireEvent.click(screen.getByRole("button", { name: "Exit Focus Staff" }));
+    expect(mocks.playGrandPianoNote.mock.calls.map(([pitch]) => pitch)).toEqual([60, 61]);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Momentary MIDI 61" }));
+    expect(screen.getByTestId("active-notes").textContent).toBe("60,61");
+    expect(mocks.playGrandPianoNote.mock.calls.map(([pitch]) => pitch)).toEqual([60, 61, 61]);
   });
 });

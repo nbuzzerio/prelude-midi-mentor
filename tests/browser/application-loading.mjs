@@ -432,6 +432,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one." },
     { version: "2.9.46", id: "2026-12-02-melody-pitch-review", sequence: 41,
       announcement: "Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately." },
+    { version: "2.9.47", id: "2026-12-02-freeplay-playback", sequence: 42,
+      announcement: "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

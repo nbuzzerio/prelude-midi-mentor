@@ -280,7 +280,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--audio-controls")) {
+  if (flags.includes("--freeplay-playback")) {
+    const { verifyFreeplayPlayback } = await import("./freeplay-playback.mjs");
+    await verifyFreeplayPlayback({ tab, baseline });
+  } else if (flags.includes("--audio-controls")) {
     const { verifyAudioControls } = await import("./audio-controls.mjs");
     await verifyAudioControls({ tab, until, baseline });
   } else if (flags.includes("--library-keyboard")) {

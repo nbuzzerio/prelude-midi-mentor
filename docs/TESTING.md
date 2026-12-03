@@ -1,5 +1,19 @@
 # Prelude: MIDI Mentor — Testing
 
+## Free Play virtual note playback (E6)
+
+Use a production build of committed 2.9.46 (`05b4651`) in a separate directory. From the candidate repository root, run both builds against the same local Chromium executable.
+
+```sh
+pnpm build
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.46-build-directory>" --freeplay-playback --baseline
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --freeplay-playback
+```
+
+The comparison records the sample names and counts after rendering and at the return of each input dispatch. Both production builds should make seven media play calls for the common select, deselect, reselect, rapid-toggle and shared-pointer workloads. The candidate also checks synchronous invocation, held keys across Focus Staff and Mobile Play, pointer cancellation and reset, mute and volume restoration. Run `pnpm test freeplay-session` for ordinary and development StrictMode sampler counts. Physical listening and MIDI response are part of consolidated owner QA.
+
+For owner QA, use the virtual piano with speakers or headphones. Activate, deactivate and reactivate one pitch with the keyboard and listen for two attacks. In Mobile Play, hold two pitches, exit and press one again. At 0% volume a held key should still highlight. Restore volume while holding it, then release and press again to hear the fresh attack. With a MIDI keyboard and pedal, visit Free Play during a legacy Practice Session, return and confirm the first fresh target attack advances the exercise once.
+
 ## Rolodex and Weekly Program keyboard lifecycle
 
 After `pnpm build`, run the desktop and narrow Chromium keyboard checks from the repository root.
@@ -105,12 +119,12 @@ pnpm build
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-performance
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --entry-network
 node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" dist --loading-lifecycle
-node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.45-build-directory>" --upgrade-to=dist
+node tests/browser/piece-practice-writers.mjs "<path-to-Chromium>" "<committed-2.9.46-build-directory>" --upgrade-to=dist
 ```
 
 For a comparison, supply the preserved baseline build directory in place of `dist`. Run performance samples sequentially on an idle host. The performance command writes `loading.json` with native timing, trace and resource measurements for a first document and an installed-cache visit. The network command writes `entries.json` for independently opened features with the worker and HTTP cache bypassed. The lifecycle command checks remembered startup, superseded navigation, MIDI delivery, partial weekly progress, actual installed standalone relaunch and cached assets with the origin unavailable. The A3, A4, A6, A8 and U1/U2 commands below cover recovery and guard behavior across these entry points. [E1 measurements](audits/2026-11-06-application-audit.md#e1--p2-reduce-the-initial-feature-graph-without-losing-retained-sessions)
 
-The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check acknowledges entry 40 on 2.9.45, cancels Reload with an edited preset, saves that preset and activates 2.9.46. It checks the exact announcement, acknowledges entry 41 and switches workers back to 2.9.45 and forward again in the same profile. The runner also accepts earlier adjacent release pairs beginning with 2.9.37.
+The lifecycle check opens Staff Builder, inspects its saved destination, then starts a fresh document from that preference. U11 restores Piece Library. The separate remembered-destination loop covers every value U11 can save. The worker upgrade check acknowledges entry 41 on 2.9.46, cancels Reload with an edited preset, saves that preset and activates 2.9.47. It checks the exact announcement, acknowledges entry 42 and switches workers back to 2.9.46 and forward again in the same profile. The runner also accepts earlier adjacent release pairs beginning with 2.9.37.
 
 For deterministic pending-import cases, run `pnpm test src/components/retryable-lazy.test.tsx src/app-score-loading.test.tsx src/components/feature-boundary.test.tsx`. These tests control when an import settles so navigation, remounts and Retry can be exercised in a known order.
 
