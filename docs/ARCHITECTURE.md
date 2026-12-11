@@ -2,6 +2,10 @@
 
 ## Feature recovery and state ownership
 
+Daily Fundamentals is a standalone lazy destination with its own four-category controller and revisioned local journal. It reuses the app MIDI provider, theory helpers, Flashcards matching, Staff Builder engraving and Piece Practice Continuous Tempo. The feature owns its curriculum and history independently of Daily Exercises and Weekly Practice. The [curriculum inventory and recovery contract](DAILY_FUNDAMENTALS.md) describe the musical content, immutable revision and session lifecycle.
+
+The Fundamentals adapter accepts the engine’s reading evidence synchronously under the originating exercise token, then awaits the journal’s serialized write. Departure captures terminal evidence before advancing the token. Journal writes compare the complete durable predecessor. A divergent closing copy stays separate and can be downloaded while the durable history is open.
+
 The application root catches shell rendering failures. Inside the MIDI provider, the retained Practice Sessions host and the selected standalone destination have independent boundaries. The three score destinations share one outer boundary identity. Their library session, draft queue, import controller and navigation guard live above the replaceable score view. Study View has its own boundary under each score owner.
 
 Place a boundary below any owner that needs to finish a save, guard departure, or retain a recording. Piece Practice notation and reports, the current Continuous Tempo report, and Improv notation and take review use this arrangement. Retrying these views leaves their controllers mounted. The Improv review boundary stops its parent-owned replay when the Stop control unmounts after a fault. Retry requires a new Play action for sound. A crash in the controller itself can destroy volatile state. Recovery then depends on the existing acknowledged checkpoint, saved result, draft or take prefix. Pending exports require the user to verify delivery. Weekly and legacy exercise failures return to setup for a deliberate new attempt.

@@ -16,8 +16,9 @@ import type { PwaUpdateController } from "./lib/pwa/register-service-worker";
 import { AppUpdateNotices } from "./features/app-update/components/app-update-notices";
 import { ExportSettingsDialog } from "./components/export-settings-dialog";
 
-type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv";
+type PracticeSection = ScoreDestination | "flashcards" | "sequence" | "freeplay" | "ear-training" | "melody" | "practice-session" | "midi-diagnostic" | "tuner" | "improv" | "daily-fundamentals";
 const opening = (name: string) => <p role="status" className="p-4 text-white">Opening {name}…</p>;
+const DailyFundamentals = retryableLazy(() => import("./features/daily-fundamentals/daily-fundamentals"), opening("Daily Fundamentals"));
 const FlashcardSession = retryableLazy(() => import("./features/flashcards/components/flashcard-session"), opening("Flashcards"));
 const SequenceSession = retryableLazy(() => import("./features/sequences/components/sequence-session"), opening("Sequences"));
 const EarTrainingSession = retryableLazy(() => import("./features/ear-training/components/ear-training-session"), opening("Ear Training"));
@@ -28,6 +29,7 @@ const MidiDiagnostic = retryableLazy(() => import("./components/midi/midi-diagno
 const TunerSession = retryableLazy(() => import("./features/tuner/components/tuner-session"), opening("Chromatic Tuner"));
 const ImprovWorkspace = retryableLazy(() => import("./features/improv/components/improv-workspace"), opening("Improv"));
 const modeNames: Record<PracticeSection, string> = {
+  "daily-fundamentals": "Daily Fundamentals",
   "staff-builder": "Staff Builder", "piece-library": "Piece Library", "piano-rolodex": "Piano Rolodex",
   flashcards: "Flashcards", sequence: "Sequences", freeplay: "Free Play", "ear-training": "Ear Training",
   melody: "Melody", "practice-session": "Practice Sessions", "midi-diagnostic": "MIDI Diagnostic", tuner: "Chromatic Tuner", improv: "Improv",
@@ -73,12 +75,15 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
     proceed();
   };
   const { exitFocusMode, isFocusMode, toggleFocusMode } = useFocusMode(
-    !featureFailed && !awaitingStart && practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv",
+    !featureFailed && !awaitingStart && practiceSection !== "ear-training" && !scoreWorkspace && practiceSection !== "melody" && practiceSection !== "practice-session" && practiceSection !== "tuner" && practiceSection !== "improv" && practiceSection !== "daily-fundamentals",
   );
 
   let content;
 
   switch (practiceSection) {
+    case "daily-fundamentals":
+      content = <DailyFundamentals />;
+      break;
     case "flashcards":
       content = (
         <FlashcardSession
@@ -164,11 +169,11 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           Free Play
         </button>
 
-        {(["piece-library", "piano-rolodex"] as const).map(section => (
+        {(["daily-fundamentals", "piece-library", "piano-rolodex"] as const).map(section => (
           <button key={section} type="button" aria-pressed={practiceSection === section} onClick={() => changeSection(section)}
             className={`prelude-mode-button shrink-0 rounded border px-2 py-2 transition sm:px-3 ${practiceSection === section
               ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}>
-            {section === "piece-library" ? "Piece Library" : "Piano Rolodex"}
+            {modeNames[section]}
           </button>
         ))}
 

@@ -29,6 +29,7 @@ type StaffNoteGroup = ReadonlyArray<PracticeNote>;
 export type StaffKeySignature = MusicKeyId;
 
 type StaffNotation = Readonly<{
+  keySignature?: MusicKeyId;
   activeGroupIndex?: number;
   clef: Clef;
   noteGroups: ReadonlyArray<StaffNoteGroup>;
@@ -70,6 +71,7 @@ function createStaveNote(
   clef: Clef,
   notes: StaffNoteGroup,
   isActive: boolean,
+  explicitAccidentals: boolean,
 ): StaveNote {
   const pitches = notes.map(toVexFlowPitch);
 
@@ -80,7 +82,7 @@ function createStaveNote(
   });
 
   pitches.forEach((pitch, index) => {
-    if (pitch.accidental) {
+    if (explicitAccidentals && pitch.accidental) {
       staveNote.addModifier(new Accidental(pitch.accidental), index);
     }
   });
@@ -228,6 +230,8 @@ export function renderStaffNotation(
   const stave = new Stave(STAVE_X, STAVE_Y, staveWidth);
 
   stave.addClef(notation.clef);
+  const signature = notation.keySignature && getMusicKeyDefinition(notation.keySignature).vexflowKeySignature;
+  if (signature) stave.addKeySignature(signature);
   stave.setContext(context).draw();
 
   const staveNotes = notation.noteGroups.map((notes, index) =>
@@ -236,6 +240,7 @@ export function renderStaffNotation(
       notes,
       notation.activeGroupIndex === undefined ||
         notation.activeGroupIndex === index,
+      !signature,
     ),
   );
 
@@ -245,6 +250,7 @@ export function renderStaffNotation(
   });
 
   voice.addTickables(staveNotes);
+  if (signature) Accidental.applyAccidentals([voice], signature);
 
   new Formatter().joinVoices([voice]).format([voice], noteFormatWidth);
 

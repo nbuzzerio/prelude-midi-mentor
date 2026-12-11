@@ -511,9 +511,11 @@ For a more detailed technical explanation, see
 
 ---
 
-## Current Status — v2.9.48 release candidate
+## Current Status — v2.9.49 release candidate
 
-The application version is **2.9.48**, derived from `package.json`. What’s New entry 43 reads “Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores.”
+The application version is **2.9.49**, derived from `package.json`. What’s New entry 44 reads “Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline.”
+
+The [Daily Fundamentals guide](./docs/DAILY_FUNDAMENTALS.md) lists the assignments, explains assessment and journal recovery, and includes the physical piano trial.
 
 If a Rolodex write succeeds but the listing cannot refresh, **Retry Load** reads the passages again. Weekly Program keeps a failed submission available to review while its library stays mounted. Physical-device and screen-reader acceptance for these changes is pending.
 

@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(43);
+    expect(APP_UPDATES).toHaveLength(44);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -247,7 +247,8 @@ describe("curated product updates", () => {
     { sequence: 40, id: "2026-12-02-audio-controls", date: "2026-12-02", releaseVersion: "2.9.45", announcement: "Free Play and Sequences now show only the sound controls they support. Volume labels focus the correct slider when a Practice Session stays open in the background. In Weekly Programs, earlier revisions stay available for preview when you save a newer one." },
     { sequence: 41, id: "2026-12-02-melody-pitch-review", date: "2026-12-02", releaseVersion: "2.9.46", announcement: "Melody review and practice reports now show whether you mastered a trial’s pitches on the first reading or on a retry. Timing and movement scores are shown separately." },
     { sequence: 42, id: "2026-12-02-freeplay-playback", date: "2026-12-02", releaseVersion: "2.9.47", announcement: "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together." },
-    { sequence: 43, id: "2026-12-03-repertoire-print", date: "2026-12-03", releaseVersion: version, announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
+    { sequence: 43, id: "2026-12-03-repertoire-print", date: "2026-12-03", releaseVersion: "2.9.48", announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
+    { sequence: 44, id: "2026-12-10-daily-fundamentals", date: "2026-12-10", releaseVersion: version, announcement: "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline." },
   ])("offers entry $sequence on upgrade and honors its acknowledgment on rollback and return", ({ sequence, id, date, releaseVersion, announcement }) => {
     const catalog = APP_UPDATES.slice(0, sequence), previous = catalog.slice(0, -1);
     const last = previous.at(-1)!, release = catalog.at(-1)!;

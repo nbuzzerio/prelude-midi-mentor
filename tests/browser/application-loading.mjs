@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { journalDb } from "./fundamentals-reliability.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const freePlay = '.freeplay-task-actions';
@@ -436,6 +437,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Free Play now triggers each virtual note once per activation, including quick repeats and notes played together." },
     { version: "2.9.48", id: "2026-12-03-repertoire-print", sequence: 43,
       announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
+    { version: "2.9.49", id: "2026-12-10-daily-fundamentals", sequence: 44,
+      announcement: "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);
@@ -451,6 +454,26 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
   await page.navigate();
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
   const oldEntry = await page.evaluate(() => document.querySelector("script[type=module]").src);
+  const hasPreviewSession = next.sequence === 44 && await page.evaluate(() =>
+    [...document.querySelectorAll("nav button")].some(button => button.textContent.trim() === "Daily Fundamentals"));
+  async function playFundamentals(resume, pitch, count) {
+    await page.click("Daily Fundamentals");
+    await page.click(resume ? "Resume Daily Fundamentals" : "Begin Daily Fundamentals");
+    await page.evaluate(() => {
+      const input = Object.assign(new EventTarget(), { id: "upgrade-piano", name: "Upgrade piano", state: "connected" });
+      const access = Object.assign(new EventTarget(), { inputs: new Map([[input.id, input]]) });
+      Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => access });
+      window.strikeKey = note => {
+        for (const v of [80, 0]) input.dispatchEvent(Object.assign(new Event("midimessage"), { data: new Uint8Array([144, note, v]) }));
+      };
+    });
+    await page.click("Connect MIDI"); await page.waitText("Play the dark note.");
+    await page.evaluate(note => window.strikeKey(note), pitch);
+    await page.waitText(count + " of 15 notes");
+    await until(async () => (await page.evaluate(journalDb))?.active?.results[0].earned === count, "durable MIDI unit");
+    return (await page.evaluate(journalDb)).active.id;
+  }
+  const previewId = hasPreviewSession ? await playFundamentals(false, 60, 1) : null;
   await page.click("Practice Sessions");
   await page.waitText("Legacy Practice Sessions (V1)");
   await page.evaluate(() => {
@@ -498,6 +521,27 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
     await page.waitText("Ready to start.");
     assert.equal(await page.evaluate(() => !!document.querySelector("dialog[open]")), false);
     assert.deepEqual(await page.evaluate(acknowledgment), receipt);
+  }
+  if (next.sequence === 44) {
+    const earned = hasPreviewSession ? 2 : 1;
+    const attemptId = await playFundamentals(hasPreviewSession, hasPreviewSession ? 62 : 60, earned);
+    if (hasPreviewSession) {
+      assert.equal(attemptId, previewId);
+      console.log("The initial Fundamentals preview’s interrupted attempt survived its upgrade and accepted the next MIDI unit.");
+    }
+    for (const [candidate, expectedEntry] of [[false, oldEntry], [true, newEntry]]) {
+      await waitForUpdate(candidate);
+      await page.evaluate(() => { window.confirm = () => true; });
+      await page.click("Reload");
+      await until(() => page.evaluate(entry => !!navigator.serviceWorker.controller
+        && document.querySelector("script[type=module]")?.src === entry, expectedEntry), "worker replaced active practice client");
+      const { active, history } = await page.evaluate(journalDb);
+      assert.equal(active.id, attemptId); assert.equal(active.index, 0);
+      assert.equal(active.results[0].earned, earned); assert.deepEqual(history, []);
+      assert.deepEqual(await page.evaluate(acknowledgment), receipt);
+    }
+    await page.click("Daily Fundamentals"); await page.click("Resume Daily Fundamentals"); await page.waitText(earned + " of 15 notes");
+    console.log("Interrupted Daily Fundamentals resumed with its original attempt and earned MIDI units after rollback and return.");
   }
   await page.close();
   console.log(`The waiting worker preserved the ${previous.version} preset through canceled Reload. The confirmed upgrade to ${next.version} restored it and offered only entry ${next.sequence}. Rollback and return kept its acknowledgment and reopened Melody awaiting Start.`);

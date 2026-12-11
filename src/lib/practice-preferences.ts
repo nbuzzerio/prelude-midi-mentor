@@ -118,7 +118,7 @@ export function resetPracticePreferences() {
   return complete;
 }
 
-const destinations = ["freeplay", "flashcards", "sequence", "ear-training", "melody", "piece-library", "piano-rolodex", "practice-session", "midi-diagnostic", "tuner", "improv"] as const;
+const destinations = ["freeplay", "daily-fundamentals", "flashcards", "sequence", "ear-training", "melody", "piece-library", "piano-rolodex", "practice-session", "midi-diagnostic", "tuner", "improv"] as const;
 type Destination = { schemaVersion: 1; section: typeof destinations[number] };
 const parseDestination = (value: unknown) => parseConfig<Destination>(value, { schemaVersion: enumField([1]), section: enumField(destinations) });
 export const readPracticeDestination = () => readPracticePreference("destination", parseDestination)?.section ?? "freeplay";

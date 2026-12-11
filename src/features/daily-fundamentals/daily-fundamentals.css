@@ -1,0 +1,50 @@
+.df-shell { max-width: 54rem; margin: 0 auto; padding: clamp(1rem, 3vw, 2rem); background: #18181b; border: 1px solid #3f3f46; border-radius: 1rem; color: #fafafa; }
+.df-shell h1 { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.16; font-weight: 700; letter-spacing: -.035em; margin: .35rem 0 .8rem; }
+.df-shell h2 { font-size: 1.75rem; font-weight: 650; }
+.df-shell h3 { font-size: 1.05rem; font-weight: 600; }
+.df-shell p { line-height: 1.5; }
+.df-header, .df-kicker, .df-reading-bar, .df-actions, .df-progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.df-header { padding-bottom: .85rem; margin-bottom: 1.25rem; border-bottom: 1px solid #3f3f46; gap: .4rem; }
+.df-header > span, .df-lesson > span, .df-progress span { display: inline-flex; gap: .45rem; align-items: center; color: #d4d4d8; font-size: .9rem; }
+.df-header > span svg, .df-icon { color: #7dd3fc; }
+.df-label, .df-kicker { color: #a1d8f4; font-weight: 600; font-size: .82rem; letter-spacing: .025em; }
+.df-label span { color: #71717a; margin: 0 .25em; }
+.df-lesson { display: grid; grid-template-columns: 1fr auto; align-items: center; margin: 1.35rem 0 .25rem; }
+.df-lesson > p { grid-column: 1 / -1; }
+.df-list { list-style: none; margin: .7rem 0 1.4rem; padding: 0; }
+.df-list li { display: flex; gap: .85rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid #3f3f46; }
+.df-list li > div { flex: 1; min-width: 0; }
+.df-list li > span, .df-evidence, .df-progress span { color: #c4c4cb; font-size: .88rem; }
+.df-list li > strong { font-size: .85rem; color: #bee3f8; }
+.df-shell button:where(:not(.df-header button)) { min-height: 44px; border-radius: .5rem; padding: .5rem .9rem; background: #3f3f46; color: white; font-weight: 600; }
+.df-shell button.df-primary { display: inline-flex; justify-content: center; align-items: center; gap: .5rem; background: #0369a1; }
+.df-shell button.df-link { color: #bae6fd; background: transparent; }
+.df-shell button:hover:not(:disabled) { filter: brightness(1.18); }
+.df-shell button:focus-visible { outline: 2px solid #bae6fd; outline-offset: 2px; }
+.df-shell button:disabled { opacity: .55; }
+.df-shell .df-track { display: flex; gap: 4px; margin: .55rem 0 1.2rem; }
+.df-track span { flex: 1; height: 4px; border-radius: 3px; background: #3f3f46; }
+.df-track span[data-reached="true"] { background: #38bdf8; }
+.df-objective { color: #e4e4e7; max-width: 43rem; }
+.df-target { max-width: 32rem; margin: auto; }
+.df-target svg { max-height: 13rem; }
+.df-accuracy { margin: 1rem 0; background: #fafafa; color: #18181b; border-radius: .75rem; padding: .5rem; }
+.df-accuracy p { text-align: center; font-weight: 600; margin-bottom: .5rem; }
+.df-progress { margin: 1rem 0; }
+.df-progress progress { width: 100%; height: .45rem; accent-color: #38bdf8; }
+.df-note, .df-observation, .df-confirm { padding: .75rem 1rem; margin: .8rem 0; border-left: 3px solid #38bdf8; background: #242a31; }
+.df-actions { justify-content: flex-start; }
+.df-header h1 { margin: 0; }
+.df-passage { margin-top: .8rem; }
+.df-passage > p { margin: .4rem 0; color: #d4d4d8; }
+.df-score { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 17rem),1fr)); gap: .35rem; }
+.df-score > div { min-width: 0; position: relative; border: 3px solid transparent; border-radius: .5rem; overflow: hidden; background: white; }
+.df-score > div[data-current="true"] { border-color: #0284c7; }
+.df-score > div > span { position: absolute; left: .45rem; top: .15rem; color: #52525b; font-size: .75rem; }
+.df-measure svg { display: block; width: 100%; height: auto; }
+@media (max-width: 480px) {
+  .df-list li { gap: .55rem; }
+  .df-list li > strong { max-width: 6rem; }
+  .df-shell { padding: .85rem; }
+  .df-lesson { column-gap: .5rem; }
+}

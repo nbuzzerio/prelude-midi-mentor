@@ -1,5 +1,15 @@
 # Prelude: MIDI Mentor — Testing
 
+## Daily Fundamentals
+
+Run `pnpm test src/features/daily-fundamentals` for the built-in curriculum, mounted MIDI session flow, progression, retention and write/reload races. Every assignment is checked against written pitch and expected MIDI. Every practical score passes through the canonical parser, musical validation, Continuous Tempo projection and a perfectly played reference performance. The curriculum fingerprint identifies the immutable first revision.
+
+After `pnpm build`, run `node tests/browser/daily-fundamentals.mjs` with `CHROME_PATH` pointing to a Chromium executable with the DevTools PWA handler. The runner uses a disposable local profile and serves only the production build. It exercises note and chord correction, genuine audio-clock readings, input handoff, hotplug, immediate reload, the real two-minute allowance, early exit, history and an installed standalone offline launch. It checks aborted writes and retries and captures desktop, Chromebook and mobile notation. Results and PNGs go in the printed directory under `.dev/qa-runs`. The physical piano trial and full assignment inventory are in [Daily Fundamentals](DAILY_FUNDAMENTALS.md).
+
+The same driver holds a real IndexedDB checkpoint open, plays more MIDI, then exercises move-on, early end, mode departure, reload, page hide, a second completed reading and save failure. Two tabs compete over one durable journal. It also checks chord timers across ownership changes and inspects actual SVG accidentals for G major, F major and A harmonic minor. Pass `--reliability-only` to run these cases alone. Set `PRELUDE_QA_DIST` to test a separate build while another preview is in use.
+
+Run `node tests/browser/piece-practice-writers.mjs <chromium> <2.9.48-dist> --upgrade-to=<2.9.49-dist>` for the real waiting-worker update, acknowledgment, rollback and return. Use a build of the committed 2.9.48 release for the release transition. Running it again with the initial Fundamentals preview also exercises a session started before the update.
+
 ## Repertoire print quality
 
 Use an ordinary production build and a disposable Chromium profile. The baseline command takes an existing build of committed 2.9.47 (`2cdf9a8`). The runner prints its evidence directory. The PDF checker uses Python with pypdf, pdfplumber, pypdfium2 and NumPy. These are QA tools only.

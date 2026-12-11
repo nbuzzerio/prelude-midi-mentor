@@ -436,6 +436,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores.",
   ],
+}, {
+  id: "2026-12-10-daily-fundamentals",
+  sequence: 44,
+  title: "What's New in Prelude v2.9.49",
+  date: "2026-12-10",
+  version: "2.9.49",
+  changes: [
+    "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {
