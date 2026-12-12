@@ -441,6 +441,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline." },
     { version: "2.9.50", id: "2026-12-12-practice-readability", sequence: 45,
       announcement: "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens." },
+    { version: "2.9.51", id: "2026-12-12-scales-technique", sequence: 46,
+      announcement: "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

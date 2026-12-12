@@ -1,6 +1,6 @@
 import { enumField, parseConfig, type ConfigParseResult } from "./config-validation";
 
-const names = ["destination", "flashcards", "sequence", "sequence-display", "ear-training", "melody", "freeplay", "piece", "pitch-passages", "continuous-passages"] as const;
+const names = ["destination", "technique", "flashcards", "sequence", "sequence-display", "ear-training", "melody", "freeplay", "piece", "pitch-passages", "continuous-passages"] as const;
 export type PracticePreference = typeof names[number];
 type Parser<T> = (value: unknown) => ConfigParseResult<T>;
 const key = (name: PracticePreference) => `prelude-practice-setup-${name}`;
@@ -16,7 +16,7 @@ export type PreferenceWriteResult = "saved" | "unavailable" | "write-failed" | "
 type NoticeOwner = PracticePreference | "instrument-volume" | "feedback-volume";
 const preferenceLabels: Record<NoticeOwner, string> = {
   "instrument-volume": "instrument volume", "feedback-volume": "feedback volume",
-  destination: "the startup destination", flashcards: "Flashcards", sequence: "Sequences", "sequence-display": "the sequence display",
+  destination: "the startup destination", technique: "Scales & Technique", flashcards: "Flashcards", sequence: "Sequences", "sequence-display": "the sequence display",
   "ear-training": "Ear Training", melody: "Melody", freeplay: "Free Play", piece: "Piece Practice",
   "pitch-passages": "the pitch-first passage", "continuous-passages": "the continuous passage",
 };
@@ -118,7 +118,7 @@ export function resetPracticePreferences() {
   return complete;
 }
 
-const destinations = ["freeplay", "daily-fundamentals", "flashcards", "sequence", "ear-training", "melody", "piece-library", "piano-rolodex", "practice-session", "midi-diagnostic", "tuner", "improv"] as const;
+const destinations = ["freeplay", "daily-fundamentals", "technique", "flashcards", "sequence", "ear-training", "melody", "piece-library", "piano-rolodex", "practice-session", "midi-diagnostic", "tuner", "improv"] as const;
 type Destination = { schemaVersion: 1; section: typeof destinations[number] };
 const parseDestination = (value: unknown) => parseConfig<Destination>(value, { schemaVersion: enumField([1]), section: enumField(destinations) });
 export const readPracticeDestination = () => readPracticePreference("destination", parseDestination)?.section ?? "freeplay";

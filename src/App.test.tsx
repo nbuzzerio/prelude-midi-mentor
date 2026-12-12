@@ -311,7 +311,7 @@ describe("App focus mode", () => {
     render(<App />);
     const navigation = screen.getByRole("navigation", { name: "Prelude modes" });
     expect(within(navigation).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim())).toEqual([
-      "Free Play", "Daily Fundamentals", "Piece Library", "Piano Rolodex", "Improv", "Staff Builder", "Practice Sessions", "Flashcards", "Sequences", "Ear Training", "Melody", "Chromatic Tuner", "MIDI Diagnostic", "Settings",
+      "Free Play", "Daily Fundamentals", "Scales & Technique", "Piece Library", "Piano Rolodex", "Improv", "Staff Builder", "Practice Sessions", "Flashcards", "Sequences", "Ear Training", "Melody", "Chromatic Tuner", "MIDI Diagnostic", "Settings",
     ]);
     expect(within(screen.getByRole("button", { name: "Staff Builder" })).getByText("Staff")).toBeTruthy();
     expect(within(screen.getByRole("button", { name: "Ear Training" })).getByText("Ear")).toBeTruthy();

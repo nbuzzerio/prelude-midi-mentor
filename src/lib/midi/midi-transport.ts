@@ -1,6 +1,25 @@
 /** Browser-local metadata only; null means the browser supplied no usable identity/name. */
 export type MidiInputInfo = Readonly<{ id: string | null; name: string | null }>;
 
+// Physical notes use channel * 128 + pitch. Sustain is independent per channel.
+export type InputState = { held: Set<number>; pedals: Set<number> };
+
+export function updateInputState(state: InputState, bytes: readonly number[]) {
+  if (bytes.length !== 3 || bytes.some((v, i) => !Number.isInteger(v) || v < 0 || v > (i ? 127 : 255))) return;
+  const [status, pitch, value] = bytes;
+  const channel = status & 15;
+  const key = channel * 128 + pitch;
+  switch (status >> 4) {
+    case 8: state.held.delete(key); break;
+    case 9: if (value) state.held.add(key); else state.held.delete(key); break;
+    case 11:
+      if (pitch === 64) {
+        if (value >= 64) state.pedals.add(channel);
+        else state.pedals.delete(channel);
+      }
+  }
+}
+
 /** Delivered transport evidence, before any musical normalization. No physical latency is inferred. */
 export type RawMidiMessage = Readonly<{
   provenance: "browser-midi-message";

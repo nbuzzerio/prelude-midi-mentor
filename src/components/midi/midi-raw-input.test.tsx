@@ -40,6 +40,26 @@ async function connect(view: { result: { current: { connectMidi: () => Promise<v
 afterEach(() => { cleanup(); Reflect.deleteProperty(navigator, "requestMIDIAccess"); vi.restoreAllMocks(); });
 
 describe("raw MIDI transport fidelity", () => {
+  it("keeps independent channel keys and pedals per port across hotplug", async () => {
+    const a = makeInput("a"), b = makeInput("b");
+    const env = installAccess([a.input, b.input]);
+    const view = renderHook(() => useAppMidiInput({}), { wrapper: MidiProvider });
+    await connect(view);
+    const snapshot = view.result.current.snapshotInput!;
+    act(() => {
+      a.emit(bytes(0x91, 48, 80)); a.emit(bytes(0xb1, 64, 100));
+      b.emit(bytes(0x91, 48, 70)); b.emit(bytes(0xb1, 64, 0));
+      b.emit(bytes(0x91, 48, 0)); b.emit(bytes(0x90, 60, 200));
+    });
+    const inherited = snapshot("a");
+    expect(inherited).toEqual({ held: new Set([176]), pedals: new Set([1]) });
+    expect(snapshot("b")).toEqual({ held: new Set(), pedals: new Set() });
+    act(() => { env.inputs.delete("b"); env.change(); });
+    expect(snapshot("a")).toEqual(inherited);
+    act(() => { env.inputs.delete("a"); env.change(); env.inputs.set("a", a.input); env.change(); });
+    expect(snapshot("a")).toEqual({ held: new Set(), pedals: new Set() });
+    expect(inherited.held.has(176)).toBe(true);
+  });
   it("does not advertise failed listener attachments and can recover on a later availability observation", async () => {
     const port = makeInput(); const env = installAccess([port.input]);
     port.attach.mockImplementationOnce(() => { throw Error("attachment failed"); });

@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { MidiConnectionStatus, MidiReleaseObservation } from "@/hooks/use-midi";
-import type { MidiInputConnectionChange, MidiInputInfo, RawMidiMessage } from "@/lib/midi/midi-transport";
+import type { InputState, MidiInputConnectionChange, MidiInputInfo, RawMidiMessage } from "@/lib/midi/midi-transport";
 
 export type AppMidiConsumer = Readonly<{
   onHeldNotesChanged?: (heldNotes: ReadonlySet<number>) => void;
@@ -23,6 +23,7 @@ export type AppMidiContextValue = Readonly<{
   error: string | null;
   status: MidiConnectionStatus;
   connectedInputs: readonly MidiInputInfo[];
+  snapshotInput?: (id: string) => InputState;
   registerConsumer: (consumer: AppMidiConsumer) => () => void;
 }>;
 

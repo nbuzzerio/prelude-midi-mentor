@@ -454,6 +454,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens.",
   ],
+}, {
+  id: "2026-12-12-scales-technique",
+  sequence: 46,
+  title: "What's New in Prelude v2.9.51",
+  date: "2026-12-12",
+  version: "2.9.51",
+  changes: [
+    "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

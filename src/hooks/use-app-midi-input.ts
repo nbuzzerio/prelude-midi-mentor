@@ -50,5 +50,6 @@ export function useAppMidiInput(consumer: AppMidiConsumer): Omit<AppMidiContextV
     error: context.error,
     status: context.status,
     connectedInputs: context.connectedInputs,
+    snapshotInput: context.snapshotInput,
   };
 }

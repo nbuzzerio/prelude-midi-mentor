@@ -1,5 +1,26 @@
 # Prelude: MIDI Mentor — Testing
 
+## Scales & Technique
+
+For the 2.9.51 upgrade check, preserve a production build of committed 2.9.50 (`e36a586`) in a separate directory. Run the following checks from the repository root with the release candidate.
+
+```sh
+pnpm test src/features/technique src/lib/technique src/App.test.tsx src/lib/music/generators/sequences.test.ts src/components/midi/midi-raw-input.test.tsx src/components/midi/midi-provider.test.tsx src/features/piece-practice/continuous/continuous-clock-midi.test.ts src/features/app-update
+pnpm verify
+node tests/browser/daily-fundamentals.mjs --technique
+node tests/browser/daily-fundamentals.mjs --technique-reliability
+node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.50-dist>" --upgrade-to=dist
+git diff --check
+```
+
+The first flag reuses the local Chromium driver and runs only the standalone technique scenarios in `tests/browser/technique.mjs`. Set `CHROME_PATH` if needed. Use a Chromium build supporting the DevTools PWA handler. The driver serves the production build on loopback, simulates Web MIDI, observes Web Audio scheduling, captures desktop, Chromebook and narrow phone layouts, injects a failed history write and launches an installed app with its origin unavailable. Each run writes screenshots and a build-specific results file under `.dev/qa-runs/technique-*`. The ordinary Daily Fundamentals command stays independent.
+
+The reliability run uses two independent Web MIDI ports, including a key held in Free Play, count-in release, downbeat reattack, held pedal, repeated pitch, restart and disconnect. It checks the native Web Lock in two visible browser windows. It also interrupts a take while both stores refuse writes, returns in the same tab to retry and tests malformed, duplicate and conflicting records against the original archive. Expect six passing scenarios and an empty exceptions list.
+
+The upgrade run installs the 2.9.50 service worker, acknowledges entry 45 and checks that canceling reload keeps an unsaved preset. After saving and confirming reload, only entry 46 should appear. Its acknowledgment must survive rollback to 2.9.50 and return to 2.9.51.
+
+The prefix benchmarks print p95 calculation time for a four-octave scale and a 21-shift return crawl. Treat this timing as host-dependent evidence. See [Scales & Technique](TECHNIQUE.md) for thresholds, fingering sources, evidence limitations and the physical piano trial.
+
 ## U5 contrast and readability
 
 Use separate production build directories. For comparison, preserve the output of `pnpm build` on clean 2.9.49 (`5ccd0d7`) before building the candidate. Run the current drivers against both directories. The examples use a local Chromium binary with the DevTools PWA handler. All profiles and fixture data are disposable. No hardware or external services are needed.
@@ -7,7 +28,7 @@ Use separate production build directories. For comparison, preserve the output o
 ```sh
 pnpm test src/App.test.tsx music-staff piano-keyboard focus-staff-control modal-dialog vexflow freeplay-session flashcard-session practice-controls sequence-controls sequence-session ear-training-session melody-session melody-timed-session-review staff-builder-session piece-practice-session continuous-workspace practice-session-runtime practice-program-library daily-fundamentals
 pnpm verify
-node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --upgrade-to=dist
+node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --upgrade-to="<2.9.50-dist>"
 node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --contrast --baseline
 node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --contrast-zoom --baseline
 node tests/browser/piece-practice-writers.mjs "<chromium>" dist --contrast

@@ -12,7 +12,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const directory = ".dev/qa-runs";
 await mkdir(directory, { recursive: true });
-const run = await mkdtemp(path.join(directory, "fundamentals-"));
+const reliability = process.argv.includes("--technique-reliability");
+const technique = reliability || process.argv.includes("--technique");
+const run = await mkdtemp(path.join(directory, technique ? "technique-" : "fundamentals-"));
 console.log("Evidence:", path.resolve(run));
 const profile = path.resolve(run, "profile");
 const buildRoot = path.resolve(process.env.PRELUDE_QA_DIST ?? "dist");
@@ -74,14 +76,24 @@ async function protocol(ws) {
   }
   return call;
 }
-function keyboard() {
+function keyboard(twoPorts) {
   const port = Object.assign(new EventTarget(), { id: "keys", name: "QA piano", state: "connected" });
   const access = Object.assign(new EventTarget(), { inputs: new Map([[port.id, port]]) });
   Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => access });
+  if (twoPorts) {
+    const other = Object.assign(new EventTarget(), { id: "other", name: "QA organ", state: "connected" });
+    access.inputs.set(other.id, other);
+    window.midi = (id, ...data) => access.inputs.get(id).dispatchEvent(
+      Object.assign(new Event("midimessage"), { data: Uint8Array.from(data) }));
+    window.plug = (id, connected) => {
+      access.inputs.get(id).state = connected ? "connected" : "disconnected";
+      access.dispatchEvent(new Event("statechange"));
+    };
+  }
   window.keys = {
-    play(notes, down = true, stamp) {
+    play(notes, down = true, stamp, velocity = 80) {
       for (const n of notes) {
-        const e = Object.assign(new Event("midimessage"), { data: Uint8Array.of(down ? 144 : 128, n, down ? 80 : 0) });
+        const e = Object.assign(new Event("midimessage"), { data: Uint8Array.of(down ? 144 : 128, n, down ? velocity : 0) });
         if (stamp !== undefined) Object.defineProperty(e, "timeStamp", { value: stamp });
         port.dispatchEvent(e);
       }
@@ -131,7 +143,7 @@ async function screenshot(name, width, height) {
 async function usePage(ws) {
   cdp = await protocol(ws);
   await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Page.bringToFront");
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${keyboard})();` });
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${keyboard})(${reliability});` });
 }
 const notes = pitches => evaluate(ns => { keys.play(ns); keys.play(ns, false); }, pitches);
 const endpoints = () => fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
@@ -271,7 +283,11 @@ try {
   pageUrl = (await endpoints()).find(p => p.type === "page").webSocketDebuggerUrl;
   await usePage(pageUrl);
   const main = cdp;
-  if (!process.argv.includes("--reliability-only")) await verifyOrdinarySession();
+  if (technique) {
+    const { verifyTechnique } = await import("./technique.mjs");
+    await verifyTechnique({ reliability, url, evaluate, click, visible, until, screenshot, pass, browser, endpoints, usePage,
+      offline: () => { offline = true; }, cdp: (...args) => cdp(...args) });
+  } else if (!process.argv.includes("--reliability-only")) await verifyOrdinarySession();
   offline = false;
   cdp = main;
   await cdp("Page.bringToFront");
@@ -286,7 +302,7 @@ try {
     const file = path.join(downloads, "daily-fundamentals-recovery.json");
     return existsSync(file) && await readFile(file, "utf8");
   }, "downloaded recovery JSON");
-  await verifyFundamentalsReliability({ url, main, newTab, select, evaluate, visible, until, notes, click, screenshot, pass, readRecoveryDownload,
+  if (!technique) await verifyFundamentalsReliability({ url, main, newTab, select, evaluate, visible, until, notes, click, screenshot, pass, readRecoveryDownload,
     navigate: next => cdp("Page.navigate", { url: next }), reload: () => cdp("Page.reload") },
     process.argv.includes("--departures-only"));
   assert.deepEqual(exceptions, []);

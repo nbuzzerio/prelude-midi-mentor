@@ -39,7 +39,7 @@ import {
   getIntervalSemitones,
 } from "../intervals";
 
-const SCALE_SEMITONE_PATTERNS: Readonly<
+export const SCALE_SEMITONE_PATTERNS: Readonly<
   Record<SequenceScale, ReadonlyArray<number>>
 > = {
   major: [0, 2, 4, 5, 7, 9, 11, 12],
@@ -80,7 +80,7 @@ const SCALE_LABELS: Readonly<Record<SequenceScale, string>> = {
   "minor-pentatonic": "Minor pentatonic scale",
 };
 
-const ARPEGGIO_SEMITONE_PATTERNS: Readonly<
+export const ARPEGGIO_SEMITONE_PATTERNS: Readonly<
   Record<SequenceArpeggio, ReadonlyArray<number>>
 > = {
   major: [0, 4, 7, 12],

@@ -1,12 +1,17 @@
 import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import { useMidi, type MidiReleaseObservation } from "@/hooks/use-midi";
 import { AppMidiContext, type AppMidiConsumer, type AppMidiContextValue } from "./midi-context";
-import type { MidiInputConnectionChange, RawMidiMessage } from "@/lib/midi/midi-transport";
+import { updateInputState, type InputState, type MidiInputConnectionChange, type RawMidiMessage } from "@/lib/midi/midi-transport";
 
 export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
   const activeConsumerRef = useRef<Readonly<{ token: symbol; consumer: AppMidiConsumer }> | null>(null);
   const heldNotesRef = useRef<ReadonlySet<number>>(new Set());
   const sustainDownRef = useRef(false);
+  const inputs = useRef(new Map<string, InputState>());
+  const snapshotInput = useCallback((id: string) => {
+    const state = inputs.current.get(id);
+    return { held: new Set(state?.held), pedals: new Set(state?.pedals) };
+  }, []);
   // Pin derived callbacks to the registration that received this message. A reentrant
   // replacement must not receive the remainder of the previous consumer's delivery.
   const deliveryConsumerRef = useRef<typeof activeConsumerRef.current | undefined>(undefined);
@@ -37,12 +42,22 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
   }, [currentDeliveryConsumer]);
 
   const handleRawMessage = useCallback((message: RawMidiMessage) => {
+    const { input, bytes } = message;
+    if (input.id && message.dataStatus === "available" && bytes) {
+      let state = inputs.current.get(input.id);
+      if (!state) {
+        state = { held: new Set(), pedals: new Set() };
+        inputs.current.set(input.id, state);
+      }
+      updateInputState(state, bytes);
+    }
     const active = activeConsumerRef.current;
     deliveryConsumerRef.current = active;
     const consumer = active?.consumer;
     if (consumer && (consumer.rawInputId === undefined || consumer.rawInputId === message.input.id)) consumer.onRawMessage?.(message);
   }, []);
   const handleInputConnectionChange = useCallback((change: MidiInputConnectionChange) => {
+    if (change.input.id) inputs.current.delete(change.input.id);
     const active = activeConsumerRef.current;
     deliveryConsumerRef.current = active;
     const consumer = active?.consumer;
@@ -70,6 +85,6 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
     };
   }, []);
 
-  const value = useMemo<AppMidiContextValue>(() => ({ ...midi, registerConsumer }), [midi, registerConsumer]);
+  const value = useMemo<AppMidiContextValue>(() => ({ ...midi, registerConsumer, snapshotInput }), [midi, registerConsumer, snapshotInput]);
   return <AppMidiContext.Provider value={value}>{children}</AppMidiContext.Provider>;
 }
