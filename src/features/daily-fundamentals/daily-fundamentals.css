@@ -28,6 +28,14 @@
 .df-objective { color: #e4e4e7; max-width: 43rem; }
 .df-target { max-width: 32rem; margin: auto; }
 .df-target svg { max-height: 13rem; }
+@media screen {
+  /* Constrain VexFlow's inline pixel width without changing its viewBox. */
+  .df-target svg { width: 100% !important; height: auto !important; }
+  .df-progress progress { appearance: none; border: 0; background: #3f3f46; }
+  .df-progress progress::-webkit-progress-bar { background: #3f3f46; }
+  .df-progress progress::-webkit-progress-value { background: #38bdf8; }
+  .df-progress progress::-moz-progress-bar { background: #38bdf8; }
+}
 .df-accuracy { margin: 1rem 0; background: #fafafa; color: #18181b; border-radius: .75rem; padding: .5rem; }
 .df-accuracy p { text-align: center; font-weight: 600; margin-bottom: .5rem; }
 .df-progress { margin: 1rem 0; }

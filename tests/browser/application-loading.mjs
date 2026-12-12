@@ -439,6 +439,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
     { version: "2.9.49", id: "2026-12-10-daily-fundamentals", sequence: 44,
       announcement: "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline." },
+    { version: "2.9.50", id: "2026-12-12-practice-readability", sequence: 45,
+      announcement: "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);

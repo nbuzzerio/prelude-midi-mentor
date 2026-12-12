@@ -43,6 +43,13 @@ const HORIZONTAL_PADDING = 20;
 const CLEF_AND_NOTE_PADDING = 100;
 const NOTE_GROUP_WIDTH = 90;
 
+// Practice only. Read-ahead notes appear on light paper in Daily Fundamentals
+// and through the inverted, dark staff in Sequences.
+function practiceNoteStyle(active: boolean) {
+  const color = active ? "#000000" : "#80808a";
+  return { fillStyle: color, strokeStyle: color };
+}
+
 const GRAND_STAFF_RENDERER_HEIGHT = 460;
 const GRAND_STAFF_TOP_Y = 55;
 const GRAND_STAFF_BOTTOM_Y = 125;
@@ -87,10 +94,7 @@ function createStaveNote(
     }
   });
 
-  staveNote.setStyle({
-    fillStyle: isActive ? "#000000" : "#a1a1aa",
-    strokeStyle: isActive ? "#000000" : "#a1a1aa",
-  });
+  staveNote.setStyle(practiceNoteStyle(isActive));
 
   return staveNote;
 }
@@ -135,10 +139,7 @@ function createSequenceStaveNote(
     }
   });
 
-  staveNote.setStyle({
-    fillStyle: isActive ? "#000000" : "#a1a1aa",
-    strokeStyle: isActive ? "#000000" : "#a1a1aa",
-  });
+  staveNote.setStyle(practiceNoteStyle(isActive));
 
   if (isActive) {
     staveNote.setAttribute("data-sequence-active", "true");

@@ -1,5 +1,38 @@
 # Prelude: MIDI Mentor — Testing
 
+## U5 contrast and readability
+
+Use separate production build directories. For comparison, preserve the output of `pnpm build` on clean 2.9.49 (`5ccd0d7`) before building the candidate. Run the current drivers against both directories. The examples use a local Chromium binary with the DevTools PWA handler. All profiles and fixture data are disposable. No hardware or external services are needed.
+
+```sh
+pnpm test src/App.test.tsx music-staff piano-keyboard focus-staff-control modal-dialog vexflow freeplay-session flashcard-session practice-controls sequence-controls sequence-session ear-training-session melody-session melody-timed-session-review staff-builder-session piece-practice-session continuous-workspace practice-session-runtime practice-program-library daily-fundamentals
+pnpm verify
+node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --upgrade-to=dist
+node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --contrast --baseline
+node tests/browser/piece-practice-writers.mjs "<chromium>" "<2.9.49-dist>" --contrast-zoom --baseline
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --contrast
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --contrast-zoom
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --melody-pitch-review
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --dialogs
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --library-keyboard
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --retained-midi
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --loading-lifecycle
+node tests/browser/daily-fundamentals.mjs
+node tests/browser/piece-practice-writers.mjs "<chromium>" dist --repertoire-print
+python tests/browser/check-repertoire-pdfs.py "<printed-PDF-evidence-directory>"
+git diff --check
+```
+
+Each contrast command prints its evidence directory under `.dev/qa-runs`. Pair `contrast.json` records by `surface` and `kind` within each run type. The arrays `fg` and `bg` are effective sRGB bytes. Compare `ratio` to `required` (unrounded values determine pass/fail). Only use `--baseline` for historical contrast evidence. It reports defects and records an obscured phone entry without requiring a pointer hit there. The candidate requires real hit testing, hover and press, Tab and Shift+Tab focus, selected-state cues, visible held notation, page containment and passing ratios. The zoom run sets 200% in a fresh Chromium profile and verifies its effect. Compare the corresponding PNGs, especially `free-390`, `mobile-play`, `settings`, `melody-result`, `weekly-modal` and `daily-320`.
+
+Use the [Daily Fundamentals driver](#daily-fundamentals) for the real soft time warning, summary and installed offline launch. Set `CHROME_PATH` if needed. For print comparisons repeat the two print commands against both builds, with **no** baseline flag. The print driver's historical baseline flag expects the pre-2.9.48 blank-page defect. See [repertoire print quality](#repertoire-print-quality) for dependencies.
+
+### Measurement limits
+
+Chromium resolves computed and inherited colors, including Tailwind OKLCH, into an sRGB canvas. The check composites solid backgrounds and group opacity, accounts for the practice staff inversion and Daily hover brightness, and samples actual screenshot pixels inside the native progress bar. It checks normal text at 4.5 to 1, qualifying large text at 3 to 1, and sampled indicators against their adjacent surfaces at 3 to 1. Controls with disabled semantics have no active threshold. An automatic browser outline can paint two colors, so its single CSS color cannot establish contrast. Review native rings visually on the baseline. The tested candidate actions must expose a measurable keyboard outline.
+
+Inspect the PNGs for glyph legibility, staff-line crossings, overlaid controls, clipping, focus occlusion and selection without hue. The computed fill of a notehead measures its solid ink against the panel. It cannot describe every antialiased edge, intersecting line or overlapping sibling. Neither this sample nor desktop emulation establishes WCAG conformance or replaces device and screen-reader QA. [U5 findings and owner checks](audits/2026-11-06-ux-ui-audit.md#u5-production-results)
+
 ## Daily Fundamentals
 
 Run `pnpm test src/features/daily-fundamentals` for the built-in curriculum, mounted MIDI session flow, progression, retention and write/reload races. Every assignment is checked against written pitch and expected MIDI. Every practical score passes through the canonical parser, musical validation, Continuous Tempo projection and a perfectly played reference performance. The curriculum fingerprint identifies the immutable first revision.

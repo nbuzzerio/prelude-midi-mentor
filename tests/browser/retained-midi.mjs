@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 // Only the hardware boundary is substituted. The app attaches its normal
 // midimessage listener, decodes bytes and grades its own current target.
-function installKeyboard() {
+export function installKeyboard() {
   const port = Object.assign(new EventTarget(), { id: "legacy-keys", name: "Legacy QA keys", state: "connected" });
   const listeners = new Set();
   const counts = { access: 0, attached: 0, detached: 0, attacks: 0, releases: 0 };

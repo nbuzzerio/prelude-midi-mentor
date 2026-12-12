@@ -1,6 +1,6 @@
 {
   "name": "prelude-midi-mentor",
-  "version": "2.9.49",
+  "version": "2.9.50",
   "private": true,
   "engines": {
     "node": ">=22.12.0"

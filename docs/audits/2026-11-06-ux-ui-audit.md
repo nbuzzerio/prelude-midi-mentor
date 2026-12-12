@@ -117,6 +117,59 @@ This is an estimate from a compiled artifact, not a fresh browser measurement; g
 
 **Acceptance:** actual computed colors for default/hover/focus/selected states, text over translucent panels, and focus outlines. Do not claim accessibility conformance from a token calculation alone.
 
+#### U5 production results
+
+**Implementation review, 11 December 2026.** Clean committed 2.9.49 (`5ccd0d7`, including Daily Fundamentals) reproduced the original estimate. Chrome 159.0.8154.58 painted white on sky-500 at 2.71 to 1. Melody, legacy completion and Weekly confirmation inherited a slightly darker foreground and measured 2.46 to 1. The ordinary baseline inventory contained 66 below-threshold samples and 79 passing samples, plus 15 browser-painted focus rings for visual inspection and one disabled action. States count separately. A pointer could not reach Free Play’s Mobile Play entry at 390 px, so only its default label was measured on the baseline.
+
+**Selected measurements.** Each pair gives effective sRGB foreground and background in hex, followed by the contrast ratio to one. An unchanged pair has the same result in both builds. The minimum column distinguishes text from meaningful non-text indicators. See the [production commands](../TESTING.md#u5-contrast-and-readability) for the complete per-state JSON and screenshots.
+
+| Surface and state | 2.9.49 pair · ratio | U5 pair · ratio | Minimum |
+| --- | --- | --- | --- |
+| Free Play selected, also Flashcards, Sequences, Ear Training, Melody, Staff Builder, Sessions, Tuner and MIDI Diagnostic | FFFFFF / 00A6F4 · 2.71 | FFFFFF / 0069A8 · 5.86 | 4.5 |
+| Daily Fundamentals, Piece Library, Piano Rolodex and Improv selected | FFFFFF / 0069A8 · 5.86 | Unchanged | 4.5 |
+| Unselected mode, default and hover | D4D4D8 / 27272A · 10.08 and / 3F3F47 · 7.06 | Unchanged | 4.5 |
+| Free Play held-note hint | 6B6B6D / 09090B · 3.74 | 9D9D9D / 09090B · 7.34 | 4.5 |
+| Version | 71717B / 09090B · 4.12 | 9F9FA9 / 09090B · 7.59 | 4.5 |
+| Connect MIDI, disconnected and connected | 3F3F47 / F4F4F5 · 9.49 and 016630 / DBFCE7 · 6.48 | Unchanged | 4.5 |
+| Free Play key field boundary | 303032 / 161617 · 1.37 | 858590 / 161617 · 4.96 | 3 |
+| Focus Staff boundary | 046285 / 09090B · 2.93 | 38BDF8 / 09090B · 9.29 | 3 |
+| Flashcard unselected / selected setting border on 161617 | 38383A · 1.55 / 0783B0 · 4.20 | 858590 · 4.96 / 38BDF8 · 8.44 | 3 |
+| Flashcard stats on paper, translucent settings legend | 71717B / FFFFFF · 4.83 and 8B8B8C / 161617 · 5.31 | Unchanged | 4.5 |
+| Ear prompt, Staff Builder Create Piece and Begin, legacy Start Practice, Weekly Practice current revision | FFFFFF / 00A6F4 · 2.71 | FFFFFF / 0369A1 · 5.93 | 4.5 |
+| Melody count-in, legacy Finish Session and Weekly Save program | F4F4F5 / 00A6F4 · 2.46 | FFFFFF / 0369A1 · 5.93 | 4.5 |
+| Piece Library Practice | FFFFFF / 0284C7 · 4.10 | FFFFFF / 0369A1 · 5.93 | 4.5 |
+| Piece Practice Start, default and hover | F4F4F5 / 0084D1 · 3.66 and / 00A6F4 · 2.46 | FFFFFF / 0369A1 · 5.93 and / 0075B4 · 5.00 | 4.5 |
+| Continuous tempo Prepare Range, default and hover | F4F4F5 / 0069A8 · 5.33 and / 0084D1 · 3.66 | FFFFFF / 0369A1 · 5.93 and / 0075B4 · 5.00 | 4.5 |
+| Ear prompt, pressed | FFFFFF / 00A6F4 · 2.71 | FFFFFF / 075985 · 7.56 | 4.5 |
+| Melody Try Another | 09090B / 00BCFF · 9.13 | Unchanged | 4.5 |
+| Melody missed pitch, dashed paper outline | 38BDF8 / FFFFFF · 2.14 | 0369A1 / FFFFFF · 5.93 | 3 |
+| Missed pitch in the dark legend | 38BDF8 / 09090B · 9.29 | Unchanged | 3 |
+| Melody selected review filter border | 52525C / 09090B · 2.58 | 38BDF8 / 09090B · 9.29 | 3 |
+| Staff Builder input border | 52525B / 18181B · 2.29 | 858590 / 18181B · 4.86 | 3 |
+| Pitch, movement and timing evidence | F4F4F5 / 09090B · 18.10 | Unchanged | 4.5 |
+| Rolodex filter boundary | 71717B / 18181B · 3.67 | Unchanged | 3 |
+| Improv Start Take | FFFFFF / 0069A8 · 5.86 | Unchanged | 4.5 |
+| Daily begin and next, default and brightened hover | FFFFFF / 0369A1 · 5.93 and / 047CBE · 4.53 | Unchanged | 4.5 |
+| Daily active note | 000000 / FAFAFA · 20.12 | Unchanged | 3 |
+| Daily inactive note | A1A1AA / FAFAFA · 2.46 | 80808A / FAFAFA · 3.74 | 3 |
+| Sequences inactive note after inversion | 5E5E55 / 09090B · 3.04 | 7F7F75 / 09090B · 4.92 | 3 |
+| Daily progress fill against track, screenshot pixels | 008000 / 808080 · 1.30 | 38BDF8 / 3F3F46 · 4.88 | 3 |
+| Daily chord correction and success | 18181B / FAFAFA · 16.97 | Unchanged | 4.5 |
+| Daily soft time warning | FAFAFA / 242A31 · 13.87 | Unchanged | 4.5 |
+| Daily summary evidence | C4C4CB / 18181B · 10.21 | Unchanged | 4.5 |
+
+**Scope and exceptions.** The screen rule targets solid blue primary buttons, including Continuous Tempo’s lighter hover variant. Selected modes retain the existing white rim and gain an underline. Practice choices, review filters and current presets also use a non-color cue. The keyboard outline is separate from selection. For example, the explicit outline on the Ear Training action measures 11.93 to 1 against the dark panel. Chromium's native automatic rings can contain two colors. No failure ratio was inferred from their CSS alone. The disabled Weekly save keeps its reduced opacity. Musical red, green and held-note fills stay distinct. A contrasting end mark supplements held keys. Score results still show pitch, movement and timing separately.
+
+**Readability.** At 390 px the Free Play staff pushed hints into navigation and actions behind the keyboard. A held C4 also fell outside the magnified Mobile Play viewport. The staff now fits between the instructions and actions, and the magnified view anchors the clefs and notes at the left. Daily's four-note SVG previously extended the page to 491 px at 320 and 390 px. It now scales inside its panel. These changes preserve the underlying viewBox, notes and exercise rules. Browser checks cover 1440 × 900, 1366 × 768, 768 × 1024, 390 × 844 and 320 × 844, plus a 200% desktop zoom profile. Inspect scaled notation and composited edges separately. These results describe sampled surfaces only.
+
+**Consolidated owner QA.** From the bench on the piano and Chromebook, Tab through navigation, connect MIDI, hold white and black keys, and compare the current target with read-ahead notes. On a phone check both playing views, the lowest and highest notes, and the continuation and exit controls. Complete a chord, let the soft warning appear, advance and read the summary. Check filter selection and dialog focus with a screen reader, then compare a Standard and Ink saver sheet on the actual printer. Physical hardware, other browser engines and assistive technology remain open. A deferred update notice can cover lower content on narrow screens. Track that existing overlap separately from U5.
+
+**Verification.** The focused run passed 731 tests in 29 files. Full `pnpm verify` passed lint, TypeScript, 5,296 tests in 339 files and the production PWA build. The existing plugin-timing and large VexFlow chunk advisories remain. All 164 applicable candidate measurements passed at standard zoom, with one disabled control recorded separately. All 11 zoom measurements passed. The four additional ordinary samples are the previously obstructed Mobile Play entry's hover, press, focused label and ring. The lowest applicable text ratio was 4.53 to 1. The lowest sampled indicator ratio was 3.67 to 1.
+
+Production Chromium exercised modal keyboard loops and return focus, legacy completion, Weekly import, Rolodex filters and the installed offline app. Melody retained its distinct pitch, movement and timing scores at 1280, 360 and 320 px. Both builds passed the 14-PDF repertoire checks. All 25 candidate pages matched the corresponding baseline rasters at 144 dpi. Standard and Ink saver retained identical music geometry with 44.2–44.3% lower summed grayscale darkness for Ink saver in the full-score pairs.
+
+**Proposed 2.9.50, What’s New entry 45.** Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens.
+
 ### U6 — Medium/high: The virtual piano is difficult to traverse and touch
 
 `piano-keyboard.tsx:131–132` defaults to MIDI 36–84: **49 focusable keys**, including 29 white keys. Every key is a regular Tab stop (`:203,278`). The full range is distributed over available width (`:172–176,257,331`). At 320px before padding, a white key is about 11px wide and a black key about 7px. Responsive containment does not make those targets easy to play.

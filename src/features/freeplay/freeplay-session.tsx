@@ -193,7 +193,7 @@ export default function FreeplaySession({
       ) : null}
 
       <div className="practice-stage">
-        <section className="relative flex min-h-0 flex-col justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 sm:gap-4 sm:p-5">
+        <section className="relative flex min-h-0 flex-col justify-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950 p-3 sm:px-5">
           <div
             className="freeplay-task-actions flex flex-wrap justify-end gap-2"
             hidden={isMobilePlayActive}
@@ -215,14 +215,14 @@ export default function FreeplaySession({
           </div>
 
           <div
-            className="px-4 text-center sm:px-20 pointer-events-none"
+            className="px-4 text-center lg:px-20 pointer-events-none"
             hidden={isMobilePlayActive}
           >
             <p className="text-sm font-semibold text-white/60">
               Play your MIDI keyboard or select notes on the virtual piano.
             </p>
 
-            <p className="mt-1 text-sm text-white/40">
+            <p className="mt-1 text-sm text-white/60">
               Currently held notes appear on the staff.
             </p>
           </div>

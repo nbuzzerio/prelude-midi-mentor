@@ -1,6 +1,7 @@
 // Run from the repository root after pnpm build. CHROME_PATH may point to a local Chromium binary.
 import assert from "node:assert/strict";
 import { verifyFundamentalsReliability } from "./fundamentals-reliability.mjs";
+import { measure, ratio } from "./contrast.mjs";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -188,6 +189,10 @@ async function verifyOrdinarySession() {
   await click("Finish"); await visible("Session 2 of 7"); pass("four completed categories, two genuinely timed readings and curriculum advancement");
   await click("Begin Daily Fundamentals"); await visible("0 of 15 notes"); await notes([48]); await visible("1 of 15 notes");
   await visible("Recommended practice time reached", 130000);
+  const warning = await evaluate(measure, '.df-note[role="status"]', "text");
+  assert.ok(ratio(warning.fg, warning.bg) >= warning.required);
+  console.log("Soft time warning", warning, ratio(warning.fg, warning.bg));
+  await screenshot("soft-warning", 1366, 850);
   await notes([50]); await visible("2 of 15 notes");
   await click("Continue to Next Exercise"); await visible("0 of 10 notes"); await notes([52]); await visible("1 of 10 notes");
   await click("End session early"); await click("End and review");

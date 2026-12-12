@@ -28,6 +28,55 @@ body {
 @media screen {
   html { scrollbar-gutter: stable; }
   html:fullscreen { scrollbar-gutter: auto; }
+
+  /* Only solid primary buttons. Keep translucent feedback, light buttons
+     with dark labels, piano keys and printed scores on their own palettes. */
+  button:is(.bg-sky-500, .bg-sky-600, .hover\:bg-sky-600, .staff-builder-primary-button) {
+    background-color: #0369a1;
+    color: white;
+    box-shadow: inset 0 0 0 1px #7dd3fc;
+
+    &:enabled:hover { background-color: #0075b4; }
+    &:enabled:active { background-color: #075985; }
+  }
+
+  :where(button, input, select, textarea, summary, a):focus-visible {
+    outline: 3px solid #7dd3fc;
+    outline-offset: 2px;
+  }
+
+  :is(button, select, textarea, input):enabled:is(.border-white\/10, .border-white\/15, .border-white\/20, .border-zinc-600),
+  .staff-builder-input:enabled { border-color: #858590; }
+
+  button.border-sky-400\/50, .mobile-play-exit, button.border-sky-300\/40 {
+    border-color: #38bdf8;
+  }
+
+  /* An underline survives loss of hue, and stays separate from focus. */
+  .prelude-mode-button[aria-pressed="true"],
+  fieldset button[aria-pressed="true"],
+  button[aria-current="page"],
+  button[aria-pressed="true"]:is(.border-zinc-500, .border-zinc-600) {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.2em;
+  }
+  fieldset button[aria-pressed="true"].border-sky-400\/60,
+  button[aria-pressed="true"]:is(.border-zinc-500, .border-zinc-600) { border-color: #38bdf8; }
+
+  /* A held key retains its musical fill. Mark its end on either key colour. */
+  .piano-keyboard button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 15% 0.5rem;
+    height: 0.375rem;
+    background: #09090b;
+    box-shadow: 0 0 0 1px white;
+  }
+  .piano-keyboard button:focus-visible {
+    outline: 2px solid #075985;
+    outline-offset: -3px;
+    box-shadow: inset 0 0 0 4px white;
+  }
 }
 
 .manual-v2-practice h1:focus-visible {
@@ -206,7 +255,7 @@ button {
 }
 
 @media (max-width: 639px) {
-  .prelude-mode-nav { margin-inline: -0.5rem; width: calc(100% + 1rem); padding: 0.15rem 0.5rem 0.4rem; }
+  .prelude-mode-nav { margin-inline: -0.5rem; width: calc(100% + 1rem); padding: 0.35rem 0.5rem 0.4rem; scroll-padding-inline: 0.5rem; }
   .prelude-mode-group-start { margin-inline-start: 0; }
   .prelude-mode-button { min-height: 2.75rem; }
 
@@ -376,6 +425,10 @@ button {
 .staff-builder-event-highlight[data-highlight-status="incorrect"] { border-color: rgb(220 38 38); background: rgb(248 113 113 / 16%); }
 .staff-builder-event-highlight[data-highlight-status="wrong-pitch"] { border-color: rgb(220 38 38); background: rgb(248 113 113 / 18%); }
 .staff-builder-event-highlight[data-highlight-status="missed"] { border-color: rgb(56 189 248); background: rgb(186 230 253 / 22%); border-style: dashed; }
+@media screen {
+  /* The missed-note outline is on white paper. Its legend is on dark zinc. */
+  .staff-builder-event-highlight[data-highlight-status="missed"] { border-color: #0369a1; }
+}
 .staff-builder-diagnostic-highlight { position: absolute; z-index: 4; pointer-events: none; border: 3px solid rgb(220 38 38); border-radius: 999px; background: transparent; box-shadow: none; }
 .staff-builder-diagnostic-highlight[data-diagnostic-kind="hesitation"] { border-color: rgb(217 119 6); background: transparent; border-style: dashed; }
 .staff-builder-diagnostic-highlight > span { position: absolute; right: -0.8rem; top: -1rem; min-width: 1.4rem; border-radius: 999px; background: rgb(127 29 29); padding: 0.05rem 0.25rem; color: white; font-size: 0.7rem; font-weight: 700; line-height: 1.2; text-align: center; }
@@ -690,6 +743,30 @@ button {
   display: none;
 }
 
+/* The centre of the grand staff is at y=150 in its 460-unit viewBox.
+   Centre that music in the space left by instructions and actions.
+   Bound the width by the available height as well as the panel width. */
+@media screen {
+  .practice-stage .music-staff-freeplay {
+    container-type: size;
+    overflow-x: clip;
+    pointer-events: none;
+  }
+  .practice-stage .music-staff-freeplay svg {
+    width: min(100%, 400cqh, 52.5rem) !important;
+    height: auto !important;
+    translate: 0 17.4%;
+  }
+  /* Mobile Play magnifies the same drawing 3x. Anchor the clefs and
+     held notes at the left, leaving the empty end of the staff offscreen. */
+  .mobile-play-mode .practice-stage .music-staff-freeplay svg {
+    width: min(100%, 115cqh) !important;
+    margin-right: auto;
+    transform-origin: left center;
+    translate: 0 52.2%;
+  }
+}
+
 /* Closed Fold or phone used horizontally */
 @media (orientation: landscape) and (max-height: 600px) {
   .practice-stage {
@@ -732,10 +809,6 @@ button {
   max-height: calc(100dvh - 10rem) !important;
   max-width: 100% !important;
   width: 100% !important;
-}
-
-.focus-staff-mode .music-staff-freeplay svg {
-  transform: none !important;
 }
 
 .mobile-play-mode {

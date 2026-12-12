@@ -160,7 +160,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           aria-pressed={practiceSection === "freeplay"}
           className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${
             practiceSection === "freeplay"
-              ? "border-white bg-sky-500 font-bold text-white"
+              ? "border-white bg-sky-700 font-bold text-white"
               : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
           }`}
           onClick={() => changeSection("freeplay")}
@@ -184,7 +184,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           aria-label="Staff Builder"
           className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${
             practiceSection === "staff-builder"
-              ? "border-white bg-sky-500 font-bold text-white"
+              ? "border-white bg-sky-700 font-bold text-white"
               : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
           }`}
           onClick={() => changeSection("staff-builder")}
@@ -197,7 +197,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         <button
           aria-pressed={practiceSection === "practice-session"}
           aria-label="Practice Sessions"
-          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "practice-session" ? "border-white bg-sky-500 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "practice-session" ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
           onClick={() => changeSection("practice-session")}
           type="button"
         >
@@ -209,7 +209,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           aria-pressed={practiceSection === "flashcards"}
           className={`prelude-mode-button prelude-mode-group-start shrink-0 rounded border px-3 py-2 transition sm:px-4 ${
             practiceSection === "flashcards"
-              ? "border-white bg-sky-500 font-bold text-white"
+              ? "border-white bg-sky-700 font-bold text-white"
               : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
           }`}
           onClick={() => changeSection("flashcards")}
@@ -222,7 +222,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           aria-pressed={practiceSection === "sequence"}
           className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${
             practiceSection === "sequence"
-              ? "border-white bg-sky-500 font-bold text-white"
+              ? "border-white bg-sky-700 font-bold text-white"
               : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
           }`}
           onClick={() => changeSection("sequence")}
@@ -236,7 +236,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           aria-label="Ear Training"
           className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${
             practiceSection === "ear-training"
-              ? "border-white bg-sky-500 font-bold text-white"
+              ? "border-white bg-sky-700 font-bold text-white"
               : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
           }`}
           onClick={() => changeSection("ear-training")}
@@ -248,7 +248,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
 
         <button
           aria-pressed={practiceSection === "melody"}
-          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "melody" ? "border-white bg-sky-500 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "melody" ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
           onClick={() => changeSection("melody")}
           type="button"
         >
@@ -258,7 +258,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         <button
           aria-label="Chromatic Tuner"
           aria-pressed={practiceSection === "tuner"}
-          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "tuner" ? "border-white bg-sky-500 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "tuner" ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
           onClick={() => changeSection("tuner")}
           type="button"
         >
@@ -268,7 +268,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         <button
           aria-label="MIDI Diagnostic"
           aria-pressed={practiceSection === "midi-diagnostic"}
-          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "midi-diagnostic" ? "border-white bg-sky-500 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
+          className={`prelude-mode-button shrink-0 rounded border px-3 py-2 transition sm:px-4 ${practiceSection === "midi-diagnostic" ? "border-white bg-sky-700 font-bold text-white" : "border-transparent bg-zinc-800 text-zinc-300 hover:bg-zinc-700"}`}
           onClick={() => changeSection("midi-diagnostic")}
           type="button"
         >
@@ -279,7 +279,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
         <button type="button" className="prelude-mode-button shrink-0 rounded border border-transparent bg-zinc-800 px-3 py-2 text-zinc-300 hover:bg-zinc-700" aria-haspopup="dialog" onClick={() => setExportsOpen(true)}>Settings</button>
         <span
           aria-label={`Prelude v${version}`}
-          className="shrink-0 self-center px-1 text-xs text-zinc-500"
+          className="shrink-0 self-center px-1 text-xs text-zinc-400"
           title={`Prelude v${version}`}
         >
           Prelude v{version}

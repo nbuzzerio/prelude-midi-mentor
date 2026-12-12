@@ -160,11 +160,8 @@ function MusicStaff(props: MusicStaffProps) {
 
   const className = isKeyAwareFreePlayStaff
     ? [
-        "music-staff music-staff-freeplay mx-auto flex min-h-[440px] w-full items-center justify-center invert",
-        "[&_svg]:h-auto! [&_svg]:max-h-[460px] [&_svg]:w-full!",
-        props.isMobilePlayMode
-          ? "[&_svg]:scale-[300%] [&_svg]:translate-y-[55px]"
-          : "md:[&_svg]:scale-[125%] lg:[&_svg]:scale-[150%] md:[&_svg]:translate-y-[65px]",
+        "music-staff music-staff-freeplay mx-auto flex min-h-0 w-full flex-1 items-center justify-center invert",
+        props.isMobilePlayMode ? "[&_svg]:scale-[300%]" : "",
       ].join(" ")
     : isSequenceStaff
       ? "music-staff sequence-notation mx-auto flex min-h-0 w-full items-center invert"

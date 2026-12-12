@@ -445,6 +445,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline.",
   ],
+}, {
+  id: "2026-12-12-practice-readability",
+  sequence: 45,
+  title: "What's New in Prelude v2.9.50",
+  date: "2026-12-12",
+  version: "2.9.50",
+  changes: [
+    "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

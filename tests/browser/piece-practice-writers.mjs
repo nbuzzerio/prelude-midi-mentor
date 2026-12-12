@@ -15,6 +15,13 @@ let root = path.resolve(build);
 const upgrade = flags.find(flag => flag.startsWith("--upgrade-to="));
 await mkdir(".dev/qa-runs", { recursive: true });
 const profile = await mkdtemp(path.resolve(".dev/qa-runs/piece-writers-"));
+if (flags.includes("--contrast-zoom")) {
+  const directory = path.join(profile, "Default");
+  await mkdir(directory);
+  await writeFile(path.join(directory, "Preferences"), JSON.stringify({
+    partition: { default_zoom_level: { x: Math.log(2) / Math.log(1.2) } },
+  }));
+}
 if (flags.includes("--blocked-site-data")) {
   const directory = path.join(profile, "Default");
   await mkdir(directory);
@@ -280,7 +287,10 @@ try {
     await mkdir(downloads);
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   }
-  if (flags.includes("--repertoire-print") || flags.includes("--native-repertoire-preview")) {
+  if (flags.includes("--contrast") || flags.includes("--contrast-zoom")) {
+    const { verifyContrast } = await import("./contrast.mjs");
+    await verifyContrast({ tab, until, score, profile, baseline, zoom: flags.includes("--contrast-zoom") });
+  } else if (flags.includes("--repertoire-print") || flags.includes("--native-repertoire-preview")) {
     const { verifyRepertoirePrint } = await import("./repertoire-print.mjs");
     await verifyRepertoirePrint({ tab, until, send, score, profile, baseline, native: flags.includes("--native-repertoire-preview"), goOffline: () => { offline = true; } });
   } else if (flags.includes("--freeplay-playback")) {
