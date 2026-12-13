@@ -87,6 +87,14 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "clipboard"); });
 
+async function mountedStudyView(title: string) {
+  // Let the requested import finish before testing the editor-to-score transition.
+  await act(async () => { await vi.dynamicImportSettled(); });
+  const study = within(await screen.findByRole("region", { name: title }));
+  expect(study.getByRole("heading", { name: title, level: 1 })).toBeTruthy();
+  return study;
+}
+
 function dismissIntroduction() {
   fireEvent.click(screen.getByRole("button", { name: "Begin" }));
 }
@@ -396,12 +404,12 @@ describe("Staff Builder session", () => {
     const launcher = screen.getByRole("button", { name: "Study View" });
     launcher.focus();
     fireEvent.click(launcher);
-    expect(await screen.findByRole("heading", { name: "Study Shell", level: 1 })).toBeTruthy();
+    const study = await mountedStudyView("Study Shell");
     expect(pauseAudio).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Next Position" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add Annotation" })).toBeNull();
     act(() => midiBoundary.onNote?.(67));
-    fireEvent.click(screen.getByRole("button", { name: "Exit Study View" }));
+    fireEvent.click(study.getByRole("button", { name: "Exit Study View" }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Study View" })));
     expect(JSON.parse(storage.values.get(STAFF_BUILDER_STORAGE_KEYS.library) ?? "null").practiceMetadataByPieceId).toEqual({});
     expect(screen.queryByRole("button", { name: "Stop playback" })).toBeNull();
@@ -441,11 +449,12 @@ describe("Staff Builder session", () => {
     expect(screen.getByText("Shape the phrase")).toBeTruthy();
     const undoBeforeVisibility = (screen.getByRole("button", { name: "Undo last score edit" }) as HTMLButtonElement).disabled;
     fireEvent.click(screen.getByRole("button", { name: "Study View" }));
-    expect((screen.getByLabelText("Study Notes") as HTMLInputElement).checked).toBe(false);
+    const study = await mountedStudyView("Annotated Study");
+    expect(study.getByLabelText<HTMLInputElement>("Study Notes").checked).toBe(false);
     expect(screen.queryByText("Shape the phrase")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Study Notes"));
-    expect(screen.getByText("Shape the phrase")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Exit Study View" }));
+    fireEvent.click(study.getByLabelText("Study Notes"));
+    expect(study.getByText("Shape the phrase")).toBeTruthy();
+    fireEvent.click(study.getByRole("button", { name: "Exit Study View" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Study View" })).toBeTruthy());
     expect((screen.getByLabelText("Study Notes") as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText("Study Note, 1 annotation")).toBeTruthy();
@@ -1147,7 +1156,7 @@ describe("Staff Builder session", () => {
     expect(shouldSustainPedalLock(true, false)).toBe(false);
   });
 
-  it("ignores pedal-up, disabled, stale-enabling, and non-capture pedal events", () => {
+  it("ignores pedal-up, disabled, stale-enabling, and non-capture pedal events", async () => {
     const storage = new MemoryStorage();
     render(<StaffBuilderSession storage={storage} />);
     dismissIntroduction();
@@ -1162,8 +1171,9 @@ describe("Staff Builder session", () => {
     act(() => midiBoundary.onSustain?.(false));
     expect(screen.getByText(/Beat 1 .*tick 0/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Study View" }));
+    const study = await mountedStudyView("Guarded Pedal");
     act(() => midiBoundary.onSustain?.(true));
-    fireEvent.click(screen.getByRole("button", { name: "Exit Study View" }));
+    fireEvent.click(study.getByRole("button", { name: "Exit Study View" }));
     expect(screen.getByText(/Beat 1 .*tick 0/)).toBeTruthy();
   });
 
@@ -1448,7 +1458,7 @@ describe("Staff Builder library Study View and editing lock", () => {
     const opener = screen.getByRole("button", { name: "Study View Direct Study" });
     const before = [...storage.values];
     fireEvent.click(opener);
-    expect(await screen.findByRole("heading", { name: "Direct Study", level: 1 })).toBeTruthy();
+    await mountedStudyView("Direct Study");
     fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
     expect(renderPrint.mock.lastCall?.[0].score).toEqual(saved);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -1492,7 +1502,8 @@ describe("Staff Builder library Study View and editing lock", () => {
     const before = [...storage.values];
     render(<StaffBuilderSession storage={storage} />);
     fireEvent.click(screen.getByRole("button", { name: "Study View Read Only" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Exit Study View" }));
+    const study = await mountedStudyView("Read Only");
+    fireEvent.click(study.getByRole("button", { name: "Exit Study View" }));
     expect(screen.getByText("A newer Staff Builder draft is available.")).toBeTruthy();
     expect([...storage.values]).toEqual(before);
     fireEvent.click(screen.getByRole("button", { name: "Restore Draft" }));
@@ -1536,8 +1547,9 @@ describe("Staff Builder library Study View and editing lock", () => {
     expect(screen.getByText(/pending treble MIDI pitches 64;/)).toBeTruthy();
     expect([...storage.values]).toEqual(before);
     fireEvent.click(screen.getByRole("button", { name: "Study View" }));
+    const study = await mountedStudyView("Locked Study");
     act(() => staleNote?.(79));
-    fireEvent.click(screen.getByRole("button", { name: "Exit Study View" }));
+    fireEvent.click(study.getByRole("button", { name: "Exit Study View" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Unlock Editing" })).toBeTruthy());
     expect([...storage.values]).toEqual(before);
     expect(screen.getByText(/pending treble MIDI pitches 64;/)).toBeTruthy();
