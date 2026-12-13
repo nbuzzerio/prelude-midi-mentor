@@ -1,0 +1,69 @@
+# Proposed release verification contract
+
+> **2.9.51 planning baseline.** See the [current queue](README.md#queue) and [open decisions](owner-decisions.md). Proposed changes still need authorization. Source locations and measurements refer to [the audited revision](sources.md).
+
+This describes future acceptance. The [existing workflow](../../.github/workflows/deploy.yml) runs on a push to master, installs frozen dependencies, runs `pnpm verify` and makes a one-day artifact available to deployment. Deployment currently needs the build. No browser receipt is required. Adopt the following in stages, beginning with a recorded manual check and retaining the owner's release authority. Changing the workflow requires approval. No workflow was run or changed here.
+
+## Required evidence by stage
+
+| Stage | Required outcome | When it blocks |
+|---|---|---|
+| Feature-local | Reproduce the specific failure on the original specimen, save seed, ordering and observable state. Demonstrate a nearby healthy case. Run the affected unit, component and owner integration files, including cold or delayed cases where relevant. | Before candidate review. A corrected behavior with no durable witness is incomplete. |
+| Maintained regression | Promote the minimal case from the linked source and TEST escape map. Require a test that would fail if the harmful behavior returned. Prove the terminal state from an independent path. Preserve the audit IDs and independent oracle. | Every correction. A synthetic fault must not escape its fixture except in an intentionally failing child process. |
+| Full candidate | Explicit frozen install on the selected toolchain, clean selection receipt, `pnpm verify` with lint, types, Vitest and production build. Record actual files, tests, skips, selection changes, exit status, unhandled errors and revision. Verify whitespace and status. | Every release. Silence, a partial run or a UI pass with an unhandled rejection fails. Preserve the first failure. |
+| Production browser | Use the unmodified production bytes for the planned profile. Require core smoke plus each ticket's stated acceptance and every shared boundary touched. Never substitute a diagnostic bundle. | Before promotion. A skipped or unrecognized required scenario, uncaught error or mismatched artifact blocks release. |
+| Native lifecycle | Launch controlled online and offline, then verify actual install, relaunch and previous-to-current worker behavior as below. | Every shipped PWA candidate gets offline and worker continuity. Expand unsaved-work, upgrade and rollback cases for relevant storage, routing, release, ownership or worker changes. |
+| Independent CxR | Preserve original baseline, version and release metadata where applicable, full inventory including new files, focused and full counts and release proof. Reviewer checks missing conditions, unsafe upgrades, scope, actual diff and consent. | Owner review before integration. Reconcile the eventual committed tree and artifact with that review before promotion. Re-review a changed diff. |
+| Physical validation | Batch the small device cases below. Identify unverified hardware claims. | Block a changed hardware, accessibility or teaching claim on the applicable evidence. Unrelated patches inherit unaffected prior evidence. |
+| Periodic verification | Rotation across workers, timezones and import orders, production traces, long histories, stalled callbacks, storage faults, transfer rehearsal and selected counterexamples. | Investigative unless a failure affects the candidate, a current invariant or a claimed boundary. Promote each deterministic escape into its owner gate. |
+
+## CI decision and failure ownership
+
+Historical [TEST comparison](sources.md#test) (`ci-reliability.md`), same 342 files and 5,346 tests selected per clean suite. Windows used Node 24.18.0 and pnpm 11.9.0 locally. Ubuntu 24.04 under WSL2 used Node 22.22.0 and pnpm 10.28.2. Neither is a hosted-runner measurement.
+
+| Run | Passing files and tests | Seconds | Observation |
+|---|---|---:|---|
+| Windows default | 341 and 5,344 | 88.56 | Cold Study failures |
+| Ubuntu default | 340 and 5,344 | 63.66 | Hosted timeout, missing Retry and unhandled quota |
+| Windows 4 | 342 and 5,346 | 201.82 | Clean in this run |
+| Ubuntu 4 | 342 and 5,346 | 157.33 | Clean in this run |
+
+**Recommend four Vitest workers provisionally for the required job**, validated on the actual hosted runner, and a separately visible varied-pool job. Four traded time for two complete clean observations. Filesystem, discovery, order, contention and tools varied. The comparison cannot establish a cure or an optimal worker count. Record actual worker count, runner CPU and memory, cold and warm install, versions, locale, timezone, suite list and wall time. Propose the tested 22.22.0 / 10.28.2 pair as a reproducibility baseline within the current workflow majors, subject to owner review of the supported pair before pinning. Use a declared UTC baseline and retain New York boundary checks. Re-evaluate after repeated hosted samples or runner changes. Keep default and small-pool diagnostic failures visible. A passing alternate job cannot override a failed required job.
+
+* **R-003 and R-004 first.** Seeds 295100–295107 on two systems, worker sequence 1,2,5,2,5,1,1,2, alternating zones, produced 16/16 failed exits despite six selected tests passing each time. Signal actual store consumption before rejecting, then wait for the correct Retry. Keep the immediate departure check and intentionally failing subprocess. For Study, observe the mounted, titled score and its controls before input. Repeat alone and in warm order. An asynchronous full-suite miss still needs separate phase diagnostics.
+* **R-069, R-070 and R-074–076.** Compare the actual discovery list, including build and Vite tests, with the maintained inventory. Exclude ignored experiments from lint and collection. Verify a new tracked test enters. Check a true double command at the Improv entry seam, then prove one allocation and finalization after reopen. Clean owned roots, clocks and keys. Preserve hosted cold startup separately from the deterministic grant test. Do not treat the isolated timeout as a proved ownership bug.
+* Keep assertions, exits and first failure artifacts intact. No arbitrary retries, blanket catches, delay inflation, filtering noisy errors or suite-wide storage wipe. A deliberate rerun is a new diagnostic with its own receipt.
+
+## Reusable fixtures
+
+1. **Time and MIDI.** A trace records device attachment, channel, bytes, sequence, source stamp or absence, delivery, paired audio clock and a separate timeout-pump action. Advance time without firing callbacks. Exercise 224/225/226 and 380 ms chord arrivals in both callback orders, two same-task attacks, stale and absent stamps, count-in, restart, pedal, disconnect and two ports. Check event admission, visible result, confidence and saved facts independently. Retain a production main-thread stall control. This measures software behavior only. Use R-010, R-013–015, R-024, R-025 and R-053. Do not enlarge a window because a device is slow.
+2. **Native storage.** Use two pages on a fresh shared origin with a separate readback connection. Pause after review, commit a peer mutation, abort after request success but before transaction completion, retry, then close and reopen. Include denial, quota on both fallback stores, stale read delivery, commit with lost acknowledgment, a corrupt neighbor and an unrelated successful writer. Compare bytes, counts, operation IDs and the user-facing durability message. Fakes cover deterministic application policy. Browser transactions decide native ordering. R-071 and R-072 extend this beyond the first product regressions.
+3. **Music and display.** Independent named pitches, attack times, written accidentals and expected locations. Include a wrong interior pitch, a missing ending and a repeated passage. Inspect rendered marks and compare actual capture, final grade and reopened record. Verify both print modes for engraving changes. R-073 broadens independent oracles. Reuse [musical controls](music-boundaries.md).
+4. **Work budgets.** Prefer invariant counters for routine acknowledgments, re-engraving and read volumes. Preserve outcomes at small and representative sizes. Use timing distributions only on recorded comparable builds and machines. Pair traces at 1× and a constrained setting when relevant. Escalate observed stalls or changed grades. Do not gate ordinary releases on one wall-time threshold.
+
+## Production scenario selection
+
+Keep the maintained [drivers](../../tests/browser). Extract strict option handling, profile isolation, readiness, diagnostics and receipts. A misspelled upgrade flag currently runs writers, combined Technique flags run one branch, and a substring for 1 can match 11. Resolve an explicit allowed set before launch and compare planned versus completed IDs exactly. Failure tests must include an empty plan, invalid modifier and conflicting flags. A route sweep cannot stand in for explicit Daily and Technique scenarios.
+
+| Trigger | Minimum production addition |
+|---|---|
+| Always | Clean and remembered entry, usable keyboard action, launch/stop a practice owner, no duplicate attack, one durable save and reopen, offline relaunch. Select the affected feature explicitly. |
+| Input, sound or clock | Retained MIDI, changed native and hosted flows, trace fixtures, count-in, pause and cancellation. Exercise real scheduler plus delayed media promises for replay. |
+| Storage, recovery or import | Owner writer driver, two pages, retry, true restart, migration and an unsuccessful operation with surviving bytes. Exercise exact historical readers and a known-unsupported input. |
+| Score, print or layout | Verify affected marks at narrow and wide widths, keyboard controls and focus. For print changes inspect Standard and Ink saver PDFs, page count, final system, cancellation and preview cleanup. |
+| Daily or Technique | Run normal and reliability drivers separately, verify a stored attempt, interruption and pending recovery. Include the selected port, calibration and offline start for Technique. |
+| Shared loading or worker | Native update path below, affected lazy entry, failed loading and return. Playback, fonts or changed sample sets also need offline retrieval. |
+
+Use a unique short profile per case. Use one profile and origin only across a required upgrade or peer test. TEST saw two short paths succeed and two nested paths fail in cache installation. This establishes sensitivity, not a universal filename limit. Wait on body, current document, exact control, owner grant, transaction, worker state and visible effect as applicable. The old helper missed 20/20 delayed bodies. Capture the first failing phase, worker events and controller identity, console, request failures, bounded DOM and screenshot. Record the browser, OS, path characteristics and preset without saving real user data.
+
+**Native update.** Start on the accepted predecessor, install and verify offline control. Create a pending edit. Offer the replacement worker, cancel and prove the edit survives. Apply deliberately, check the safe landing and the exact new announcements. Acknowledge, reopen, serve the previous build and then return. Verify that acknowledgment persists, records remain readable and unsafe downgrades cannot write. Repeat a real installed-window launch offline independently of the controlled-tab path. TEST's successful 45→46 controlled transition does not prove an active recording or installed-window upgrade. Preserve both artifacts outside the short CI expiration window under an approved retention rule.
+
+## Binding approval to bytes
+
+R-077 should use an unprivileged acceptance job between build and deployment. Build once from the clean reviewed revision. Capture the revision embedded by the build, lockfile digest, tool versions and **every** regular dist path, length and SHA-256 in sorted UTF-8 relative-path order. Reject duplicates, traversal, unexpected files and ambiguous paths. Hash the canonical list outside dist. Include HTML, hashed chunks, worker, precache data, icons, fonts, samples and manifest. A ZIP container digest is a secondary transport check.
+
+The browser job downloads that immutable artifact by run and ID, independently verifies the unpacked list, serves it unchanged and records revision, digest, run, browser, profile type, scenario and fixture versions, required and observed IDs, predecessor digest, mode, failures and status. The trusted workflow must bind the receipt to that run. A diagnostic build, stale pair, skipped case or changed worker must fail a dry-run gate. The promotion job depends on both successful jobs and owner authorization, verifies the binding and hashes the same download again before any deployment step. A missing or expired artifact requires a new complete candidate. Never rebuild between acceptance and promotion. Test jobs get no deployment authority. Before automation is approved, use the same manifest and scenario receipt manually and identify any residual gap in automatic promotion explicitly.
+
+## Physical and periodic scope
+
+Batch a real piano fast repeat and pedal transition, actual sound onset and short release, microphone reacquisition at relevant rates, modest Chromebook sustained interaction, narrow touchscreen reach, assistive announcements and paper legibility according to the changed claim. Ask for a music teacher's judgment only on an instructional choice. Skip deterministic case repetition by the owner. Rotate larger libraries, maximum Crawl, long Improv, multiple locales, cold-module order and old-client transfers periodically and before changing a related ceiling. Record limitations including any untested physical or hosted environment.

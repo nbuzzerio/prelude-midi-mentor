@@ -1,6 +1,8 @@
 # Prelude: MIDI Mentor — ONBOARDING
 
-> **Current pending package/application version:** 2.9.8 (2.9.7 is committed)
+Start with the [canonical remediation roadmap](remediation/README.md) for the next assignment and the [maintenance guide](remediation/maintenance.md) for recording progress and verification. Read the current version from `package.json`. Older checkpoints below describe their original scope.
+
+> **Historical package checkpoint** — 2.9.8 pending (2.9.7 committed)
 > **Last updated:** October 10, 2026
 > **Product direction:** owner-approved [rolling roadmap](./ROADMAP.md); instrument learning now precedes Improv
 >
@@ -263,7 +265,7 @@ Violin and ocarina Piece Practice offer a default-Off **Record performance audio
 
 # Current Development Focus
 
-The current release candidate is **2.9.23** on baseline `43f1cea` / 2.9.22, preserving uncommitted F3A work for owner review. [ROADMAP.md](./ROADMAP.md) is authoritative for current priorities and deferred work. Meaningful owner-approved deployments receive a semantic version and corresponding What's New announcement; the main UI shows Prelude vX.Y.Z, with embedded revision provenance under Build details. See [RELEASING.md](./RELEASING.md). Physical QA and confirmed regression fixes continue alongside musical milestones.
+The **2.9.23** candidate was based on `43f1cea` / 2.9.22, preserving uncommitted F3A work for owner review. The [remediation queue](remediation/README.md#queue) now sets current implementation priorities. Meaningful owner-approved deployments receive a semantic version and corresponding What's New announcement; the main UI shows Prelude vX.Y.Z, with embedded revision provenance under Build details. See [RELEASING.md](./RELEASING.md). Physical QA and confirmed regression fixes continue alongside musical milestones.
 
 Staff Builder owns its canonical v4 score, authoring/correction, validation, library/drafts, notation and playback projection. Historical storage-key names are not schema declarations. Piece Practice owns blocking runs and durable evidence separately from scores; Targeted Practice is repair inside that engine. Practice Sessions own reusable prescriptions, import and native-engine orchestration; their runtime/report evidence remains transient. Sequences own scale execution and any future hand configuration. No universal engine replaces these domains.
 
@@ -323,7 +325,8 @@ Every new feature should fit naturally into the long-term vision of the applicat
 Project documentation consists of:
 
 - ONBOARDING.md — Project overview and current status
-- ROADMAP.md — Authoritative rolling priorities, continuing threads and deferred decisions
+- [Remediation register](remediation/register.json) — Stable ticket definitions, prerequisites and delivery evidence
+- [ROADMAP.md](ROADMAP.md) — Product threads and milestone history
 - ARCHITECTURE.md — Technical design and project structure
 - DECISIONS.md — Record of important architectural decisions
 - VISION.md — Long-term goals and design philosophy

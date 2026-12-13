@@ -1,5 +1,7 @@
 # Prelude Development Instructions
 
+The [canonical remediation roadmap](docs/remediation/README.md) lists the next assignment. [Ticket definitions and status](docs/remediation/register.json) and the [maintenance guide](docs/remediation/maintenance.md) cover dependencies, acceptance criteria and verification evidence.
+
 ## Project workflow
 
 - Use pnpm for all package commands.

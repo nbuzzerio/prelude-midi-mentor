@@ -1,5 +1,7 @@
 # Prelude: MIDI Mentor — ARCHITECTURE
 
+The [canonical remediation roadmap](remediation/README.md) tracks planned corrections. Its [architecture recommendations](remediation/architecture-recommendations.md) and [A9 recovery plan](remediation/backup-and-recovery-roadmap.md) are proposals pending separate decisions. The sections below describe implemented behavior and its history.
+
 ## Feature recovery and state ownership
 
 Daily Fundamentals is a standalone lazy destination with its own four-category controller and revisioned local journal. It reuses the app MIDI provider, theory helpers, Flashcards matching, Staff Builder engraving and Piece Practice Continuous Tempo. The feature owns its curriculum and history independently of Daily Exercises and Weekly Practice. The [curriculum inventory and recovery contract](DAILY_FUNDAMENTALS.md) describe the musical content, immutable revision and session lifecycle.

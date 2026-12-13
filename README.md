@@ -551,7 +551,7 @@ The PWA caches its shell and piano samples for a basic offline VKB workflow afte
 
 Update Ready offers Reload/Later without automatically reloading this tab. Reload always warns about active practice, reports and unsaved/in-memory work. What's New shows bundled curated updates newest first, with browser-local acknowledgment; first use shows only the newest entry. This is not automatic recovery. Legacy 2.8.7 tabs may need to close/reopen during the first transition; see [RELEASING.md](./docs/RELEASING.md).
 
-See [ROADMAP.md](./docs/ROADMAP.md) for the authoritative rolling direction.
+See the [canonical remediation roadmap](./docs/remediation/README.md) for the next assignment, priorities and delivery status. The [rolling roadmap](./docs/ROADMAP.md) describes longer-term product direction.
 
 ---
 
@@ -561,7 +561,7 @@ Instrument learning now precedes Improv: Acoustic Piece Practice → violin cali
 
 Violin first-position guidance was committed in 2.9.6; 2.9.8 added a provisional common Alto C ocarina chart through the same presentation-only pitch context. Manufacturer-specific fingerings and ocarina calibration remain unverified/deferred; voice means sung pitch. Microphone Staff Builder authoring remains later. Acoustic participation in practice is conditional on evidence and activity-specific semantics, not automatic MIDI substitution.
 
-PWA Update + What's New is implemented; small QOL work and physical QA continue alongside musical milestones. Broader creative tools extend Improv rather than a competing Composer mode; Prelude remains focused on learning rather than DAW production. Full priorities and deferred choices live only in [ROADMAP.md](./docs/ROADMAP.md).
+PWA Update + What's New is implemented; small QOL work and physical QA continue alongside musical milestones. Broader creative tools extend Improv rather than a competing Composer mode; Prelude remains focused on learning rather than DAW production. See the [open decisions](./docs/remediation/owner-decisions.md) for proposals awaiting owner or instrument review.
 
 ---
 
@@ -587,7 +587,8 @@ Future Guided Studies compose native activities through explicit launch/completi
 
 - [`ONBOARDING.md`](./docs/ONBOARDING.md) — Project orientation and development context
 - [`VISION.md`](./docs/VISION.md) — Product purpose and learning philosophy
-- [`ROADMAP.md`](./docs/ROADMAP.md) — Authoritative rolling roadmap
+- [Remediation roadmap](./docs/remediation/README.md) — Current queue, [ticket register](./docs/remediation/register.json) and [audit findings](./docs/remediation/source-cross-reference.md)
+- [`ROADMAP.md`](./docs/ROADMAP.md) — Product direction and historical milestones
 - [`ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Current structure and technical direction
 - [`DECISIONS.md`](./docs/DECISIONS.md) — Important product and architectural decisions
 - [`TESTING.md`](./docs/TESTING.md) — Testing philosophy and coverage

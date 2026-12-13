@@ -1,5 +1,7 @@
 # Prelude: MIDI Mentor — Testing
 
+For an assigned correction, find the ticket in the [remediation queue](remediation/README.md#queue), use its [acceptance criteria](remediation/register.json) and [record the results](remediation/maintenance.md). The [future release contract](remediation/release-verification-contract.md) is a proposal. The procedures below describe the existing checks.
+
 ## Scales & Technique
 
 For the 2.9.51 upgrade check, preserve a production build of committed 2.9.50 (`e36a586`) in a separate directory. Run the following checks from the repository root with the release candidate.

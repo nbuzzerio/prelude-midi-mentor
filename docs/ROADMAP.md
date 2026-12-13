@@ -1,5 +1,7 @@
 # Prelude: MIDI Mentor — Rolling Roadmap
 
+> **Current development priorities** come from the [canonical remediation roadmap](remediation/README.md). Its [register](remediation/register.json) owns ticket definitions, order, implementation status and acceptance criteria. The [product readiness guide](remediation/product-roadmap.md) and [open decisions](remediation/owner-decisions.md) distinguish proposals from approved work. The sections below retain product direction and historical milestone notes. Older candidate versions and proposed next steps reflect their original checkpoints.
+
 ## P2A — standalone longer passages, pending owner review
 
 Working package remains **2.9.24** at the owner's explicit instruction. P2A implements exact contiguous **1–16-measure standalone** ranges, budgeted whole-passage capture/assessment, two visible grand-staff slots with one prepared replacement, Focus Staff and paged saved history. MIDI verification, policy v1 and musical clocks remain unchanged. Piano Rolodex, Today's Piano Lesson and manual V2 repertoire retain **1–4 measures**. Physical Chromebook/piano acceptance remains pending.
