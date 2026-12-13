@@ -160,28 +160,57 @@ describe("Rolodex A1 execution adapter", () => {
     expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(true);
     expect(capture.passage).toBeNull();
   });
-  it("protects a separate Rolodex write immediately, then confirms departure after its failure", async () => {
+  it.each(["native", "held"])("protects a separate Rolodex write immediately, then confirms departure after its failure (%s digest)", async timing => {
     const { entry, store } = setup();
-    let reject!: (err: Error) => void;
-    const write = new Promise<void>((_, fail) => { reject = fail; });
-    store.acknowledge = vi.fn(() => write);
+    const write = Promise.withResolvers<void>();
+    const acknowledge = vi.fn<RolodexStore["acknowledge"]>().mockReturnValueOnce(write.promise).mockResolvedValue(undefined);
+    store.acknowledge = acknowledge;
     const register = vi.fn();
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} onGuardChange={register} /></AppMidiContext.Provider>);
     fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const gate = Promise.withResolvers<void>();
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const held = timing === "held" ? vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...args) => {
+      await gate.promise;
+      return digest(...args);
+    }) : null;
     try {
       await act(async () => {
         capture.callback!(terminal());
         expect(register.mock.lastCall![0]()).toBe(false);
       });
+      if (held) {
+        await waitFor(() => expect(held).toHaveBeenCalledOnce());
+        expect(acknowledge).not.toHaveBeenCalled();
+        expect(register.mock.lastCall![0]()).toBe(false);
+        gate.resolve();
+      }
+      // The summary needs a fingerprint before the adapter awaits the store promise.
+      await waitFor(() => expect(acknowledge).toHaveBeenCalledOnce());
+      expect(register.mock.lastCall![0]()).toBe(false);
       expect(confirm).not.toHaveBeenCalled();
-      await act(async () => reject(Error("quota")));
-      expect(screen.getByText("Retry Rolodex Update (1)")).toBeTruthy();
+      await act(async () => write.reject(Error("quota")));
+      const retry = await screen.findByRole("button", { name: "Retry Rolodex Update (1)" });
+      expect(screen.getByText("A1 performance is saved. The separate Rolodex practice date and progress were not saved.")).toBeTruthy();
       expect(register.mock.lastCall![0]()).toBe(false);
       confirm.mockReturnValue(true);
       expect(register.mock.lastCall![0]()).toBe(true);
-    } finally { confirm.mockRestore(); }
+      expect(confirm).toHaveBeenCalledTimes(2);
+
+      fireEvent.click(retry);
+      await screen.findByText("Rolodex practice date and progress saved locally.");
+      expect(acknowledge).toHaveBeenCalledTimes(2);
+      expect(acknowledge.mock.calls[1]).toEqual(acknowledge.mock.calls[0]);
+      expect(screen.queryByRole("button", { name: /Retry Rolodex/ })).toBeNull();
+      expect(register.mock.lastCall![0]()).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      gate.resolve();
+      held?.mockRestore();
+      confirm.mockRestore();
+    }
   });
   it("keeps A1 acknowledgement separate and retries the same practice link without a new performance", async () => {
     const { entry, store } = setup();
@@ -194,7 +223,7 @@ describe("Rolodex A1 execution adapter", () => {
     const { act } = await import("@testing-library/react");
     await act(async () => { capture.callback!(attempt); capture.callback!(attempt); });
     await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/A1 performance is saved/)).toBeTruthy();
+    expect(await screen.findByText(/A1 performance is saved/)).toBeTruthy();
     fireEvent.click(await screen.findByText("Retry Rolodex Update (1)"));
     await screen.findByText("Rolodex practice date and progress saved locally.");
     expect(acknowledge.mock.calls[0]).toEqual(acknowledge.mock.calls[1]);
