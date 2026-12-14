@@ -1,7 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import MidiDiagnostic from "./midi-diagnostic";
 import { version } from "../../../package.json";
+
+import { MidiProvider } from "./midi-provider";
+const render = (view: React.ReactElement) => renderView(view, { wrapper: MidiProvider });
 
 type MessageListener = (event: MIDIMessageEvent) => void;
 

@@ -7,8 +7,7 @@ import type { ContinuousView } from "../continuous/continuous-session";
 import { AppMidiContext } from "@/components/midi/midi-context";
 import MidiStatus from "@/components/midi/midi-status";
 import { ContinuousPlayer } from "../continuous/continuous-workspace";
-import { ContinuousInputSelector } from "../continuous/continuous-input-selector";
-import { resolveContinuousInput } from "../continuous/continuous-input-preference";
+import { ContinuousInputStatus } from "../continuous/continuous-input-selector";
 import { continuousStore } from "../continuous/continuous-store";
 import type { ContinuousAttempt, ContinuousStore } from "../continuous/continuous-types";
 import { playablePassage, playability } from "./rolodex-model";
@@ -38,7 +37,6 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
     entryFocused.current = true;
     if (focusAllowed() && document.visibilityState !== "hidden") { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView?.({ block: "nearest" }); }
   }, [focusAllowed]);
-  const [inputChoice, setSelected] = useState<MidiInputInfo | null>(null);
   const [input, setInput] = useState<MidiInputInfo | null>(null);
   const [pending, setPending] = useState(0);
   const [failed, setFailed] = useState<readonly PracticeAcknowledgement[]>([]);
@@ -108,8 +106,7 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
   };
   const unavailable = playability(entry);
   const [passage] = useState(() => { try { return playablePassage(entry); } catch { return null; } });
-  const inputs = midi?.connectedInputs ?? [];
-  const selected = resolveContinuousInput(inputChoice, inputs);
+  const selected = midi?.piano?.input;
   return <section className="grid min-w-0 gap-3">
     {!lessonHost?.finished && <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold">{lessonHost ? "Optional Piano repertoire" : "Practice Rolodex"} · {entry.nickname || entry.sourceTitle}</h1>}
     {unavailable && <p role="alert">{unavailable}</p>}
@@ -119,8 +116,8 @@ export function RolodexPractice({ entry, store = rolodexStore, attempts = contin
     {failed.length > 0 && <button type="button" className={rolodexButton} disabled={pending > 0} onClick={() => failed.forEach(retry)}>Retry Rolodex Update ({failed.length})</button>}
     {!input && !lessonHost?.finished && <>
       <p>Measures {entry.start + 1}–{entry.end + 1} · {entry.bpm} quarter BPM · Piano Continuous Tempo. Music comes from the saved snapshot.</p>
-      {midi && <MidiStatus deviceName={selected?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { void midi.connectMidi(); }} />}
-      <ContinuousInputSelector inputs={inputs} onSelection={setSelected} hosted={Boolean(lessonHost)} disabled={lessonHost?.active === false} />
+      {midi && <MidiStatus deviceName={selected?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { if (midi.status === "connected") midi.piano?.open(); else void midi.connectMidi(); }} />}
+      <ContinuousInputStatus />
       <p>Connect a physical MIDI piano and allow MIDI access. Virtual keys and microphones cannot start this profile.</p>
       <button className={rolodexButton} type="button" disabled={Boolean(unavailable) || !selected || midi?.status !== "connected" || lessonHost?.active === false} onClick={() => { if (selected && !playability(entry)) setInput({ ...selected }); }}>Prepare Saved Passage</button>
       <button className={rolodexButton} onClick={exit} type="button" disabled={pending > 0}>{lessonHost ? lessonHost.finishLabel ?? "Finish Lesson" : "Return to Rolodex"}</button>

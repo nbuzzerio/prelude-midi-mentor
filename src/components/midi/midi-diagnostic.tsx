@@ -1,7 +1,9 @@
 import { formatMidiDiagnosticReport } from "./midi-diagnostic-report";
 import { formatMidiDiagnosticMusicalEvent, formatMidiDiagnosticSeconds, MIDI_DIAGNOSTIC_PARTIAL_WARNING, MIDI_DIAGNOSTIC_OVERLAP_WARNING, projectMidiDiagnosticMusicalEvents, type MidiDiagnosticMusicalProjection } from "./midi-diagnostic-musical";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { version } from "../../../package.json";
+import { AppMidiContext } from "./midi-context";
+import type { MidiInputInfo } from "@/lib/midi/midi-transport";
 import MidiStatus from "./midi-status";
 import { advanceMidiDiagnosticContinuity, appendMidiDiagnosticEvent, EMPTY_MIDI_DIAGNOSTIC_CAPTURE, formatMidiDiagnosticCapture, type MidiDiagnosticCapture, type MidiDiagnosticInputIdentity } from "./midi-diagnostic-capture";
 import { decodeMidiDiagnosticMessage, formatMidiDiagnosticData, formatMidiDiagnosticRawBytes } from "./midi-diagnostic-message";
@@ -9,15 +11,13 @@ import { decodeMidiDiagnosticMessage, formatMidiDiagnosticData, formatMidiDiagno
 type ClipboardWriter = (text: string) => Promise<void>;
 const browserClipboardWriter: ClipboardWriter = (text) => navigator.clipboard?.writeText ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Clipboard unavailable"));
 
-function identity(input: MIDIInput): MidiDiagnosticInputIdentity {
+function identity(input: MidiInputInfo): MidiDiagnosticInputIdentity {
   return Object.freeze({ id: input.id || "Unknown input ID", name: input.name || "Unknown MIDI input" });
 }
 
 export default function MidiDiagnostic({ writeText = browserClipboardWriter }: Readonly<{ writeText?: ClipboardWriter }>) {
-  const [status, setStatus] = useState<"disconnected" | "connecting" | "connected" | "unsupported" | "error">("disconnected");
-  const [error, setError] = useState<string | null>(null);
-  const [midiAccess, setMidiAccess] = useState<MIDIAccess | null>(null);
-  const [inputs, setInputs] = useState<readonly MidiDiagnosticInputIdentity[]>([]);
+  const { status, error, connectedInputs, connectMidi, observe } = useContext(AppMidiContext)!;
+  const inputs = useMemo(() => connectedInputs.map(identity), [connectedInputs]);
   const [capture, setCapture] = useState<MidiDiagnosticCapture>(EMPTY_MIDI_DIAGNOSTIC_CAPTURE);
   const [paused, setPaused] = useState(false);
   const [view, setView] = useState<"musical" | "raw">("musical");
@@ -25,71 +25,22 @@ export default function MidiDiagnostic({ writeText = browserClipboardWriter }: R
   const [fallbackText, setFallbackText] = useState("");
   const copyInFlight = useRef(false);
   const [copyState, setCopyState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
-  const connectPromiseRef = useRef<Promise<void> | null>(null);
-  const midiAccessRef = useRef<MIDIAccess | null>(null);
   const pausedRef = useRef(false);
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { if (copyState === "failed") { fallbackRef.current?.focus(); fallbackRef.current?.select(); } }, [copyState]);
 
-  useEffect(() => {
-    if (!midiAccess) return;
-    const attached = new Map<MIDIInput, EventListener>();
-    const refreshInputs = () => {
-      const available = Array.from(midiAccess.inputs.values()).filter((input) => input.state !== "disconnected");
-      const availableSet = new Set(available);
-      for (const [input, listener] of attached) {
-        if (!availableSet.has(input)) {
-          input.removeEventListener("midimessage", listener);
-          attached.delete(input);
-          const inputId = identity(input).id;
-          setCapture((current) => advanceMidiDiagnosticContinuity(current, inputId));
-        }
-      }
-      for (const input of available) {
-        if (attached.has(input)) continue;
-        const source = identity(input);
-        const listener: EventListener = (rawEvent) => {
-          if (pausedRef.current) return;
-          const event = rawEvent as MIDIMessageEvent;
-          const { decoded, rawBytes } = decodeMidiDiagnosticMessage(event.data ?? []);
-          setCapture((current) => appendMidiDiagnosticEvent(current, { decoded, eventTimeStampMs: event.timeStamp, messageLength: rawBytes.length, rawBytes, source }));
-        };
-        input.addEventListener("midimessage", listener);
-        attached.set(input, listener);
-      }
-      setInputs(available.map(identity));
-      setStatus(available.length ? "connected" : "disconnected");
-      setError(available.length ? null : "No MIDI input is currently connected.");
-    };
-    refreshInputs();
-    midiAccess.addEventListener("statechange", refreshInputs);
-    return () => {
-      midiAccess.removeEventListener("statechange", refreshInputs);
-      for (const [input, listener] of attached) input.removeEventListener("midimessage", listener);
-    };
-  }, [midiAccess]);
-
-  const connectMidi = useCallback(() => {
-    if (midiAccessRef.current) return Promise.resolve();
-    if (connectPromiseRef.current) return connectPromiseRef.current;
-    const operation = (async () => {
-      setError(null);
-      setStatus("connecting");
-      if (!("requestMIDIAccess" in navigator)) { setStatus("unsupported"); setError("This browser does not support the Web MIDI API."); return; }
-      try {
-        const access = await navigator.requestMIDIAccess();
-        midiAccessRef.current = access;
-        setMidiAccess(access);
-      } catch (caught: unknown) {
-        setStatus("error");
-        setError(caught instanceof Error ? caught.message : "MIDI access could not be granted.");
-      }
-    })();
-    connectPromiseRef.current = operation;
-    void operation.finally(() => { if (connectPromiseRef.current === operation) connectPromiseRef.current = null; });
-    return operation;
-  }, []);
+  useEffect(() => observe?.({
+    onInputConnectionChange: change => {
+      if (change.state === "disconnected") setCapture(current => advanceMidiDiagnosticContinuity(current, identity(change.input).id));
+    },
+    onRawMessage: message => {
+      if (pausedRef.current) return;
+      const { decoded, rawBytes } = decodeMidiDiagnosticMessage(message.bytes ?? []);
+      setCapture(current => appendMidiDiagnosticEvent(current, { decoded, eventTimeStampMs: message.sourceTimeStampMs ?? NaN,
+        messageLength: rawBytes.length, rawBytes, source: identity(message.input) }));
+    },
+  }), [observe]);
 
   const copiedText = useMemo(() => formatMidiDiagnosticCapture({ capture, inputs, version }), [capture, inputs]);
   const musical = useMemo(() => projectMidiDiagnosticMusicalEvents(capture), [capture]);

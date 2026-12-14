@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, Clock3, Layers3, Music2, Piano } from "lucide-r
 import { AppMidiContext } from "@/components/midi/midi-context";
 import MidiStatus from "@/components/midi/midi-status";
 import { useAppMidiInput } from "@/hooks/use-app-midi-input";
+import { resolvePiano } from "@/lib/midi/piano-preference";
 import { getMusicKeyDefinition } from "@/lib/music/keys";
 import { requestBrowserDownload } from "@/lib/files/browser-download";
 import { AccuracyPractice } from "./accuracy-practice";
@@ -19,6 +20,10 @@ function clock(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 function IdleInput() { useAppMidiInput({}); return null; }
+function ChoosePiano() {
+  const midi = useContext(AppMidiContext)!;
+  return <p className="df-note"><button className="df-primary" onClick={midi.piano?.open}>Choose MIDI piano</button> Check the port that receives your notes.</p>;
+}
 function LessonLabel({ lesson }: { lesson: DailyLesson }) {
   return <p className="df-label">Week {lesson.week} <span> / </span> Session {lesson.session} of 7</p>;
 }
@@ -55,7 +60,14 @@ function Practice({ attempt, lesson, leave, pause }: { attempt: Attempt; lesson:
   const done = result.outcome === "Completed";
   const stop = useRef<(() => void) | null>(null);
   const midi = useContext(AppMidiContext)!;
-  const input = midi.connectedInputs.find(i => i.id);
+  // Practice is keyed by exercise token. Bind once, including a first connection
+  // after Begin. Losing the port retires the live reader, not the exercise lock.
+  const selected = midi.piano?.input;
+  const [source, bind] = useState(selected ?? null);
+  if (!source && selected && !done) bind(selected);
+  const input = done ? selected : resolvePiano(source, midi.connectedInputs);
+  const freeze = midi.piano?.freeze;
+  useLayoutEffect(() => source && !done ? freeze?.() : undefined, [source, done, freeze]);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const checkpoint = useRef<(() => void) | null>(null);
@@ -93,9 +105,13 @@ function Practice({ attempt, lesson, leave, pause }: { attempt: Attempt; lesson:
     <div className="df-track" aria-label={`Exercise ${attempt.index + 1} of 4`}>{categories.map((c, i) => <span key={c} data-reached={i <= attempt.index} />)}</div>
     <p className="df-label">{categories[attempt.index]}</p>
     <h1 ref={title} tabIndex={-1}>{assignment.title}</h1><p className="df-objective">{assignment.objective}</p>
-    {!input ? <><IdleInput /><p className="df-note">Connect your MIDI piano to play this exercise.</p></>
-      : assignment.score ? <PassagePractice key={input.id} input={input} assignment={assignment} result={result} token={token} stopRef={stop} />
-      : <AccuracyPractice key={input.id} input={input} assignment={assignment} result={result} token={token} />}
+    {!input && !done && (source ? <div className="df-note">
+      <p role="status">Connect your MIDI piano ({source.name ?? source.id}) to continue. Your progress is kept if you change pianos.</p>
+      <button className="df-primary" onClick={() => { pause(); midi.piano?.open(); }}>Pause and change piano</button>
+    </div> : midi.status === "connected" ? <ChoosePiano /> : <p className="df-note">Connect your MIDI piano to play this exercise.</p>)}
+    {!input ? <IdleInput />
+      : assignment.score ? <PassagePractice key={JSON.stringify([input.id, input.name])} input={input} assignment={assignment} result={result} token={token} stopRef={stop} />
+      : <AccuracyPractice key={JSON.stringify([input.id, input.name])} input={input} assignment={assignment} result={result} token={token} />}
     <div className="df-progress"><strong>{result.earned} of {assignment.units} {assignment.unit}</strong>
       <span><Clock3 size={15} aria-hidden="true" /> {clock(result.elapsedMs)} / {clock(assignment.seconds * 1000)} recommended</span>
       <progress max={assignment.units} value={result.earned} aria-label="Exercise completion" /></div>
@@ -138,7 +154,8 @@ export default function DailyFundamentals() {
   };
   return <section aria-label="Daily Fundamentals workspace" className="df-shell">
     <header className="df-header">{screen === "landing" ? <h1>Daily Fundamentals</h1> : <span><Piano size={19} aria-hidden="true" /> Daily Fundamentals</span>}
-      <MidiStatus deviceName={midi.deviceName} status={midi.status} error={midi.error} onConnect={midi.connectMidi} /></header>
+      <MidiStatus deviceName={midi.piano?.input ? midi.deviceName : "MIDI piano settings"} status={midi.status} error={midi.error} onConnect={midi.status === "connected" && midi.piano ? midi.piano.open : midi.connectMidi} /></header>
+    {!practicing && midi.status === "connected" && !midi.piano?.input && <ChoosePiano />}
     {error && <div role="alert" className="df-note">{error} {conflict
       ? <button onClick={() => window.location.reload()}>Reopen saved journal</button>
       : recoveryCopy === null && <button onClick={() => data ? void dailyJournal.flush().catch(() => {}) : void dailyJournal.load()}>Retry {data ? "save" : "opening history"}</button>}</div>}

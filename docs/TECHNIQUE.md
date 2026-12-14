@@ -1,6 +1,6 @@
 # Scales & Technique
 
-Open **Scales & Technique**, connect a MIDI piano and use the piano’s own sound. Select the connected port when several are available. The default is a right-hand C major scale, C3 to C5 and back. Press **Start exercise**, play through any mistakes and choose **Finish**. With the metronome, count four quarter-note clicks and enter on the next downbeat. The click continues until you end the exercise.
+Open **Scales & Technique**, connect a MIDI piano and use the piano’s own sound. Prelude uses the shared **MIDI piano** choice. If several ports appear, play a key before starting and select the port that reports it. Calibration and practice lock that choice through preparation and performance. After a disconnect, check the input and start a new take. The default is a right-hand C major scale, C3 to C5 and back. Press **Start exercise**, play through any mistakes and choose **Finish**. With the metronome, count four quarter-note clicks and enter on the next downbeat. The click continues until you end the exercise.
 
 **Stop** reviews a partial performance. **Restart** archives the outgoing take as interrupted and opens a fresh one. A Finish before reaching the end is also interrupted. Completion describes traversal, independent of accuracy. **History** shows the 30 most recent performances on this browser. Repeat uses the saved exercise and the connected input’s current calibration. The original review retains its original calibration, pitches and targets.
 

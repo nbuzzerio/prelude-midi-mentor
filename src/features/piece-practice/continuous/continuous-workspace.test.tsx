@@ -17,7 +17,7 @@ vi.mock("./continuous-score", () => ({
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); Reflect.deleteProperty(navigator, "requestMIDIAccess"); });
 function context() {
   let consumer: AppMidiConsumer | undefined;
-  const value: AppMidiContextValue = { status: "connected", deviceName: TEST_INPUT.name, error: null, connectedInputs: [TEST_INPUT], connectMidi: vi.fn(async () => {}),
+  const value: AppMidiContextValue = { status: "connected", deviceName: TEST_INPUT.name, error: null, connectedInputs: [TEST_INPUT], piano: { input: TEST_INPUT, preference: { input: TEST_INPUT }, open: vi.fn(), freeze: () => () => {} }, connectMidi: vi.fn(async () => {}),
     registerConsumer: vi.fn((c) => { consumer = c; c.onOwnershipChange?.(true); return () => { consumer = undefined; c.onOwnershipChange?.(false); }; }) };
   return { value, consumer: () => consumer };
 }
@@ -53,7 +53,7 @@ describe("continuous workspace and native ownership boundary", () => {
     archived.unmount();
     const repaired = { ...score, measures: [measure("first", [original])] };
     render(<AppMidiContext.Provider value={c.value}><ContinuousWorkspace score={repaired} store={store} onExit={vi.fn()} onPitchFirst={vi.fn()} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     await review();
     fireEvent.click(screen.getByText("Prepare This Frozen Range"));
     expect(screen.getByRole("alert").textContent).toContain("written E4 does not match MIDI 60");
@@ -90,8 +90,8 @@ describe("continuous workspace and native ownership boundary", () => {
   });
   it("disables preparation against the current input list while preserving the unavailable explicit preference", () => {
     const c = context(), score = testScore(), save = vi.fn(async () => {});
-    const tree = (connected: boolean) => <AppMidiContext.Provider value={{ ...c.value, connectedInputs: connected ? [TEST_INPUT] : [{ id: "silent", name: "Silent port" }] }}><ContinuousWorkspace score={score} store={{ save, list: async () => [] }} onExit={vi.fn()} onPitchFirst={vi.fn()} /></AppMidiContext.Provider>;
-    const v = render(tree(true)); fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    const tree = (connected: boolean) => <AppMidiContext.Provider value={{ ...c.value, piano: { ...c.value.piano!, input: connected ? TEST_INPUT : null }, connectedInputs: connected ? [TEST_INPUT] : [{ id: "silent", name: "Silent port" }] }}><ContinuousWorkspace score={score} store={{ save, list: async () => [] }} onExit={vi.fn()} onPitchFirst={vi.fn()} /></AppMidiContext.Provider>;
+    const v = render(tree(true)); expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     expect((screen.getByText("Prepare Range") as HTMLButtonElement).disabled).toBe(false);
     v.rerender(tree(false)); expect((screen.getByText("Prepare Range") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("alert").textContent).toContain("No other port has been substituted"); expect(save).not.toHaveBeenCalled();
@@ -132,10 +132,14 @@ describe("continuous workspace and native ownership boundary", () => {
     render(<MidiProvider><ContinuousWorkspace score={testScore()} store={{ save, list: async () => [...records.values()] }} onExit={vi.fn()} onPitchFirst={vi.fn()} /></MidiProvider>);
     await act(async () => fireEvent.click(screen.getByText("Connect MIDI")));
     expect((screen.getByText("Prepare Range") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "silent" } }); fireEvent.click(screen.getByText("Prepare Range"));
+    fireEvent.click(screen.getByText("Choose MIDI piano"));
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "silent" } });
+    fireEvent.click(screen.getByText("Close piano settings")); fireEvent.click(screen.getByText("Prepare Range"));
     act(() => emit(b, [0x90, 60, 90])); expect((screen.getByText("Ready — Begin Count-in") as HTMLButtonElement).disabled).toBe(true); expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Exit Continuous Practice"));
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "piano" } }); fireEvent.click(screen.getByText("Prepare Range"));
+    fireEvent.click(screen.getByText("Midi Through Port-0"));
+    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "piano" } });
+    fireEvent.click(screen.getByText("Close piano settings")); fireEvent.click(screen.getByText("Prepare Range"));
     act(() => emit(b, [0x9f, 60, 90])); expect(save).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByText("Ready — Begin Count-in")));
     act(() => { emit(b, [0x90, 60, 90]); audio.currentTime = 4.1; vi.advanceTimersByTime(40);
@@ -238,7 +242,7 @@ describe("continuous workspace and native ownership boundary", () => {
     const c = context(); const save = vi.fn(async () => {});
     render(<AppMidiContext.Provider value={c.value}><ContinuousWorkspace score={testScore("4/4", 6)} onExit={vi.fn()} onPitchFirst={vi.fn()} store={{ save, list: async () => [] }} /></AppMidiContext.Provider>);
     expect(screen.getByLabelText("End measure (inclusive)").querySelectorAll("option")).toHaveLength(6);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Range"));
     expect(screen.getByText("Ready — Begin Count-in")).toBeTruthy();
     expect(screen.getAllByTestId("authored-score")).toHaveLength(2);
@@ -254,7 +258,7 @@ describe("continuous workspace and native ownership boundary", () => {
   it("reports an ineligible range before attempting persistence or audio", () => {
     const c = context(); const save = vi.fn(async () => {});
     render(<AppMidiContext.Provider value={c.value}><ContinuousWorkspace score={testScore("2/4")} onExit={vi.fn()} onPitchFirst={vi.fn()} store={{ save, list: async () => [] }} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Range"));
     expect(screen.getByRole("alert").textContent).toContain("3/4, 4/4 and 6/8");
     expect(save).not.toHaveBeenCalled();

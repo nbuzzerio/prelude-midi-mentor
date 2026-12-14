@@ -24,7 +24,7 @@ vi.mock("../continuous/continuous-workspace", () => ({
   },
 }));
 afterEach(() => { cleanup(); localStorage.clear(); capture.passage = null; capture.callback = null; });
-const midi: AppMidiContextValue = { status: "connected", deviceName: TEST_INPUT.name, error: null, connectedInputs: [TEST_INPUT], connectMidi: async () => {}, registerConsumer: () => () => {} };
+const midi: AppMidiContextValue = { status: "connected", deviceName: TEST_INPUT.name, error: null, connectedInputs: [TEST_INPUT], piano: { input: TEST_INPUT, preference: { input: TEST_INPUT }, open: vi.fn(), freeze: () => () => {} }, connectMidi: async () => {}, registerConsumer: () => () => {} };
 function setup() {
   const entry = createEntry(testScore(), "piano", 0, 1, 77);
   const store: RolodexStore = { readAcceptance: async () => null, list: vi.fn(), save: async e => ({ entry: e, duplicate: false }),
@@ -45,7 +45,7 @@ describe("Rolodex A1 execution adapter", () => {
     const host = { active: true, finished: false, onView: vi.fn(), onAcknowledged: vi.fn(), onDates: vi.fn() };
     await act(async () => { render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store}
       onExit={vi.fn()} lessonHost={hosted ? host : undefined} /></AppMidiContext.Provider>); });
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     const prepare = screen.getByRole("button", { name: "Prepare Saved Passage" });
     expect(screen.getByRole("alert").textContent).toContain("written E4 does not match MIDI 60");
     expect(prepare).toHaveProperty("disabled", true);
@@ -69,19 +69,18 @@ describe("Rolodex A1 execution adapter", () => {
   it("shares only the explicit A1 preference across standalone and hosted preparation", () => {
     const { entry, store } = setup(), host = { active: true, finished: false, onView: vi.fn(), onAcknowledged: vi.fn(), onDates: vi.fn() };
     const second = { id: "physical", name: "Same named piano" }, first = { id: "silent", name: "Same named piano" };
-    const value = { ...midi, connectedInputs: [first, second] };
+    const value = { ...midi, connectedInputs: [first, second], piano: { ...midi.piano!, input: second, preference: { input: second } } };
     const tree = (hosted: boolean) => <AppMidiContext.Provider value={value}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={hosted ? host : undefined} /></AppMidiContext.Provider>;
-    const v = render(tree(false)); expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "physical" } });
-    v.unmount(); const next = render(tree(true));
-    expect((screen.getByLabelText("Physical MIDI Input") as HTMLSelectElement).value).toBe("physical");
     const saved = localStorage.getItem(CONTINUOUS_INPUT_PREFERENCE_KEY);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: first.id } });
-    expect((screen.getByLabelText("Physical MIDI Input") as HTMLSelectElement).value).toBe(first.id);
+    const v = render(tree(false));
+    expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(false);
+    v.unmount(); const next = render(tree(true));
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
+    expect(screen.getByText(second.name)).toBeTruthy();
     expect(localStorage.getItem(CONTINUOUS_INPUT_PREFERENCE_KEY)).toBe(saved);
     expect(screen.queryByText("Native A1 boundary")).toBeNull(); fireEvent.click(screen.getByText("Prepare Saved Passage"));
     expect(screen.getByText("Native A1 boundary")).toBeTruthy(); next.unmount();
-    render(<AppMidiContext.Provider value={{ ...value, connectedInputs: [first, { ...second, id: "new" }] }}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={host} /></AppMidiContext.Provider>);
+    render(<AppMidiContext.Provider value={{ ...value, piano: { ...value.piano, input: null }, connectedInputs: [first, { ...second, id: "new" }] }}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={host} /></AppMidiContext.Provider>);
     expect((screen.getByText("Prepare Saved Passage") as HTMLButtonElement).disabled).toBe(true); expect(screen.getByRole("alert").textContent).toContain("identity changed");
   });
   it("uses manual Finish wording and focuses only an authorized entry", () => {
@@ -100,7 +99,7 @@ describe("Rolodex A1 execution adapter", () => {
     const tree = (finished: boolean) => <AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={{ ...host, finished }} /></AppMidiContext.Provider>;
     const view = render(tree(false));
     expect(screen.queryByText("Native A1 boundary")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     expect(screen.getByText("Native A1 boundary")).toBeTruthy();
     const { act } = await import("@testing-library/react");
@@ -122,7 +121,7 @@ describe("Rolodex A1 execution adapter", () => {
     let resolve!: (acceptance: Awaited<ReturnType<RolodexStore["readAcceptance"]>>) => void;
     store.readAcceptance = () => new Promise(done => { resolve = done; });
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const attempt = terminal(), { act } = await import("@testing-library/react");
     await act(async () => capture.view!({ phase: "starting", elapsedMs: 0, pulse: 0, attempt: { ...attempt, status: "started", endedAt: null, assessment: null }, save: "pending", error: null, midiNote: 60 }));
@@ -137,7 +136,7 @@ describe("Rolodex A1 execution adapter", () => {
     const conflicting = JSON.stringify({ schemaVersion: 1, entries: [{ pieceId: entry.score.id, first: entry.score.measures[1]!.id, last: entry.score.measures[1]!.id, bpm: 110 }] });
     localStorage.setItem("prelude-practice-setup-continuous-passages", conflicting);
     render(<StandalonePreferences.Provider value={true}><AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider></StandalonePreferences.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     expect(capture.passage).toMatchObject({ score: entry.score, start: 0, end: 1, bpm: 77, policy: entry.policy });
     expect(localStorage.getItem("prelude-practice-setup-continuous-passages")).toBe(conflicting);
@@ -148,7 +147,7 @@ describe("Rolodex A1 execution adapter", () => {
     store.acknowledge = vi.fn(async () => editEntry(entry, { bpm: 80 }));
     const host = { active: true, finished: false, onView: vi.fn(), onAcknowledged: vi.fn(), onDates: vi.fn(), onProgress };
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} lessonHost={host} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const { act } = await import("@testing-library/react"); await act(async () => capture.callback!(terminal()));
     await screen.findByText("Rolodex practice date and progress saved locally.");
@@ -167,7 +166,7 @@ describe("Rolodex A1 execution adapter", () => {
     store.acknowledge = acknowledge;
     const register = vi.fn();
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} onGuardChange={register} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const gate = Promise.withResolvers<void>();
@@ -199,8 +198,14 @@ describe("Rolodex A1 execution adapter", () => {
       expect(register.mock.lastCall![0]()).toBe(true);
       expect(confirm).toHaveBeenCalledTimes(2);
 
+      const failedGuard = register.mock.lastCall![0];
       fireEvent.click(retry);
       await screen.findByText("Rolodex practice date and progress saved locally.");
+      // The child publishes the new guard in an effect after the notice renders.
+      await waitFor(() => {
+        expect(register.mock.lastCall![0]).toBeTypeOf("function");
+        expect(register.mock.lastCall![0]).not.toBe(failedGuard);
+      });
       expect(acknowledge).toHaveBeenCalledTimes(2);
       expect(acknowledge.mock.calls[1]).toEqual(acknowledge.mock.calls[0]);
       expect(screen.queryByRole("button", { name: /Retry Rolodex/ })).toBeNull();
@@ -217,7 +222,7 @@ describe("Rolodex A1 execution adapter", () => {
     const acknowledge = vi.fn<RolodexStore["acknowledge"]>().mockRejectedValueOnce(Error("quota")).mockResolvedValue(undefined);
     store.acknowledge = acknowledge;
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const attempt = terminal();
     const { act } = await import("@testing-library/react");
@@ -234,7 +239,7 @@ describe("Rolodex A1 execution adapter", () => {
   it("does not call interrupted evidence completed or count a count-in-only stop as practice", async () => {
     const { entry, store } = setup();
     render(<AppMidiContext.Provider value={midi}><RolodexPractice entry={entry} store={store} onExit={vi.fn()} /></AppMidiContext.Provider>);
-    fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: TEST_INPUT.id } });
+    expect(screen.queryByLabelText("Physical MIDI Input")).toBeNull();
     fireEvent.click(screen.getByText("Prepare Saved Passage"));
     const { act } = await import("@testing-library/react");
     await act(async () => capture.callback!({ ...terminal(), status: "stopped", performanceStartedAt: null }));

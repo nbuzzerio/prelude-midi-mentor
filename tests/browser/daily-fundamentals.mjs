@@ -12,9 +12,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const directory = ".dev/qa-runs";
 await mkdir(directory, { recursive: true });
+const ownership = process.argv.includes("--daily-ownership");
+const piano = ownership || process.argv.includes("--midi-piano") || process.argv.includes("--midi-single");
+const single = process.argv.includes("--midi-single");
 const reliability = process.argv.includes("--technique-reliability");
 const technique = reliability || process.argv.includes("--technique");
-const run = await mkdtemp(path.join(directory, technique ? "technique-" : "fundamentals-"));
+const run = await mkdtemp(path.join(directory, piano ? "piano-" : technique ? "technique-" : "fundamentals-"));
 console.log("Evidence:", path.resolve(run));
 const profile = path.resolve(run, "profile");
 const buildRoot = path.resolve(process.env.PRELUDE_QA_DIST ?? "dist");
@@ -60,18 +63,26 @@ async function protocol(ws) {
   await new Promise((resolve, reject) => { s.onopen = resolve; s.onerror = reject; });
   let id = 0;
   const pending = new Map();
+  let install;
+  // Resume a new standalone target only after its Web MIDI double is in place.
+  // This exercises the very first app document, before any reload.
+  call.onAttach = handler => { install = handler; };
   s.onmessage = ({ data }) => {
     const m = JSON.parse(data);
+    if (m.method === "Target.attachedToTarget" && m.params.waitingForDebugger && install) {
+      const invoke = (method, params) => call(method, params, m.params.sessionId);
+      void install(invoke).catch(e => exceptions.push(e.message)).finally(() => invoke("Runtime.runIfWaitingForDebugger"));
+    }
     if (m.method === "Runtime.exceptionThrown") exceptions.push(m.params.exceptionDetails);
     if (m.method === "Page.javascriptDialogOpening") void call("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
     const answer = pending.get(m.id);
     if (answer) { clearTimeout(answer.timer); pending.delete(m.id); m.error ? answer.reject(Error(m.error.message)) : answer.resolve(m.result); }
   };
-  function call(method, params = {}) {
+  function call(method, params = {}, sessionId) {
     return new Promise((resolve, reject) => {
       const request = ++id;
       const timer = setTimeout(() => { pending.delete(request); reject(Error("Chromium timed out on " + method)); }, 15000);
-      pending.set(request, { resolve, reject, timer }); s.send(JSON.stringify({ method, params, id: request }));
+      pending.set(request, { resolve, reject, timer }); s.send(JSON.stringify({ method, params, id: request, sessionId }));
     });
   }
   return call;
@@ -143,7 +154,8 @@ async function screenshot(name, width, height) {
 async function usePage(ws) {
   cdp = await protocol(ws);
   await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Page.bringToFront");
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${keyboard})(${reliability});` });
+  const source = piano ? `(${(await import("./midi-piano.mjs")).instrument})(${single});` : `(${keyboard})(${reliability});`;
+  await cdp("Page.addScriptToEvaluateOnNewDocument", { source });
 }
 const notes = pitches => evaluate(ns => { keys.play(ns); keys.play(ns, false); }, pitches);
 const endpoints = () => fetch(`http://127.0.0.1:${port}/json/list`).then(r => r.json());
@@ -283,7 +295,11 @@ try {
   pageUrl = (await endpoints()).find(p => p.type === "page").webSocketDebuggerUrl;
   await usePage(pageUrl);
   const main = cdp;
-  if (technique) {
+  if (piano) {
+    const { verifyPiano } = await import("./midi-piano.mjs");
+    await verifyPiano({ single, ownership, baseline: process.argv.includes("--baseline"), url, evaluate, click, visible, until, screenshot, pass,
+      browser, endpoints, usePage, offline: () => { offline = true; }, cdp: (...args) => cdp(...args) });
+  } else if (technique) {
     const { verifyTechnique } = await import("./technique.mjs");
     await verifyTechnique({ reliability, url, evaluate, click, visible, until, screenshot, pass, browser, endpoints, usePage,
       offline: () => { offline = true; }, cdp: (...args) => cdp(...args) });
@@ -302,7 +318,7 @@ try {
     const file = path.join(downloads, "daily-fundamentals-recovery.json");
     return existsSync(file) && await readFile(file, "utf8");
   }, "downloaded recovery JSON");
-  if (!technique) await verifyFundamentalsReliability({ url, main, newTab, select, evaluate, visible, until, notes, click, screenshot, pass, readRecoveryDownload,
+  if (!technique && !piano) await verifyFundamentalsReliability({ url, main, newTab, select, evaluate, visible, until, notes, click, screenshot, pass, readRecoveryDownload,
     navigate: next => cdp("Page.navigate", { url: next }), reload: () => cdp("Page.reload") },
     process.argv.includes("--departures-only"));
   assert.deepEqual(exceptions, []);

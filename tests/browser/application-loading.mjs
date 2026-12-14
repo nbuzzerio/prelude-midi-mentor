@@ -443,6 +443,8 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
       announcement: "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens." },
     { version: "2.9.51", id: "2026-12-12-scales-technique", sequence: 46,
       announcement: "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline." },
+    { version: "2.9.52", id: "2026-12-13-midi-piano", sequence: 47,
+      announcement: "Prelude remembers your preferred MIDI piano across practice activities. Daily Fundamentals and Scales & Technique use your established piano connection without repeated device selection." },
   ];
   const heading = await installer.evaluate(() => document.querySelector("dialog[open] section h3")?.textContent);
   const previousIndex = releases.findIndex(release => heading === "What's New in Prelude v" + release.version);
@@ -476,6 +478,16 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
     await page.waitText(count + " of 15 notes");
     await until(async () => (await page.evaluate(journalDb))?.active?.results[0].earned === count, "durable MIDI unit");
     return (await page.evaluate(journalDb)).active.id;
+  }
+  if (next.sequence === 47) {
+    // 2.9.51 Continuous saved this schema. Preserve it across activation and rollback.
+    await page.evaluate(() => localStorage.setItem("prelude-continuous-midi-input-v1",
+      JSON.stringify({ version: 1, input: { id: "B", name: "Shared piano" } })));
+    await page.preload(() => {
+      const ports = ["A", "B"].map(id => [id, Object.assign(new EventTarget(), { id, name: "Shared piano", state: "connected" })]);
+      const access = Object.assign(new EventTarget(), { inputs: new Map(ports) });
+      Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => access });
+    });
   }
   const previewId = hasPreviewSession ? await playFundamentals(false, 60, 1) : null;
   await page.click("Practice Sessions");
@@ -525,6 +537,13 @@ export async function verifyUpgrade({ tab, until, serveCandidate }) {
     await page.waitText("Ready to start.");
     assert.equal(await page.evaluate(() => !!document.querySelector("dialog[open]")), false);
     assert.deepEqual(await page.evaluate(acknowledgment), receipt);
+  }
+  if (next.sequence === 47) {
+    await page.click("MIDI piano"); await page.waitText("Close piano settings");
+    await page.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Connect MIDI")?.click());
+    await until(() => page.evaluate(() => document.querySelector("dialog[open] select")?.value === "B"), "old Continuous preference restored");
+    await page.click("Close piano settings");
+    console.log("The 2.9.51 Continuous preference selected the second of two equal-name ports after activation, rollback and return.");
   }
   if (next.sequence === 44) {
     const earned = hasPreviewSession ? 2 : 1;

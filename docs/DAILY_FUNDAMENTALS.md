@@ -51,7 +51,11 @@ The screen acknowledges the objective as soon as it is reached. Continue advance
 
 ## Ownership, storage and recovery
 
-The standalone route owns the session and uses the app's shared MIDI provider. It takes the first connected input with a browser device ID. Use one connected piano for a predictable choice. Accuracy collection is scoped to the presented exercise and input. A timed reading uses the native ContinuousSession with a Fundamentals journal adapter. The normal score projection validates the source used by both the engraver and assessor. All music ships in the installed app's cached assets.
+Daily Fundamentals shares the app’s **MIDI piano** selection. You can connect before or after beginning an exercise. If several ports appear, play a key on the landing screen and select the live port. Once the exercise has a piano, its browser ID and name stay fixed until completion or departure. Other windows can change the saved preference, but a disconnected piano keeps its place in the current exercise.
+
+Reconnect the same piano to continue. Accuracy practice keeps the earned targets and clears partial chords. An interrupted reading keeps the evidence already collected. Check the piano again and restart the unfinished reading with a fresh count-in from measure 1. To switch while disconnected, choose **Pause and change piano**, confirm the new port and select **Resume Daily Fundamentals**. This keeps the attempt and its earned progress.
+
+Accuracy collection is scoped to the presented exercise and input. A timed reading uses the native ContinuousSession with a Fundamentals journal adapter. The normal score projection validates the source used by both the engraver and assessor. All music ships in the installed app's cached assets.
 
 One feature-local IndexedDB journal contains the curriculum position, cycle, UUID of each attempt, start and end dates, active category, assignment IDs, outcomes, elapsed foreground practice time, accuracy counts and per-reading evidence. History references the immutable `fundamentals-v1` curriculum. A regression fingerprint covers its entire inventory. Preserve the old revision and its resolver when introducing a content revision. Future weeks can reuse the same degree-based targets and original phrase definitions.
 

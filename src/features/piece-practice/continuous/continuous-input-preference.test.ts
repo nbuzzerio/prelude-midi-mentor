@@ -12,7 +12,7 @@ describe("A1 explicit input preference", () => {
     expect(saveContinuousInputPreference(b, denied).status).toBe("unavailable");
     const future = storage('{"version":3,"input":null}');
     expect(saveContinuousInputPreference(b, () => future)).toMatchObject({
-      status: "incompatible", message: expect.stringContaining("Reset practice preferences"),
+      status: "incompatible", message: expect.stringContaining("saved MIDI preference was preserved"),
     });
     const target = { getItem: () => null, setItem: vi.fn().mockImplementationOnce(() => { throw Error("quota"); }) };
     expect(saveContinuousInputPreference(b, () => target)).toMatchObject({ input: b, status: "write-failed" });

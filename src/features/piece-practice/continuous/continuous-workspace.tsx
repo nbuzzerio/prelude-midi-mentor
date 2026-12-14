@@ -1,6 +1,6 @@
 import { FeatureBoundary } from "@/components/feature-boundary";
 import { usePassagePreference } from "../piece-practice-preferences";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppMidiContext } from "@/components/midi/midi-context";
 import MidiStatus from "@/components/midi/midi-status";
 import { useMobilePlay } from "@/hooks/use-mobile-play";
@@ -13,7 +13,7 @@ import { ContinuousSession, type ContinuousView } from "./continuous-session";
 import { continuousStore } from "./continuous-store";
 import { ContinuousReadingView } from "./continuous-reading-view";
 import { admitContinuousPassage, CONTINUOUS_MAX_MEASURES } from "./continuous-budget";
-import { ContinuousInputSelector } from "./continuous-input-selector";
+import { ContinuousInputStatus } from "./continuous-input-selector";
 import { ContinuousInputDiagnostic } from "./continuous-input-diagnostic";
 import { resolveContinuousInput } from "./continuous-input-preference";
 import type { ContinuousAttempt, ContinuousPassage, ContinuousStore, ContinuousHistoryPage, ContinuousHistoryCursor } from "./continuous-types";
@@ -36,14 +36,12 @@ export function ContinuousWorkspace({ score, onExit, onPitchFirst, onGuardChange
   const [end, setEnd] = useState(passage.saved?.end ?? Math.min(1, score.measures.length - 1));
   const [bpm, setBpm] = useState(passage.saved?.bpm ?? Math.max(40, Math.min(120, score.tempoBpm)));
   const changeEnd = (next: number) => { setEnd(next); passage.remember(start, next, bpm); };
-  const [inputChoice, setSelectedInput] = useState<MidiInputInfo | null>(null);
   const [frozenInput, setFrozenInput] = useState<MidiInputInfo | null>(null);
   const [frozen, setFrozen] = useState<ContinuousPassage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveDraft, setSaveDraft] = useState<RolodexEntry | null>(null);
   const [saveNotice, setSaveNotice] = useState("");
-  const inputs = midi?.connectedInputs ?? [];
-  const selectedInput = resolveContinuousInput(inputChoice, inputs);
+  const selectedInput = midi?.piano?.input;
   const validRange = end >= start && end - start < CONTINUOUS_MAX_MEASURES;
   const rolodexRange = validRange && end - start < ROLODEX_MAX_MEASURES;
   if (saveDraft) return <RolodexEditor entry={saveDraft} onGuardChange={onGuardChange} onCancel={() => setSaveDraft(null)} onSaved={result => { setSaveDraft(null); setSaveNotice(result.duplicate ? "This passage already exists in Practice Rolodex." : "Passage saved to Practice Rolodex. Open it from the Staff Builder library."); }} />;
@@ -69,9 +67,9 @@ export function ContinuousWorkspace({ score, onExit, onPitchFirst, onGuardChange
       <button className={button} type="button" key={length} disabled={start + length > score.measures.length} onClick={() => changeEnd(start + length - 1)}>{length} measures</button>)}</div>
     {!validRange && <p role="alert">Choose an end at or after the start, within 16 complete measures. Your selected endpoints have not been shortened.</p>}
     <p>3/4: three quarter pulses. 4/4: four quarter pulses. 6/8: two dotted-quarter pulses; at {bpm} quarter BPM, dotted-quarter tempo is {Number((bpm / 1.5).toFixed(1))}.</p>
-    {midi && <MidiStatus deviceName={selectedInput?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { void midi.connectMidi(); }} />}
-    <ContinuousInputSelector inputs={inputs} onSelection={setSelectedInput} />
-    <p>Connect a MIDI piano by USB, select its input, and allow MIDI access. Microphone, simulation and virtual keys cannot start a scored continuous run.</p>
+    {midi && <MidiStatus deviceName={selectedInput?.name ?? "MIDI access enabled — choose an input"} error={midi.error} status={midi.status} onConnect={() => { if (midi.status === "connected") midi.piano?.open(); else void midi.connectMidi(); }} />}
+    <ContinuousInputStatus />
+    <p>Connect a MIDI piano by USB and allow MIDI access. Microphone, simulation and virtual keys cannot start a scored continuous run.</p>
     {error && <p role="alert">{error}</p>}
     {saveNotice && <p role="status">{saveNotice}</p>}
     {!rolodexRange && <p>Piano Rolodex and lesson repertoire currently support 1–4 measures. This longer standalone attempt can be saved in continuous history; choose a separate shorter range for Rolodex.</p>}
@@ -120,6 +118,10 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
   }, [exitMobilePlay, focus.isMobilePlayMode]);
   const view = useSyncExternalStore(session.subscribe, session.snapshot);
   const active = lessonHost?.active ?? true;
+  const freeze = midi?.piano?.freeze;
+  const preferred = midi?.piano?.preference.input;
+  const matchesPreference = !midi?.piano || (preferred?.id === session.input.id && preferred.name === session.input.name);
+  useLayoutEffect(() => active && matchesPreference ? freeze?.() : undefined, [active, freeze, matchesPreference]);
   const [foreground, setForeground] = useState(() => document.visibilityState !== "hidden");
   const notifyView = lessonHost?.onView;
   useEffect(() => { notifyView?.(view); onView?.(view); }, [notifyView, onView, view]);
@@ -131,7 +133,7 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
     if (view.phase === "results" && view.save === "saved" && view.attempt) onAcknowledgedAttempt?.(view.attempt);
   }, [view.phase, view.save, view.attempt, onAcknowledgedAttempt]);
   const [reviewMeasure, setReviewMeasure] = useState(passage.start);
-  const connected = Boolean(midi?.status === "connected" && resolveContinuousInput(session.input, midi.connectedInputs));
+  const connected = Boolean(matchesPreference && midi?.status === "connected" && resolveContinuousInput(session.input, midi.connectedInputs));
   const registerConsumer = midi?.registerConsumer;
   const entryFocusAllowed = lessonHost?.entryFocusAllowed;
   useEffect(() => { if (!entryFocusAllowed || entryFocusAllowed()) playerRef.current?.scrollIntoView?.({ block: "start" }); }, [entryFocusAllowed]);
@@ -139,7 +141,7 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
     if (!active || !foreground) { session.invalidateInput(); session.interrupt("Practice left the foreground. Replay when ready."); }
     // Keep this one registration through results/Replay: an intervening owner must
     // invalidate verification even when no scored capture is running.
-    const unregister = active && foreground ? registerConsumer?.({ rawInputId: session.input.id ?? undefined, onRawMessage: session.rawMessage,
+    const unregister = active && matchesPreference && foreground ? registerConsumer?.({ rawInputId: session.input.id ?? undefined, onRawMessage: session.rawMessage,
       onOwnershipChange: session.ownershipChanged,
       onInputConnectionChange: (change) => {
         if (change.state === "disconnected") session.disconnect(change.input.id);
@@ -164,7 +166,7 @@ export function ContinuousPlayer({ passage, input, store, onExit, onGuardChange,
       window.removeEventListener("pagehide", leaving);
       window.removeEventListener("beforeunload", beforeUnload);
     };
-  }, [registerConsumer, session, active, foreground]);
+  }, [registerConsumer, session, active, foreground, matchesPreference]);
   useEffect(() => {
     onGuardChange?.(() => {
       if (session.canExit()) return passageGuard.current?.() ?? true;

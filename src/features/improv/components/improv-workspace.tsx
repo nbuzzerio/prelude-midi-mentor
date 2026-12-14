@@ -199,11 +199,9 @@ function ActiveImprovWorkspace({ onGuardChange, library: suppliedLibrary }: Impr
     <div className="improv-playing grid min-w-0 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 lg:order-1"><FeatureBoundary name="Improv notation" recovery="Recording and take controls are still available."><ImprovLiveStaff pitches={capture.display.pitches} context={context} source={capture.session.timeline} /></FeatureBoundary></div>
       <div className="order-1 min-w-0 rounded-xl border border-white/10 bg-white/5 p-4 lg:order-2">
-        {recording ? <p className="break-words text-sm">Physical MIDI input: <strong>{capture.selectedInput?.name ?? "Selected input unavailable"}</strong></p> : <label className="block text-sm">Physical MIDI input<select className={IMPROV_SELECT} value={capture.selectedInputId} disabled={unsafe} onChange={(e) => capture.selectInput(e.target.value)}>
-          <option value="">Select a physical input</option>{capture.selectedInputId && !capture.selectedInput && <option value={capture.selectedInputId}>Selected source disconnected</option>}
-          {capture.midi.connectedInputs.filter((i) => i.id).map((i) => <option value={i.id!} key={i.id}>{i.name ?? "Unnamed physical MIDI input"}</option>)}
-        </select></label>}
-        <div className="mt-2 flex flex-wrap items-center gap-2">{!recording && <button className={IMPROV_BUTTON} disabled={unsafe || capture.midi.status === "connecting"} onClick={() => void capture.midi.connectMidi()}>Connect MIDI</button>}<span className="text-sm text-zinc-300">{capture.selectedInput ? "Selected input connected" : "Selected input unavailable"}</span></div>
+        {capture.selectedInput && <p className="break-words text-sm">Physical MIDI input: <strong>{capture.selectedInput.name ?? capture.selectedInput.id}</strong></p>}
+        {!recording && capture.midi.status === "connected" && !capture.selectedInput && <button className={IMPROV_BUTTON} disabled={unsafe} onClick={capture.midi.piano?.open}>Choose MIDI piano</button>}
+        <div className="mt-2 flex flex-wrap items-center gap-2">{!recording && capture.midi.status !== "connected" && <button className={IMPROV_BUTTON} disabled={unsafe || capture.midi.status === "connecting"} onClick={() => void capture.midi.connectMidi()}>Connect MIDI</button>}<span className="text-sm text-zinc-300">{capture.selectedInput ? "Selected input connected" : "Selected input unavailable"}</span></div>
         {!capture.ownerActive && <p className="mt-2 text-amber-200">Another activity owns MIDI. Finish it and reopen Improv.</p>}
         {capture.midi.connectedInputs.some((input) => !input.id) && <p className="mt-2 text-amber-200">Some connected inputs have no usable browser identity and cannot be selected for Improv capture.</p>}
         {capture.midi.error && <p role="alert" className="mt-2 text-red-200">{capture.midi.error}</p>}

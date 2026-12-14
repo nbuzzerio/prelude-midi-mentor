@@ -2,6 +2,10 @@
 
 > This document records important product and architectural decisions made during the development of Prelude.
 
+## 2026-12-13 — Shared MIDI piano, 2.9.52
+
+The owner approved one local piano preference for the whole app following physical Chromebook QA. Preserve the existing Continuous ID and name record. A prior choice takes precedence over the single-input default. A new identity requires confirmation in **MIDI piano**. Assessed runs stay bound to their source. Free Play and the other multi-input consumers retain their musical behavior. Per-port calibration, physical timing acceptance and assessment clocks stay independent. See [R-120](remediation/midi-piano.md).
+
 ## 2026-10-07 — Violin preflight and scalar analysis, 2.9.1
 
 Owner approved Stage 1A/1B/1D and patch 2.9.1, not a tag/release. Add reusable pure calibration and bounded scalar export downstream of unchanged shared monophonic analysis. Piece Practice retains one acoustic owner; preflight pauses time/grading and explicit entry resets onset history before quiet/re-articulation. Concert A440 targets, grading tolerance and mistake semantics remain authoritative.

@@ -25,7 +25,7 @@ export function ExportSettingsDialog({ onClose, preferences }: Readonly<{ onClos
         <button className={button} type="button" disabled={(!state.directory && !state.message) || state.busy} onClick={() => { void store.forget(); }}>Forget Folder</button>
       </div>
       <h3 className="font-semibold">Remembered practice settings</h3>
-      <p>Reset standalone settings, remembered measure ranges, MIDI input choice and startup destination. Your current exercise continues. Edits in the open setup apply only to this visit. Reopen the mode to start from defaults and remember new choices. Your pieces, recordings, reports and progress stay available.</p>
+      <p>Reset standalone settings, remembered measure ranges, MIDI input choice and startup destination. Your current exercise continues. Edits in the open setup apply only to this visit. Reopen the mode to start from defaults. Reopen Prelude to remember a new MIDI piano. Your pieces, recordings, reports and progress stay available.</p>
       <button className={button} type="button" onClick={() => setResetMessage(resetPracticePreferences()
         ? "Practice preferences reset." : "Storage is unavailable. Some preferences could not be reset.")}>Reset practice preferences</button>
       {resetMessage && <p role="status">{resetMessage}</p>}

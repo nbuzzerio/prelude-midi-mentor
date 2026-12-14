@@ -2,6 +2,10 @@
 
 For an assigned correction, find the ticket in the [remediation queue](remediation/README.md#queue), use its [acceptance criteria](remediation/register.json) and [record the results](remediation/maintenance.md). The [future release contract](remediation/release-verification-contract.md) is a proposal. The procedures below describe the existing checks.
 
+## Application-wide MIDI piano
+
+After `pnpm build`, run `node tests/browser/daily-fundamentals.mjs --midi-piano` and repeat with `--midi-single`. The first accepts `--baseline` only for the 2.9.51 reproduction with `PRELUDE_QA_DIST` pointing at its preserved production build. Run `node tests/browser/daily-fundamentals.mjs --daily-ownership` to test disconnects with a pending peer preference in two visible Chrome windows. The driver verifies the native storage event, accuracy progress, deliberate pause, a fresh reading check, interruption evidence and release on completion or departure. These drivers use disposable profiles and browser MIDI ports. Check real hardware separately using the [R-120 evidence and acceptance procedure](remediation/midi-piano.md). Keep the ordinary Daily, Technique, Technique reliability, retained MIDI and upgrade checks.
+
 ## Scales & Technique
 
 For the 2.9.51 upgrade check, preserve a production build of committed 2.9.50 (`e36a586`) in a separate directory. Run the following checks from the repository root with the release candidate.

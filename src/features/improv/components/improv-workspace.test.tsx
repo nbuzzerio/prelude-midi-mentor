@@ -40,6 +40,7 @@ let guard: ImprovDepartureGuard | null;
 const createUrl = vi.fn((blob: Blob) => { expect(blob).toBeInstanceOf(Blob); return "blob:improv-test"; }); const revokeUrl = vi.fn();
 const setGuard = (value: ImprovDepartureGuard | null) => { guard = value; };
 beforeEach(() => {
+  localStorage.clear();
   fake = new FakeImprovIndexedDb(); library = new IndexedDbImprovLibrary({ factory: fake.factory }); sequence = 0; guard = null;
   midi.inputs = [{ id: "piano", name: "Room piano" }, { id: "other", name: "Other keys" }]; midi.owners = 0;
   sound.fail = false; insights.result = null; vi.clearAllMocks();
@@ -56,15 +57,21 @@ function mount(extra: { strict?: boolean; supplied?: ImprovArchiveLibrary; avail
   const child = <MidiProvider><ImprovWorkspace library={extra.supplied ?? library} available={extra.available} onGuardChange={setGuard} /></MidiProvider>;
   return render(extra.strict ? <StrictMode>{child}</StrictMode> : child, { onCaughtError: extra.onCaughtError });
 }
-async function setup(activity = "first-take-sight-reading") {
+function selectPiano() {
+  if (screen.queryByText("Room piano")) return;
+  fireEvent.click(screen.getByText("Choose MIDI piano"));
+  fireEvent.change(screen.getByLabelText("Physical MIDI Input"), { target: { value: "piano" } });
+  fireEvent.click(screen.getByText("Close piano settings"));
+}
+async function setup(activity = "first-take-sight-reading", choosePiano = true) {
   await waitFor(() => expect((screen.getByRole("button", { name: "Create collection" }) as HTMLButtonElement).disabled).toBe(false));
   if (activity !== "first-take-sight-reading") fireEvent.change(screen.getByLabelText("Activity"), { target: { value: activity } });
   await waitFor(() => expect((screen.getByRole("button", { name: "Create collection" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText(activity === "first-take-sight-reading" ? "New piece title" : "New session title"), { target: { value: "Disney book" } });
   fireEvent.click(screen.getByRole("button", { name: "Create collection" }));
   await screen.findByRole("heading", { name: "Disney book" });
-  await waitFor(() => expect((screen.getByLabelText("Physical MIDI input") as HTMLSelectElement).disabled).toBe(false));
-  fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "piano" } });
+  if (!choosePiano) return;
+  selectPiano();
   await waitFor(() => expect((screen.getByRole("button", { name: "Start Take" }) as HTMLButtonElement).disabled).toBe(false));
 }
 function send(bytes = [0x90, 60, 90], inputId = "piano") {
@@ -151,7 +158,7 @@ describe("selected take history", () => {
     const obsolete = await f.lib.readMetadata("book");
     mount({ supplied: f.lib }); await screen.findByRole("option", { name: "Empty book" });
     fireEvent.click(heading()); fireEvent.click(screen.getByText("JSON backup and restore"));
-    fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "piano" } });
+    selectPiano();
     f.fake.requestError = { store: "takes", method: "getAll", name: "UnknownError" };
     choose("book"); await screen.findByText(/The library could not be read/);
     expect(button("Start Take").disabled).toBe(true);
@@ -470,15 +477,15 @@ describe("playing-first Improv workspace", () => {
     fireEvent.change(screen.getByLabelText("Activity"), { target: { value: "free-improvisation" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Create collection" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Create collection" })); await screen.findByRole("heading", { name: "Untitled improvisation" });
-    fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "piano" } }); await start(); await stop();
+    selectPiano(); await start(); await stop();
     const take = await library.loadTake((await records())[0].takeId); expect(take.record.committedEventWatermark).toBe(0);
     expect((await library.listCollections())[0].activity).toBe("free-improvisation");
   });
   it("requires explicit physical selection and excludes wrong-source raw messages", async () => {
-    mount(); await setup(); fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "" } });
+    mount(); await setup(undefined, false);
     expect((screen.getByRole("button", { name: "Start Take" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: /virtual/i })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Physical MIDI input"), { target: { value: "piano" } }); await start(); send(undefined, "other"); send(); await stop();
+    selectPiano(); await start(); send(undefined, "other"); send(); await stop();
     expect((await library.loadTake((await records())[0].takeId)).record.committedEventWatermark).toBe(1);
   });
   it("batches held-note feedback, keeps timer quiet, and does not rewrite key context evidence", async () => {
@@ -524,7 +531,7 @@ describe("playing-first Improv workspace", () => {
     const view = mount(); await setup(); await start(); send();
     act(() => midi.options?.onInputConnectionChange?.({ provenance: "input-availability", input: { id: "piano", name: "Room piano" }, state: "disconnected", receivedAtMs: performance.now() }));
     midi.inputs = [{ id: "other", name: "Other keys" }]; view.rerender(<MidiProvider><ImprovWorkspace library={library} onGuardChange={setGuard} /></MidiProvider>);
-    await screen.findByText(/Interrupted.*captured prefix saved locally/); expect((screen.getByLabelText("Physical MIDI input") as HTMLSelectElement).value).toBe("piano");
+    await screen.findByText(/Interrupted.*captured prefix saved locally/); expect(screen.queryByText("Other keys")).toBeNull();
     expect(screen.getByText("Selected input unavailable")).toBeTruthy(); expect((screen.getByRole("button", { name: "Start Take" }) as HTMLButtonElement).disabled).toBe(true);
   });
   it("interrupts on consumer replacement and fences subsequent competing events", async () => {

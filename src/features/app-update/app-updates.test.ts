@@ -8,7 +8,7 @@ const updates: readonly AppUpdate[] = [1, 2, 3, 4].map((sequence) => ({ id: `upd
 describe("curated product updates", () => {
   it("validates the published catalog and limits the first record to the new update feature", () => {
     expect(() => assertAppUpdateCatalog(APP_UPDATES)).not.toThrow();
-    expect(APP_UPDATES).toHaveLength(46);
+    expect(APP_UPDATES).toHaveLength(47);
     expect(APP_UPDATES[0]).toMatchObject({ sequence: 1, version: "2.8.8" });
     expect(APP_UPDATES[0]?.changes.join(" ")).not.toMatch(/tuner|tie|since your last update/i);
     expect(APP_UPDATES[1]).toMatchObject({ sequence: 2, version: "2.9.0", date: "2026-10-06", title: "Practice with violin and ocarina" });
@@ -250,7 +250,8 @@ describe("curated product updates", () => {
     { sequence: 43, id: "2026-12-03-repertoire-print", date: "2026-12-03", releaseVersion: "2.9.48", announcement: "Repertoire printing now starts with the title and opening music. Choose Ink saver for lighter practice copies, or keep Standard for high-contrast scores." },
     { sequence: 44, id: "2026-12-10-daily-fundamentals", date: "2026-12-10", releaseVersion: "2.9.49", announcement: "Daily Fundamentals brings four weeks of guided piano practice to Prelude. Press Begin for a scale or arpeggio, a reading exercise, chord changes, and a short original piece. Your progress saves locally, so you can resume an interrupted session and practice offline." },
     { sequence: 45, id: "2026-12-12-practice-readability", date: "2026-12-12", releaseVersion: "2.9.50", announcement: "Practice buttons, selected settings and keyboard focus are easier to see. Free Play keeps held notes and controls in view, and Daily Fundamentals makes upcoming notes and progress clearer on small screens." },
-    { sequence: 46, id: "2026-12-12-scales-technique", date: "2026-12-12", releaseVersion: version, announcement: "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline." },
+    { sequence: 46, id: "2026-12-12-scales-technique", date: "2026-12-12", releaseVersion: "2.9.51", announcement: "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline." },
+    { sequence: 47, id: "2026-12-13-midi-piano", date: "2026-12-13", releaseVersion: version, announcement: "Prelude remembers your preferred MIDI piano across practice activities. Daily Fundamentals and Scales & Technique use your established piano connection without repeated device selection." },
   ])("offers entry $sequence on upgrade and honors its acknowledgment on rollback and return", ({ sequence, id, date, releaseVersion, announcement }) => {
     const catalog = APP_UPDATES.slice(0, sequence), previous = catalog.slice(0, -1);
     const last = previous.at(-1)!, release = catalog.at(-1)!;

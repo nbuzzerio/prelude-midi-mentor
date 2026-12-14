@@ -17,12 +17,21 @@ export type AppMidiConsumer = Readonly<{
   onOwnershipChange?: (active: boolean) => void;
 }>;
 
+export type MidiObserver = Pick<AppMidiConsumer, "onRawMessage" | "onInputConnectionChange">;
+
 export type AppMidiContextValue = Readonly<{
   connectMidi: () => Promise<void>;
   deviceName: string | null;
   error: string | null;
   status: MidiConnectionStatus;
   connectedInputs: readonly MidiInputInfo[];
+  piano?: Readonly<{
+    input: MidiInputInfo | null;
+    preference: { input: MidiInputInfo | null };
+    open: () => void;
+    freeze: () => () => void;
+  }>;
+  observe?: (observer: MidiObserver) => () => void;
   snapshotInput?: (id: string) => InputState;
   registerConsumer: (consumer: AppMidiConsumer) => () => void;
 }>;

@@ -13,7 +13,7 @@ export default function Technique() {
   const preference = usePracticePreference("technique", parseSetup);
   const [setup, setSetup] = useState(preference.saved ?? initial);
   const exercise = useMemo(() => buildExercise(setup), [setup]);
-  const { screen, show, input, inputs, select, midi, start, restart, close, issue, storage, retry, history } = usePerformance();
+  const { screen, show, input, midi, start, restart, close, issue, storage, retry, history } = usePerformance();
   const calibration = screen.kind === "setup" && input?.id ? readCalibration(input.id) : null;
   const shell = useRef<HTMLElement>(null);
   const previous = useRef(screen.kind);
@@ -29,7 +29,9 @@ export default function Technique() {
     setSetup(next);
     if (!buildExercise(next).error) preference.remember(next);
   }
-  const connect = <button className="tc-primary" onClick={() => void midi.connectMidi()}>Connect MIDI</button>;
+  const connect = midi.status === "connected"
+    ? <button className="tc-primary" onClick={midi.piano?.open}>Choose MIDI piano</button>
+    : <button className="tc-primary" onClick={() => void midi.connectMidi()}>Connect MIDI</button>;
   const back = <button onClick={() => show({ kind: "setup" })}>Return to setup</button>;
   const historyButton = <button onClick={() => void history()}>History</button>;
   const playing = screen.kind === "playing" ? screen : null;
@@ -52,9 +54,7 @@ export default function Technique() {
       </header>
       <div className="tc-device">
         {input ? <>
-          {inputs.length > 1 ? <select aria-label="MIDI input" value={input.id!} onChange={e => select(e.target.value)}>
-            {inputs.map(i => <option key={i.id} value={i.id!}>{i.name ?? i.id}</option>)}
-          </select> : <strong>{input.name ?? "MIDI connected"}</strong>}
+          <strong>{input.name ?? input.id}</strong>
           <span>{calibration ? "Calibrated · " + [calibration.soft, calibration.medium, calibration.loud].join(" / ") : "Approximate dynamics"}</span>
           <button onClick={() => void start()}>{calibration ? "Recalibrate" : "Calibrate velocity"}</button>
         </> : <p>Connect a MIDI piano with a device ID. Use your piano’s own sound.</p>}

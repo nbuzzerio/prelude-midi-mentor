@@ -463,6 +463,15 @@ export const APP_UPDATES: readonly AppUpdate[] = [{
   changes: [
     "Scales & Technique lets you play scales, arpeggios and a traveling Scale Crawl straight through. Follow the score, shape a crescendo and review your timing, touch and articulation. Calibrate your MIDI piano and revisit performances offline.",
   ],
+}, {
+  id: "2026-12-13-midi-piano",
+  sequence: 47,
+  title: "What's New in Prelude v2.9.52",
+  date: "2026-12-13",
+  version: "2.9.52",
+  changes: [
+    "Prelude remembers your preferred MIDI piano across practice activities. Daily Fundamentals and Scales & Technique use your established piano connection without repeated device selection.",
+  ],
 }];
 
 export function assertAppUpdateCatalog(updates: readonly AppUpdate[]): void {

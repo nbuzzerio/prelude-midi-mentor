@@ -39,7 +39,7 @@
       }
     ]
   },
-  "nextTicket": "R-001",
+  "nextTicket": "R-120",
   "tickets": [
     {
       "id": "R-001",
@@ -81,10 +81,17 @@
       ],
       "primarySource": "DI-001",
       "implementation": {
-        "status": "planned",
+        "status": "deferred",
         "commit": null,
         "release": null,
-        "verification": []
+        "verification": [
+          {
+            "date": "2026-12-13",
+            "check": "Owner paused queue during urgent piano correction",
+            "result": "deferred",
+            "evidence": "maintenance.md#decision-and-supersession-log"
+          }
+        ]
       }
     },
     {
@@ -161,10 +168,17 @@
       "preservedNovemberControls": [],
       "primarySource": "TEST-001",
       "implementation": {
-        "status": "planned",
-        "commit": null,
+        "status": "integrated",
+        "commit": "3b22db30c0616d6b938481053cded1eee248d145",
         "release": null,
-        "verification": []
+        "verification": [
+          {
+            "date": "2026-12-13",
+            "check": "Verified integrating commit and changed paths in local Git history",
+            "result": "passed",
+            "evidence": "midi-piano.md#integration-history"
+          }
+        ]
       }
     },
     {
@@ -198,10 +212,17 @@
       "preservedNovemberControls": [],
       "primarySource": "TEST-002",
       "implementation": {
-        "status": "planned",
-        "commit": null,
+        "status": "integrated",
+        "commit": "3496dfe688dafd03089435b9e043b96d99ebd68f",
         "release": null,
-        "verification": []
+        "verification": [
+          {
+            "date": "2026-12-13",
+            "check": "Verified integrating commit and changed paths in local Git history",
+            "result": "passed",
+            "evidence": "midi-piano.md#integration-history"
+          }
+        ]
       }
     },
     {
@@ -1473,10 +1494,17 @@
       "preservedNovemberControls": [],
       "primarySource": "TEST-015",
       "implementation": {
-        "status": "planned",
-        "commit": null,
+        "status": "integrated",
+        "commit": "86a8526c9db82732e8277f85c191e5a5fd38208b",
         "release": null,
-        "verification": []
+        "verification": [
+          {
+            "date": "2026-12-13",
+            "check": "Verified integrating commit and changed paths in local Git history",
+            "result": "passed",
+            "evidence": "midi-piano.md#integration-history"
+          }
+        ]
       }
     },
     {
@@ -3758,8 +3786,8 @@
       "preservedNovemberControls": [],
       "primarySource": "D4",
       "implementation": {
-        "status": "in_review",
-        "commit": null,
+        "status": "integrated",
+        "commit": "bad04b6f642f5108709d1875761831116ac0d587",
         "release": null,
         "verification": [
           {
@@ -3767,6 +3795,12 @@
             "check": "Documentation promotion and source reconciliation",
             "result": "passed",
             "evidence": "sources.md#promotion-checks"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Verified integrating commit and changed paths in local Git history",
+            "result": "passed",
+            "evidence": "midi-piano.md#integration-history"
           }
         ]
       }
@@ -5128,6 +5162,102 @@
         "release": null,
         "verification": []
       }
+    },
+    {
+      "id": "R-120",
+      "rank": 120,
+      "category": "product",
+      "title": "Remember one preferred MIDI piano across Prelude",
+      "sources": [
+        "MIDI-001"
+      ],
+      "priority": "P1",
+      "rationale": "One connected piano can expose several browser inputs. Daily Fundamentals and Scales & Technique could grade the silent port even while Free Play received notes.",
+      "affected": "MIDI connection, selection, practice and local preferences",
+      "locations": "src/components/midi, src/hooks/use-piano.ts, src/lib/midi/piano-preference.ts, Daily Fundamentals, Technique, Continuous, Piano Rolodex and Improv",
+      "rootCauseAndEvidence": "Daily used the first identified input. Technique defaulted to the first and forgot manual selection. A separate source-clock cutoff rejects stale traffic even on the correct port.",
+      "evidence": "midi-piano.md",
+      "scope": "Use one persistent choice across modes and restarts. Auto-select one eligible port without a prior choice. Offer central identification and recovery, resume with permission and freeze assessed sources.",
+      "nonGoals": "No changes to grading clocks, theory, multi-input practice, physical timing acceptance or stored evidence. No MIDI architecture replacement.",
+      "dependencies": [],
+      "risks": "A label alone cannot identify a logical input. Another port must never take over an assessment. Browser MIDI tests cannot certify the physical Chromebook.",
+      "automatedAcceptance": "Reproduce on 2.9.51, then verify a silent first port and active second port through the provider in Daily, calibration and assessed Technique. Preserve Free Play, identity, evidence, clocks, locks and preference recovery.",
+      "additionalFixtures": [
+        {
+          "id": "MIDI-001",
+          "tests": "tests/browser/midi-piano.mjs, src/hooks/use-piano.test.tsx",
+          "fixture": "Single, hotplugged and same-name inputs, changed IDs, clock controls and another window choosing a port."
+        }
+      ],
+      "productionBrowser": "Production mode circuit, permission denial and regrant, disconnect mid-take, reload, installed offline relaunch, upgrade and retained-session ownership.",
+      "physicalQA": "Owner to confirm CH345 midi 1 on the intended Chromebook using midi-piano.md.",
+      "effort": "M",
+      "reasoning": "Extra High",
+      "ownerGate": "Owner approved application-wide selection. Physical Chromebook acceptance is outstanding.",
+      "foundational": false,
+      "commit": "fix(midi): remember the preferred piano across activities",
+      "preservedNovemberControls": [],
+      "primarySource": "MIDI-001",
+      "implementation": {
+        "status": "in_review",
+        "commit": null,
+        "release": null,
+        "verification": [
+          {
+            "date": "2026-12-13",
+            "check": "2.9.51 silent-first-port reproduction with Free Play controls",
+            "result": "passed",
+            "evidence": "midi-piano.md#production-evidence"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Focused Vitest 17 files and 322 tests. Full pnpm verify 344 files and 5352 tests.",
+            "result": "passed",
+            "evidence": "midi-piano.md#production-evidence"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "2.9.52 production MIDI, permissions, assessment, retained ownership and timestamp controls",
+            "result": "passed",
+            "evidence": "midi-piano.md#production-evidence"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Standalone offline relaunch, existing client activation, rollback, return and entry 47",
+            "result": "passed",
+            "evidence": "midi-piano.md#production-evidence"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Owner Chromebook acceptance",
+            "result": "deferred",
+            "evidence": "midi-piano.md#chromebook-acceptance"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Reviewed 2.9.52 reproduced peer substitution after Daily disconnect. All three new ownership tests failed.",
+            "result": "failed",
+            "evidence": "midi-piano.md#daily-ownership-correction"
+          },
+          {
+            "date": "2026-12-13",
+            "check": "Daily ownership correction. Focused 10 files and 168 tests, full pnpm verify 345 files and 5355 tests. All three two-window production scenarios passed.",
+            "result": "passed",
+            "evidence": "midi-piano.md#daily-ownership-correction"
+          }
+        ]
+      }
+    }
+  ],
+  "additionalSources": [
+    {
+      "id": "MIDI-001",
+      "disposition": "urgent correction",
+      "rationale": "On December 13 the owner identified CH345 midi 1 after Daily and Technique missed notes heard by Free Play. The owner authorized application-wide preference and recovery.",
+      "tickets": [
+        "R-120"
+      ],
+      "source": "midi-piano.md"
     }
   ]
 }

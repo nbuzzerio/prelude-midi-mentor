@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useEffect, useRef, useState } from "react";
+import { AppMidiContext } from "@/components/midi/midi-context";
 import { useAppMidiInput } from "@/hooks/use-app-midi-input";
 import { createImprovWorkspaceSession, type ImprovAudioTransition } from "../improv-workspace-session";
 import type { ImprovArchiveLibrary, ImprovCollection } from "../improv-library";
@@ -16,7 +17,9 @@ export function useImprovSession(library: ImprovArchiveLibrary, onBackground: ()
   const [clock] = useState(() => captureClock(initialContext)); const ownerRef = useRef(false); const availability = useRef(new Map<string, boolean>());
   const [session] = useState(() => createImprovWorkspaceSession({ library, createId,
     observe: clock.observe }));
-  const [selectedInputId, setSelectedInputId] = useState("");
+  const piano = useContext(AppMidiContext)?.piano;
+  const selectedInput = piano?.input;
+  const selectedInputId = piano?.preference.input?.id ?? "";
   const [ownerActive, setOwnerActive] = useState(false);
   const [display, setDisplay] = useState(() => ({ save: session.state(), phase: session.phase(), transitionError: "", pitches: [] as number[], elapsedSeconds: 0, heldVersion: -1 }));
   const lifetime = useRef(0); const backgroundRef = useRef(onBackground);
@@ -47,7 +50,12 @@ export function useImprovSession(library: ImprovArchiveLibrary, onBackground: ()
       setOwnerActive(active);
     },
   });
-  const selectedInput = midi.connectedInputs.find((input) => input.id && input.id === selectedInputId) ?? null;
+  const guarded = session.needsGuard();
+  const freeze = piano?.freeze;
+  useLayoutEffect(() => guarded ? freeze?.() : undefined, [guarded, freeze]);
+  useLayoutEffect(() => {
+    if (!guarded) session.selectInput(selectedInput?.id ?? null);
+  }, [session, selectedInput, guarded]);
   useEffect(() => {
     const lifetimeCounter = lifetime;
     lifetime.current++;
@@ -72,10 +80,9 @@ export function useImprovSession(library: ImprovArchiveLibrary, onBackground: ()
       queueMicrotask(() => { if (!lifetimeCounter.current) { void session.dispose().finally(() => library.close()); } });
     };
   }, [library, session, sync]);
-  const selectInput = (id: string) => { if (session.needsGuard()) return; session.selectInput(id); setSelectedInputId(id); sync(); };
   const start = (collection: ImprovCollection) => {
     // Consult the current connected-source snapshot immediately before explicit Start; no fallback.
-    const input = midi.connectedInputs.find((item) => item.id && item.id === selectedInputId);
+    const input = selectedInput;
     if (!ownerRef.current || !input || availability.current.get(selectedInputId) === false || document.visibilityState === "hidden") throw new Error("Select an available physical MIDI input in the foreground before starting.");
     session.start(collection, input, clock.current()); sync();
   };
@@ -87,5 +94,5 @@ export function useImprovSession(library: ImprovArchiveLibrary, onBackground: ()
   const resume = async (room?: ImprovAudioTransition) => { const pending = session.resume(validateResume, room); sync(); await pending; sync(); };
   const retry = async () => { const pending = session.retry(); sync(); const state = await pending; sync(); return state; };
   const resetCompleted = () => { session.resetCompleted(); sync(); };
-  return { midi, selectedInputId, selectedInput, ownerActive, selectInput, session, display, start, stop, pause, resume, retry, resetCompleted };
+  return { midi, selectedInput, ownerActive, session, display, start, stop, pause, resume, retry, resetCompleted };
 }

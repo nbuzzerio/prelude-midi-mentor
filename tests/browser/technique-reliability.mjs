@@ -18,6 +18,18 @@ export async function verifyReliability({ url, evaluate, click, visible, until, 
     return all.length === n && all.at(-1);
   }, "archived take " + n);
 
+  const piano = async id => {
+    await click("MIDI piano");
+    await until(() => evaluate(id => {
+      const select = document.querySelector("dialog[open] select");
+      if (!select || select.disabled || ![...select.options].some(o => o.value === id)) return false;
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }, id), "available port " + id);
+    await click("Close piano settings");
+  };
+  await piano("keys");
   await click("Free Play");
   await evaluate(() => { keys.play([48]); midi("keys", 176, 64, 127); });
   await click("Scales & Technique");
@@ -87,8 +99,7 @@ export async function verifyReliability({ url, evaluate, click, visible, until, 
 
   await back();
   await evaluate(() => plug("other", true));
-  await until(() => evaluate(() => !!document.querySelector('select[aria-label="MIDI input"]')), "reconnected port");
-  await choose("MIDI input", "other");
+  await piano("other");
   await click("Calibrate velocity");
   await visible("Play three soft");
   await play([60,62,64]);
@@ -133,6 +144,8 @@ export async function verifyReliability({ url, evaluate, click, visible, until, 
   pass("selected second port calibration, restart with key and pedal held, repeated pitch and selected disconnect");
 
   await back();
+  await visible("Choose MIDI piano");
+  await piano("keys");
   await visible("Approximate dynamics");
   await evaluate(() => {
     const add = IDBObjectStore.prototype.add;

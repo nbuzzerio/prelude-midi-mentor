@@ -18,11 +18,17 @@ A physical MIDI keyboard provides the full experience, but the on-screen keyboar
 
 ## Features
 
+### Connect your piano
+
+Open **MIDI piano** in the top navigation, choose **Connect MIDI** and allow access. Prelude remembers the only eligible input automatically. If the piano exposes several ports, play a key before starting practice and choose the port shown under **Last note**. You can reconnect the same piano or choose a replacement here. Leave an active exercise or recording before switching.
+
+Daily Fundamentals, Scales & Technique, Continuous Tempo, Rolodex, hosted repertoire and Improv share the choice. Free Play still accepts all connected keyboards. A saved connection can resume on this browser and device while permission remains granted. If the browser asks again, allow MIDI for the site. No data reset is needed.
+
 ### Saved repertoire: continuous practice and the Practice Rolodex
 
 Open a saved Staff Builder piece and choose Practice. **Pitch-first remains the default.** Continuous tempo uses a physical MIDI piano for one to sixteen complete measures in constant 3/4, 4/4 or 6/8 at 40–120 quarter-note BPM. Study the authored grand staff in untimed Ready, begin the meter-aware count-in, and play through mistakes. Results distinguish correct pitch, early/late timing, wrong/missing/extra attacks and partial chords. Internal ties and rests retain their meaning; unsupported ranges are rejected rather than adapted. Timing thresholds remain provisional.
 
-Standalone continuous practice accepts exact start/end ranges up to 16 measures, with 4/8/16 shortcuts and a two-slot current/upcoming grand staff. **Focus Staff** expands the music; notation follows engraved onsets without changing the musical clock. Explicitly choose your physical MIDI input and play an unscored test note before the first attempt. Replay retains valid same-session verification. Dense ranges must pass expected-attack and conservative storage admission; a capture limit interrupts visibly and retains the accepted evidence. Local history loads eight summaries per page and one full saved result on demand.
+Standalone continuous practice accepts exact start/end ranges up to 16 measures, with 4/8/16 shortcuts and a two-slot current/upcoming grand staff. **Focus Staff** expands the music; notation follows engraved onsets without changing the musical clock. Play an unscored test note on your chosen piano before the first attempt. Replay retains valid same-session verification. Dense ranges must pass expected-attack and conservative storage admission; a capture limit interrupts visibly and retains the accepted evidence. Local history loads eight summaries per page and one full saved result on demand.
 
 Piano Rolodex and lesson repertoire remain limited to **1–4 measures**. A longer standalone attempt cannot be silently shortened into a Rolodex entry. A1 room-audio recording and performance PDF reports remain deferred. Physical piano/Chromebook timing and reading comfort still require owner acceptance.
 

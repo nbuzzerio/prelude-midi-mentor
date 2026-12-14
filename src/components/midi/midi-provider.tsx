@@ -1,12 +1,19 @@
-import { useCallback, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, type ReactNode } from "react";
 import { useMidi, type MidiReleaseObservation } from "@/hooks/use-midi";
-import { AppMidiContext, type AppMidiConsumer, type AppMidiContextValue } from "./midi-context";
+import { AppMidiContext, type MidiObserver, type AppMidiConsumer, type AppMidiContextValue } from "./midi-context";
 import { updateInputState, type InputState, type MidiInputConnectionChange, type RawMidiMessage } from "@/lib/midi/midi-transport";
+import { usePiano } from "@/hooks/use-piano";
+import { PianoDialog } from "./piano-control";
 
 export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
   const activeConsumerRef = useRef<Readonly<{ token: symbol; consumer: AppMidiConsumer }> | null>(null);
   const heldNotesRef = useRef<ReadonlySet<number>>(new Set());
   const sustainDownRef = useRef(false);
+  const observers = useRef(new Set<MidiObserver>());
+  const observe = useCallback((observer: MidiObserver) => {
+    observers.current.add(observer);
+    return () => { observers.current.delete(observer); };
+  }, []);
   const inputs = useRef(new Map<string, InputState>());
   const snapshotInput = useCallback((id: string) => {
     const state = inputs.current.get(id);
@@ -43,6 +50,7 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
 
   const handleRawMessage = useCallback((message: RawMidiMessage) => {
     const { input, bytes } = message;
+    for (const observer of observers.current) observer.onRawMessage?.(message);
     if (input.id && message.dataStatus === "available" && bytes) {
       let state = inputs.current.get(input.id);
       if (!state) {
@@ -57,6 +65,7 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
     if (consumer && (consumer.rawInputId === undefined || consumer.rawInputId === message.input.id)) consumer.onRawMessage?.(message);
   }, []);
   const handleInputConnectionChange = useCallback((change: MidiInputConnectionChange) => {
+    for (const observer of observers.current) observer.onInputConnectionChange?.(change);
     if (change.input.id) inputs.current.delete(change.input.id);
     const active = activeConsumerRef.current;
     deliveryConsumerRef.current = active;
@@ -85,6 +94,14 @@ export function MidiProvider({ children }: Readonly<{ children: ReactNode }>) {
     };
   }, []);
 
-  const value = useMemo<AppMidiContextValue>(() => ({ ...midi, registerConsumer, snapshotInput }), [midi, registerConsumer, snapshotInput]);
-  return <AppMidiContext.Provider value={value}>{children}</AppMidiContext.Provider>;
+  const piano = usePiano(midi.connectedInputs ?? [], midi.connectMidi);
+  const value: AppMidiContextValue = {
+    ...midi, registerConsumer, snapshotInput, observe, piano,
+    deviceName: piano.input?.name ?? (midi.connectedInputs?.length > 1 ? "Multiple MIDI inputs" : midi.deviceName),
+  };
+  return <AppMidiContext.Provider value={value}>
+    {/* Preserve the child list's keys when a second consumer mounts or unmounts. */}
+    <Fragment key="modes">{children}</Fragment>
+    {piano.visible && <PianoDialog piano={piano} />}
+  </AppMidiContext.Provider>;
 }

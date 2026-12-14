@@ -9,6 +9,7 @@ import type { Setup } from "./exercise";
 
 type Owner = {
   input: MidiInputInfo;
+  unlock?: () => void;
   release?: () => void;
   clock?: ReturnType<typeof pulse>;
   practice?: Take;
@@ -24,7 +25,6 @@ export function usePerformance() {
   const [screen, show] = useState<Screen>({ kind: "setup" });
   const [issue, warn] = useState("");
   const [storage, status] = useState("saved");
-  const [choice, select] = useState("");
   const owner = useRef<Owner | null>(null);
   const generation = useRef(0);
 
@@ -35,6 +35,7 @@ export function usePerformance() {
     if (current.frame !== undefined) cancelAnimationFrame(current.frame);
     window.clearInterval(current.count);
     current.clock?.stop();
+    current.unlock?.();
     current.release?.();
     if (current.practice) {
       const record = current.practice.finish(reason);
@@ -89,8 +90,7 @@ export function usePerformance() {
       });
     },
   });
-  const inputs = midi.connectedInputs.filter(i => i.id);
-  const input = inputs.find(i => i.id === choice) ?? inputs[0];
+  const input = midi.piano?.input;
 
   useLayoutEffect(() => {
     retry();
@@ -107,7 +107,7 @@ export function usePerformance() {
 
   async function start(setup?: Setup, inherited?: () => void) {
     if (!input?.id || owner.current || document.hidden) { inherited?.(); return; }
-    const current: Owner = { input, release: inherited };
+    const current: Owner = { input, release: inherited, unlock: midi.piano?.freeze() };
     owner.current = current;
     warn("");
     show({ kind: "starting" });
@@ -168,5 +168,5 @@ export function usePerformance() {
       if (generation.current === token && !owner.current) show({ kind: "history", records });
     } catch { warn("Could not open history. Check site storage and try again."); }
   }
-  return { screen, show, start, restart, close, issue, storage, retry, history, midi, input, inputs, select };
+  return { screen, show, start, restart, close, issue, storage, retry, history, midi, input };
 }

@@ -34,6 +34,10 @@ node -p "JSON.stringify(require('./docs/remediation/register.json').tickets.find
 | Date | Scope | Decision and evidence | Effect |
 |---|---|---|---|
 | 2026-12-12 | D4, R-103 | The owner accepted the four audits and consolidation as the planning baseline and requested tracked preservation. See [source receipts](sources.md#promotion-checks). | Documentation publication is in review. R-001 remains the next implementation. Architectural proposals, educational choices and release actions remain open. |
+| 2026-12-13 | R-103, R-069, R-003, R-004 | [Git reconciliation](midi-piano.md#integration-history) records the four integrating hashes and their limits. | Integrated. No release inferred. |
+| 2026-12-13 | MIDI-001, R-120, R-001 | Following physical Chromebook QA the owner approved [application-wide MIDI selection](midi-piano.md). This expands the audit’s proposed two-mode scope. | R-120 takes precedence over rank. R-001 and the remaining queue stay paused pending owner direction. |
+
+The original 119 definitions and the December 12 ledger remain pinned independently. The checker also pins the additional source and definition for the owner-approved December 13 amendment.
 
 Append a dated row for future changes. Identify the approving owner decision, affected IDs, linked evidence, what was superseded and its replacement. Record an accepted product or architectural rule in [DECISIONS.md](../DECISIONS.md) when appropriate. Do not overwrite historical findings. For a future scope or queue revision, preserve the original snapshot and its hashes, append new stable IDs or versioned amendments and update the checker explicitly in that reviewed change. Never renumber earlier tickets or silently refresh the baseline digest to make an edit pass.
 
@@ -49,20 +53,21 @@ const dir = 'docs/remediation/'
 const text = path => fs.readFileSync(path, 'utf8').replace(/\r\n/g, '\n')
 const read = name => JSON.parse(text(dir + name))
 const hash = x => crypto.createHash('sha256').update(JSON.stringify(x, null, 2) + '\n').digest('hex')
-const {schemaVersion, baseline, nextTicket, tickets} = read('register.json')
+const {schemaVersion, baseline, nextTicket, tickets, additionalSources} = read('register.json')
 const ledger = read(baseline.findings)
-const sources = [...ledger.findings, ...ledger.november]
+const sources = [...ledger.findings, ...ledger.november, ...additionalSources]
 const index = rows => new Map(rows.map(row => [row.id, row]))
 const source = index(sources), byId = index(tickets)
 const definitions = tickets.map(({implementation, ...definition}) => definition)
 assert.equal(schemaVersion, 1)
 assert.equal(ledger.revision, baseline.revision)
-assert.equal(hash(definitions), baseline.definitionsSHA256)
+assert.equal(hash(definitions.slice(0, 119)), baseline.definitionsSHA256)
+assert.equal(hash([additionalSources, definitions.slice(119)]), '9dbceec04df7afcfc4f5912819fed0c680f1e65a3ed37ab3834807aa9fb89291')
 assert.equal(hash(ledger), baseline.findingsSHA256)
 assert.equal(ledger.findings.length, 110)
 assert.equal(ledger.november.length, 43)
 assert.equal(source.size, sources.length)
-assert.equal(byId.size, 119)
+assert.equal(byId.size, 120)
 assert.equal(tickets.length, byId.size)
 for (const row of sources) {
   assert(row.disposition && row.rationale)

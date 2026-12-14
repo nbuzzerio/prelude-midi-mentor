@@ -4,13 +4,15 @@ This is the accepted development planning baseline for **2.9.51**. Start here fo
 
 <!-- BEGIN REGISTER VIEW -->
 
-**Next assignment** · [R-001](#r-001) **Protect Rolodex removal by confirmed contents**
+**Next assignment** · [R-120](#r-120) **Remember one preferred MIDI piano across Prelude**
 
-A stale click alone erased a replacement without any fault or undo. Compare the entire reviewed value again in the deleting transaction.
+One connected piano can expose several browser inputs. Daily Fundamentals and Scales & Technique could grade the silent port even while Free Play received notes.
 
-**Acceptance** Recreate the ID with the same revision but different content, progress or origin. All must conflict without mutation. Preserve missing-row idempotency and existing stale revision checks.
+**Acceptance** Reproduce on 2.9.51, then verify a silent first port and active second port through the provider in Daily, calibration and assessed Technique. Preserve Free Play, identity, evidence, clocks, locks and preference recovery.
 
 <!-- END REGISTER VIEW -->
+
+The [December 13 MIDI assignment and evidence](midi-piano.md) take precedence over the original queue. R-001 and remaining planned work stay paused.
 
 ## How to use this roadmap
 
@@ -31,16 +33,16 @@ A stale click alone erased a replacement without any fault or undo. Compare the 
 
 ## Queue
 
-Follow rank, including when it differs from priority or the numeric ID. P0 covers threatened evidence and irreversible actions. P1 covers serious correctness, durability and verification failures. P2 covers narrower cases, scaling, portability and access. P3 requires a workload, device or policy trigger. S, M and L indicate relative effort. A blank prerequisite column means no preceding ticket is required. Decision gates still apply.
+Outside an explicit owner override, follow rank, including when it differs from priority or the numeric ID. P0 covers threatened evidence and irreversible actions. P1 covers serious correctness, durability and verification failures. P2 covers narrower cases, scaling, portability and access. P3 requires a workload, device or policy trigger. S, M and L indicate relative effort. A blank prerequisite column means no preceding ticket is required. Decision gates still apply.
 
 <!-- BEGIN QUEUE -->
 
 | Rank | Ticket | Priority / effort | Status | Requires |
 |---:|---|---|---|---|
-| 1 | <a id="r-001"></a>**R-001** Protect Rolodex removal by confirmed contents | P0 / M | planned |  |
+| 1 | <a id="r-001"></a>**R-001** Protect Rolodex removal by confirmed contents | P0 / M | deferred |  |
 | 2 | <a id="r-002"></a>**R-002** Invalidate Improv deletion when a take changes | P0 / M | planned |  |
-| 3 | <a id="r-003"></a>**R-003** Synchronize the Rolodex quota rejection | P1 / S | planned |  |
-| 4 | <a id="r-004"></a>**R-004** Make Study controls independent of import order | P1 / S | planned |  |
+| 3 | <a id="r-003"></a>**R-003** Synchronize the Rolodex quota rejection | P1 / S | integrated |  |
+| 4 | <a id="r-004"></a>**R-004** Make Study controls independent of import order | P1 / S | integrated |  |
 | 5 | <a id="r-005"></a>**R-005** Protect the closed Daily journal prefix | P0 / M | planned |  |
 | 6 | <a id="r-006"></a>**R-006** Rescue the current Daily attempt before reopening | P0 / M | planned |  |
 | 7 | <a id="r-007"></a>**R-007** Finalize Improv after retrying the last batch | P0 / S | planned |  |
@@ -69,7 +71,7 @@ Follow rank, including when it differs from priority or the numeric ID. P0 cover
 | 30 | <a id="r-030"></a>**R-030** Isolate unreadable Improv catalog entries | P1 / M | planned |  |
 | 31 | <a id="r-067"></a>**R-067** Validate browser scenarios before launch | P1 / S | planned |  |
 | 32 | <a id="r-068"></a>**R-068** Harden browser readiness and failure diagnostics | P1 / M | planned |  |
-| 33 | <a id="r-069"></a>**R-069** Constrain discovery to maintained source roots | P1 / S | planned |  |
+| 33 | <a id="r-069"></a>**R-069** Constrain discovery to maintained source roots | P1 / S | integrated |  |
 | 34 | <a id="r-070"></a>**R-070** Pin the verification environment and worker policy | P1 / M | planned | [R-003](#r-003), [R-004](#r-004) |
 | 35 | <a id="r-071"></a>**R-071** Codify native storage and double guarantees | P1 / M | planned |  |
 | 36 | <a id="r-076"></a>**R-076** Separate hosted cold startup from ownership assertions | P1 / S | planned |  |
@@ -124,7 +126,7 @@ Follow rank, including when it differs from priority or the numeric ID. P0 cover
 | 85 | <a id="r-099"></a>**R-099** Announce MIDI connection state changes | P2 / S | planned |  |
 | 86 | <a id="r-100"></a>**R-100** Expose legacy Weekly validation issues | P2 / S | planned |  |
 | 87 | <a id="r-102"></a>**R-102** Offer a previewable Weekly starter | P2 / M | planned | [R-041](#r-041) |
-| 88 | <a id="r-103"></a>**R-103** Publish one owner-approved roadmap index | P2 / S | in_review |  |
+| 88 | <a id="r-103"></a>**R-103** Publish one owner-approved roadmap index | P2 / S | integrated |  |
 | 89 | <a id="r-106"></a>**R-106** Define a bounded portable archive and independent verifier | P2 / M | planned |  |
 | 90 | <a id="r-092"></a>**R-092** Segment large Improv backups with independent validation | P2 / L | planned | [R-044](#r-044), [R-106](#r-106) |
 | 91 | <a id="r-107"></a>**R-107** Restore verified scores into an isolated workspace | P2 / M | planned | [R-028](#r-028), [R-105](#r-105), [R-106](#r-106) |
@@ -156,5 +158,6 @@ Follow rank, including when it differs from priority or the numeric ID. P0 cover
 | 117 | <a id="r-101"></a>**R-101** Offer guarded browser navigation after a route decision | P3 / L | planned |  |
 | 118 | <a id="r-118"></a>**R-118** Offer a safe settings subset on restore | P3 / S | planned | [R-108](#r-108) |
 | 119 | <a id="r-119"></a>**R-119** Verify whole-installation coverage and interrupted restore | P2 / L | planned | [R-109](#r-109), [R-111](#r-111), [R-112](#r-112), [R-114](#r-114), [R-115](#r-115), [R-116](#r-116), [R-117](#r-117), [R-118](#r-118) |
+| 120 | <a id="r-120"></a>**R-120** Remember one preferred MIDI piano across Prelude | P1 / M | in_review |  |
 
 <!-- END QUEUE -->

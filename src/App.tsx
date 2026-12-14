@@ -8,6 +8,7 @@ import FreeplaySession from "./features/freeplay/freeplay-session";
 import type { ScoreDestination } from "./features/staff-builder/components/staff-builder-session";
 import type { RolodexEntry } from "./features/piece-practice/rolodex/rolodex-types";
 import { useFocusMode } from "./hooks/use-focus-mode";
+import { PianoButton } from "./components/midi/piano-control";
 import { MidiProvider } from "./components/midi/midi-provider";
 import type { ImprovDepartureGuard } from "./features/improv/components/improv-workspace";
 import { version } from "../package.json";
@@ -281,6 +282,7 @@ export default function App({ pwaUpdate }: Readonly<{ pwaUpdate?: PwaUpdateContr
           <span className="hidden sm:inline">MIDI Diagnostic</span>
         </button>
 
+        <PianoButton />
         <button type="button" className="prelude-mode-button shrink-0 rounded border border-transparent bg-zinc-800 px-3 py-2 text-zinc-300 hover:bg-zinc-700" aria-haspopup="dialog" onClick={() => setExportsOpen(true)}>Settings</button>
         <span
           aria-label={`Prelude v${version}`}

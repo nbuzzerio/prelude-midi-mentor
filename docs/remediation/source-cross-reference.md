@@ -4,6 +4,10 @@ The four registers are the evidence of record. The [machine ledger](canonical-fi
 
 Each source appears once. Priority shows the earliest urgency band of the linked work. The original evidence classification stands. Records without a ticket remain in the owner and field register. Reading the same evidence in a later audit is not an independent defect. TEST links for the 94 earlier cases preserve the historical mapping even where the test is best delivered inside a product correction.
 
+## December 13 amendment
+
+[MIDI-001](midi-piano.md) links the Chromebook incident to [R-120](README.md#r-120). The additional source lives in the register alongside the unchanged December 12 ledger.
+
 ## MC
 
 | Original record | Disposition | Independent ticket or owner action | Why |

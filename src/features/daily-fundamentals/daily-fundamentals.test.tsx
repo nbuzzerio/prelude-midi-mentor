@@ -29,7 +29,8 @@ it("keeps input live across the exact soft boundary and reports a partial sessio
   const click = async (name: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
   expect(screen.queryByRole("combobox")).toBeNull();
   await click("Begin Daily Fundamentals"); await click("Connect MIDI");
-  await act(async () => { tap(60); vi.advanceTimersByTime(119999); });
+  await act(async () => { vi.advanceTimersByTime(250); });
+  await act(async () => { tap(60); vi.advanceTimersByTime(119749); });
   expect(screen.queryByRole("button", { name: "Continue to Next Exercise" })).toBeNull();
   await act(async () => { vi.advanceTimersByTime(1); });
   expect(screen.getByText(/Recommended practice time reached/)).toBeTruthy();
